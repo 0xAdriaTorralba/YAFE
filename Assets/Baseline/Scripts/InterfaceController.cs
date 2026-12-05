@@ -77,13 +77,21 @@ public class InterfaceController : MonoBehaviour
 
         parallelToggle = GameObject.FindGameObjectWithTag("ParallelToggle").GetComponent<Toggle>();
 
-        // Multi-threaded rendering is on by default on every platform, WebGL included (the WebGL build
-        // renders in parallel with Web Workers). The last choice is remembered.
-        bool parallel = PlayerPrefs.GetInt(PrefParallel, 1) == 1;
+        // This is the one place that sets the parallel flag at start. Multi-threaded rendering is on by
+        // default on every platform and a saved "off" is respected. On WebGL it runs in Web Workers; when the
+        // browser has none, the toggle is shown off and disabled and renders use one thread (the saved
+        // choice is kept for a browser that has Workers).
+        bool available = ParallelBackendAvailable();
+        bool parallel = available && PlayerPrefs.GetInt(PrefParallel, 1) == 1;
         fractalJulia.rp.parallel = parallel;
         fractalMandelbrot.rp.parallel = parallel;
-        parallelToggle.interactable = true;
+        parallelToggle.interactable = available;
         parallelToggle.SetIsOnWithoutNotify(parallel);
+        #if UNITY_WEBGL && !UNITY_EDITOR
+            Debug.Log(available
+                ? "[YAFE] Parallel CPU rendering " + (parallel ? "on" : "off (saved choice)") + "; " + YAFE.Compute.WebWorkerRenderer.WorkerCount + " Web Workers available."
+                : "[YAFE] Web Workers unavailable: CPU renders use one thread.");
+        #endif
 
         sliderNumImagesJulia = GameObject.Find("Slider Num Images Julia").GetComponent<Slider>();
 
@@ -231,6 +239,15 @@ public class InterfaceController : MonoBehaviour
     }
 
 
+
+    // WebGL: Web Workers (C# threads do not run in the browser). Other platforms: managed threads.
+    public static bool ParallelBackendAvailable(){
+        #if UNITY_WEBGL && !UNITY_EDITOR
+            return YAFE.Compute.WebWorkerRenderer.IsAvailable;
+        #else
+            return true;
+        #endif
+    }
 
     private void ToggleParallel(bool value){
         parallelToggle.isOn = value;
