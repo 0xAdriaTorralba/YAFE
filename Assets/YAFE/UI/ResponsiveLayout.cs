@@ -82,11 +82,13 @@ namespace YAFE.UI {
 
             if (pageArea != null && pageArea.GetComponent<RectMask2D>() == null) pageArea.gameObject.AddComponent<RectMask2D>();
             OptionsPanelRegistry.Changed += page => builtPanels.Remove(page);
+            YAFE.Input.FractalGestureInput.SeedPicked += OnSeedPicked;
             started = true;
             dirty = true;
         }
 
         void OnDestroy() {
+            YAFE.Input.FractalGestureInput.SeedPicked -= OnSeedPicked;
             if (Instance == this) Instance = null;
         }
 
@@ -402,11 +404,30 @@ namespace YAFE.UI {
 
             Rect area = regions.views;
             area = new Rect(area.xMin + m.margin, area.yMin + m.margin * 0.5f, area.width - 2f * m.margin, area.height - m.margin);
-            bool sideBySide = mode != LayoutMode.Portrait;
-            ResponsiveMath.SplitViews(area, sideBySide, m.gap, out Rect a, out Rect b);
             float viewDesign = cpu ? 750f : 800f;
-            PlaceCard(page, "Complex Number Mandelbrot", "Fractal Mandelbrot", "Utilities Mandelbrot", a, viewDesign);
-            PlaceCard(page, "Complex Number Julia", "Fractal Julia", "Utilities Julia", b, viewDesign);
+            var viewSwitch = SwitchFor(page, cpu);
+            if (ViewSwitch.UsesSingleView(mode)) {
+                // Portrait: one view at a time at the full width, chosen with the segmented control.
+                Rect cell = area;
+                if (!Focus) {
+                    // Each segment is inset inside the track, so the track adds the inset to stay >= 44 pt.
+                    float minTrack = m.touch + 2f * ViewSegmentedControl.Inset;
+                    float controlHeight = Mathf.Max(minTrack, m.font * 1.9f);
+                    ViewSwitch.SplitSingle(area, controlHeight, minTrack, 560f, m.gap, out Rect control, out cell);
+                    viewSwitch.Layout(control, m.font);
+                }
+                UIFactory.SetHidden(viewSwitch.gameObject, Focus);
+                ViewSwitch.Visible(mode, viewSwitch.Choice, out bool showM, out bool showJ);
+                PlaceCard(page, "Complex Number Mandelbrot", "Fractal Mandelbrot", "Utilities Mandelbrot", cell, viewDesign);
+                PlaceCard(page, "Complex Number Julia", "Fractal Julia", "Utilities Julia", cell, viewDesign);
+                if (!showM) CollapseCard(page, "Complex Number Mandelbrot", "Fractal Mandelbrot", "Utilities Mandelbrot");
+                if (!showJ) CollapseCard(page, "Complex Number Julia", "Fractal Julia", "Utilities Julia");
+            } else {
+                UIFactory.SetHidden(viewSwitch.gameObject, true);
+                ResponsiveMath.SplitViews(area, true, m.gap, out Rect a, out Rect b);
+                PlaceCard(page, "Complex Number Mandelbrot", "Fractal Mandelbrot", "Utilities Mandelbrot", a, viewDesign);
+                PlaceCard(page, "Complex Number Julia", "Fractal Julia", "Utilities Julia", b, viewDesign);
+            }
 
             var fps = page.Find("FPS") as RectTransform;
             if (fps != null) {
@@ -415,6 +436,44 @@ namespace YAFE.UI {
                     ? new Rect(regions.logs.xMax - 260f, regions.logs.yMin, 250f, regions.logs.height)
                     : new Rect(area.xMin, area.yMax - 40f, 250f, 40f);
                 PlaceText(fps, r, m.logFont);
+            }
+        }
+
+        // ---- portrait view switch ----
+
+        private readonly Dictionary<RectTransform, ViewSegmentedControl> viewSwitches = new Dictionary<RectTransform, ViewSegmentedControl>();
+
+        ViewSegmentedControl SwitchFor(RectTransform page, bool cpu) {
+            if (viewSwitches.TryGetValue(page, out var c) && c != null) return c;
+            c = ViewSegmentedControl.Create(page, style, cpu);
+            c.transform.SetAsLastSibling();
+            c.Changed += _ => dirty = true;
+            viewSwitches[page] = c;
+            return c;
+        }
+
+        public ViewSegmentedControl ViewSwitchFor(YafePage page) {
+            var root = PageRect(page);
+            return root != null && viewSwitches.TryGetValue(root, out var c) ? c : null;
+        }
+
+        // Hides a card without deactivating it: the renderer, its listeners and coroutines stay alive.
+        // Zero scale (not alpha) because the fractal shaders do not read the UI vertex alpha.
+        void CollapseCard(RectTransform page, string headerName, string viewName, string footerName) {
+            foreach (var name in new[] { headerName, viewName, footerName }) {
+                var t = page.Find(name) as RectTransform;
+                if (t != null) t.localScale = Vector3.zero;
+            }
+        }
+
+        void OnSeedPicked(YAFE.Input.FractalGestureInput source) {
+            var rc = ResponsiveCanvas.Instance;
+            if (rc == null || source == null) return;
+            foreach (var kv in viewSwitches) {
+                if (kv.Value == null || !source.transform.IsChildOf(kv.Key)) continue;
+                if (ViewSwitch.HighlightJuliaAfterSeedPick(rc.Mode, kv.Value.Choice)) kv.Value.PulseJulia();
+                var next = ViewSwitch.AfterSeedPick(kv.Value.Choice);
+                if (next != kv.Value.Choice) kv.Value.Select(next, true);
             }
         }
 

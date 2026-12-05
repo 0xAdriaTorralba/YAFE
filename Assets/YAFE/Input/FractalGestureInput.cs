@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -86,6 +87,9 @@ namespace YAFE.Input {
 
         private Vector2 baseAnchored;
         private Vector3 baseScale;
+
+        // Raised after a tap on a Mandelbrot view picked a new Julia constant.
+        public static event Action<FractalGestureInput> SeedPicked;
 
         void Awake() {
             rt = (RectTransform)transform;
@@ -271,6 +275,7 @@ namespace YAFE.Input {
             if (target.IsMandelbrot) {
                 var w = target.GetWindow();
                 target.PickJuliaSeed(w.ToComplexX(uv.x), w.ToComplexY(uv.y));
+                SeedPicked?.Invoke(this);
             }
         }
 

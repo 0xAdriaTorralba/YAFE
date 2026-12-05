@@ -111,7 +111,8 @@ namespace YAFE.UI {
                 sb.Append("Two finger twist turns around the fractal, two finger drag moves the camera. Double tap resets the camera.\n");
             } else {
                 sb.Append("One finger drag pans. Pinch zooms around the point between your fingers. Double tap zooms in at that point. ");
-                sb.Append("Tap the Mandelbrot set to pick the Julia constant c.\n");
+                sb.Append("Tap the Mandelbrot set to pick the Julia constant c. ");
+                sb.Append("In portrait the <b>Mandelbrot | Julia</b> switch shows one view at a time; the Julia button flashes when c changes.\n");
             }
             sb.Append("\n<i>Tap or click anywhere to close.</i>");
             return sb.ToString();
