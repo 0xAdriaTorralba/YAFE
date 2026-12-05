@@ -66,7 +66,11 @@ namespace YAFE.Input {
         }
         public bool LiveUpdates { get { return true; } }
         public bool IsMandelbrot { get { return fractal is MandelbrotGPU; } }
-        public void PickJuliaSeed(double re, double im) { if (controller != null) controller.SelectJuliaSeed(re, im); }
+        // im is the view-space y; Burning Ship is drawn with the imaginary axis flipped, so this reports the c
+        // that is drawn under the finger (same read-out as FractalGPU.GetViewPortY).
+        public void PickJuliaSeed(double re, double im) {
+            if (controller != null) controller.SelectJuliaSeed(re, YAFE.GPU.FractalShaderSetup.ImaginaryFromView(fractal.Settings, im));
+        }
         public ViewWindow GetDisplayedWindow() {
             double z = camera.GetDisplayedZoom();
             return new ViewWindow(-camera.GetDisplayedPositionX(), -camera.GetDisplayedPositionY(), z, z);
