@@ -177,6 +177,45 @@ public class SimpleCameraController : MonoBehaviour
  
     }
 
+    // ---- Touch / programmatic camera control (used by YAFE.Input.OrbitGestureInput) ----
+
+    // Rotates the camera around a pivot: yaw around world up, pitch around the camera right axis.
+    public void Orbit(Vector3 pivot, float yawDegrees, float pitchDegrees){
+        Quaternion oldRotation = Quaternion.Euler(m_TargetCameraState.pitch, m_TargetCameraState.yaw, m_TargetCameraState.roll);
+        m_TargetCameraState.yaw += yawDegrees;
+        m_TargetCameraState.pitch += pitchDegrees;
+        Quaternion newRotation = Quaternion.Euler(m_TargetCameraState.pitch, m_TargetCameraState.yaw, m_TargetCameraState.roll);
+        Vector3 position = new Vector3(m_TargetCameraState.x, m_TargetCameraState.y, m_TargetCameraState.z);
+        Vector3 offset = newRotation * Quaternion.Inverse(oldRotation) * (position - pivot);
+        m_TargetCameraState.x = pivot.x + offset.x;
+        m_TargetCameraState.y = pivot.y + offset.y;
+        m_TargetCameraState.z = pivot.z + offset.z;
+    }
+
+    // Moves towards (factor > 1) or away from (factor < 1) the pivot.
+    public void Dolly(Vector3 pivot, float factor){
+        if (factor <= 0f) return;
+        Vector3 position = new Vector3(m_TargetCameraState.x, m_TargetCameraState.y, m_TargetCameraState.z);
+        Vector3 offset = position - pivot;
+        float distance = Mathf.Clamp(offset.magnitude / factor, 0.2f, 20f);
+        offset = offset.normalized * distance;
+        m_TargetCameraState.x = pivot.x + offset.x;
+        m_TargetCameraState.y = pivot.y + offset.y;
+        m_TargetCameraState.z = pivot.z + offset.z;
+    }
+
+    // Moves in camera space (x right, y up, z forward).
+    public void MoveLocal(Vector3 delta){
+        m_TargetCameraState.Translate(delta);
+    }
+
+    public void ResetTo(Vector3 position, Quaternion rotation){
+        transform.position = position;
+        transform.rotation = rotation;
+        m_TargetCameraState.SetFromTransform(transform);
+        m_InterpolatingCameraState.SetFromTransform(transform);
+    }
+
     public bool GetAutomaticRotation(){
         return automaticRotation;
     }

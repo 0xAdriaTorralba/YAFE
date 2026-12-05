@@ -33,6 +33,8 @@ public class InterfaceController : MonoBehaviour
 
     private const string format = "F14";
 
+    public const string PrefParallel = "yafe.parallel";
+
     private double rezM, imzM, rezJ, imzJ;
 
     private List<TMP_InputField> inputFields, inputFieldsJulia;
@@ -74,14 +76,14 @@ public class InterfaceController : MonoBehaviour
         imaginaryPartJulia = GameObject.Find("Complex Number Julia/Input Imaginary Julia").GetComponent<TMP_InputField>();
 
         parallelToggle = GameObject.FindGameObjectWithTag("ParallelToggle").GetComponent<Toggle>();
-        
-        //WebGL does not support CPU Threads at moment, so we need to deactivate this feature :(
-        #if UNITY_WEBGL && !UNITY_EDITOR
-            fractalJulia.rp.parallel = false;
-            fractalMandelbrot.rp.parallel = false;
-            parallelToggle.isOn = false;
-            parallelToggle.interactable = false;
-        #endif
+
+        // Multi-threaded rendering is on by default on every platform, WebGL included (the WebGL build
+        // renders in parallel with Web Workers). The last choice is remembered.
+        bool parallel = PlayerPrefs.GetInt(PrefParallel, 1) == 1;
+        fractalJulia.rp.parallel = parallel;
+        fractalMandelbrot.rp.parallel = parallel;
+        parallelToggle.interactable = true;
+        parallelToggle.SetIsOnWithoutNotify(parallel);
 
         sliderNumImagesJulia = GameObject.Find("Slider Num Images Julia").GetComponent<Slider>();
 
@@ -232,6 +234,8 @@ public class InterfaceController : MonoBehaviour
 
     private void ToggleParallel(bool value){
         parallelToggle.isOn = value;
+        PlayerPrefs.SetInt(PrefParallel, value ? 1 : 0);
+        PlayerPrefs.Save();
         fractalMandelbrot.rp.parallel = parallelToggle.isOn;
         fractalJulia.rp.parallel = parallelToggle.isOn;
         RefreshFractalMandelbrot();
@@ -475,6 +479,53 @@ public class InterfaceController : MonoBehaviour
         }
     }
 
+    // ---- API for the input layer (YAFE.Input) and the toolbar ----
+
+    // Sets the Julia constant c and redraws the Julia set (left click or tap on the Mandelbrot view).
+    public void SelectJuliaSeed(double re, double im){
+        rezM = re;
+        imzM = im;
+        fractalJulia.ResetRenderParameters();
+        ResetInputFieldsJulia();
+        fractalJulia.StartDraw(re, im);
+        realPartJulia.text = re + "";
+        imaginaryPartJulia.text = im + "";
+    }
+
+    // Sets the visible window (centre and half size in the complex plane) of one view and redraws it.
+    public void SetViewWindow(Fractal fractal, double centerX, double centerY, double halfWidth, double halfHeight){
+        Clamp(ref halfWidth, 4e-13, 2.0);
+        Clamp(ref halfHeight, 4e-13, 2.0);
+        Clamp(ref centerX, -2.0, 2.0);
+        Clamp(ref centerY, -2.0, 2.0);
+        fractal.rp.xmax = halfWidth;
+        fractal.rp.ymax = halfHeight;
+        fractal.rp.panX = centerX;
+        fractal.rp.panY = centerY;
+        int offset = fractal is MandelbrotCPU ? 0 : 3;
+        inputFields[offset].text = halfWidth.ToString(format);
+        inputFields[offset + 1].text = centerX.ToString(format);
+        inputFields[offset + 2].text = centerY.ToString(format);
+        for (int i = offset; i < offset + 3; i++){
+            previousValues[i] = inputFields[i].text;
+        }
+        if (fractal is MandelbrotCPU){
+            RefreshFractalMandelbrot();
+        }else{
+            RefreshFractalJulia();
+        }
+    }
+
+    // Reset view button (touch screens); same as the R key over each view.
+    public void ResetViews(){
+        fractalMandelbrot.ResetRenderParameters();
+        ResetInputFieldsMandelbrot();
+        fractalMandelbrot.StartDraw();
+        fractalJulia.ResetRenderParameters();
+        ResetInputFieldsJulia();
+        fractalJulia.RedrawCurrent();
+    }
+
     private void ResetInputFieldsMandelbrot(){
         inputFields[0].text = "" + 2.0.ToString(format);
         inputFields[1].text = "" + (-0.5).ToString(format);
@@ -499,11 +550,7 @@ public class InterfaceController : MonoBehaviour
     {
         // Choose 'c' value for Julia
         if(Input.GetMouseButtonDown(0) && clMandelbrot.getIsPointerIn()){
-            fractalJulia.ResetRenderParameters();
-            ResetInputFieldsJulia();
-            fractalJulia.StartDraw(rezM, imzM);
-            realPartJulia.text = rezM + "";
-            imaginaryPartJulia.text = imzM + "";
+            SelectJuliaSeed(rezM, imzM);
         }
 
         // Zoom over Mandelbrot.

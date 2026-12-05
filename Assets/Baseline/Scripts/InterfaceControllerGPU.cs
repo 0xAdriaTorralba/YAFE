@@ -165,6 +165,22 @@ public class InterfaceControllerGPU : MonoBehaviour
         cameraJulia.SetPosition(0.0f, 0.0f);
     }
 
+    // Sets the Julia constant c (mouse on the Mandelbrot view, or a tap on touch screens).
+    public void SelectJuliaSeed(double re, double im){
+        rezM = re;
+        imzM = im;
+        fractalJulia.UpdateSeed((float)re, (float)im);
+        RestartFractalJulia();
+        realPartJulia.text = re.ToString(format);
+        imaginaryPartJulia.text = im.ToString(format);
+    }
+
+    // Reset view button (touch screens); same as the R key over each view.
+    public void ResetViews(){
+        RestartFractalMandelbrot();
+        RestartFractalJulia();
+    }
+
     private void RefreshFractalJulia(double rez, double imz){
         inputFields[3].text = "2.0";
         inputFields[4].text = inputFields[5].text = "0.0";
@@ -185,10 +201,7 @@ public class InterfaceControllerGPU : MonoBehaviour
         }
 
         if(Input.GetMouseButton(0) && clMandelbrot.getIsPointerIn()){
-            fractalJulia.UpdateSeed((float)rezM, (float)imzM);
-            RestartFractalJulia();
-            realPartJulia.text = rezM.ToString(format);
-            imaginaryPartJulia.text = imzM.ToString(format);
+            SelectJuliaSeed(rezM, imzM);
         }
 
 

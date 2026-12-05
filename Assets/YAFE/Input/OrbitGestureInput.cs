@@ -1,0 +1,125 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+
+namespace YAFE.Input {
+
+    // Touch input for the 3D page, attached to the viewer image.
+    //  - one finger drag: orbit around the fractal       - pinch: move closer / further
+    //  - two finger twist: turn around the fractal       - two finger drag: move the camera sideways
+    //  - double tap: reset the camera
+    // Mouse and keyboard stay in SimpleCameraController (right drag, WASD/QE, wheel).
+    [RequireComponent(typeof(RectTransform))]
+    public class OrbitGestureInput : MonoBehaviour {
+
+        public Vector3 pivot = Vector3.zero;
+        public float degreesPerScreen = 270f;
+        public Vector3 resetPosition = new Vector3(0f, 0f, -3f);
+
+        private RectTransform rt;
+        private Camera uiCamera;
+        private readonly List<int> fingers = new List<int>();
+        private readonly Dictionary<int, Vector2> lastPos = new Dictionary<int, Vector2>();
+        private float startTime, travel, lastTapTime = -1f;
+        private Vector2 startPos, lastTapPos;
+        private int maxFingers;
+
+        void Awake() {
+            rt = (RectTransform)transform;
+        }
+
+        void Start() {
+            var canvas = GetComponentInParent<Canvas>();
+            if (canvas != null) canvas = canvas.rootCanvas;
+            uiCamera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+        }
+
+        // The camera that renders the fractal (the active one with a Fractal3D component on this page).
+        public SimpleCameraController ActiveController() {
+            var page = transform.parent;
+            if (page == null) return null;
+            foreach (var f in page.GetComponentsInChildren<Fractal3D>(false)) {
+                var c = f.GetComponent<SimpleCameraController>();
+                if (c != null && c.isActiveAndEnabled) return c;
+            }
+            return null;
+        }
+
+        public void ResetCamera() {
+            var c = ActiveController();
+            if (c != null) c.ResetTo(resetPosition, Quaternion.identity);
+        }
+
+        void OnDisable() {
+            fingers.Clear();
+            lastPos.Clear();
+        }
+
+        bool StartsHere(Vector2 screen) {
+            if (!RectTransformUtility.RectangleContainsScreenPoint(rt, screen, uiCamera)) return false;
+            var es = EventSystem.current;
+            if (es == null) return true;
+            var hits = new List<RaycastResult>();
+            es.RaycastAll(new PointerEventData(es) { position = screen }, hits);
+            return hits.Count > 0 && (hits[0].gameObject.transform == transform || hits[0].gameObject.transform.IsChildOf(transform));
+        }
+
+        void Update() {
+            int count = UnityEngine.Input.touchCount;
+            if (count == 0 && fingers.Count == 0) return;
+            var current = new Dictionary<int, Vector2>();
+            for (int i = 0; i < count; i++) {
+                var t = UnityEngine.Input.GetTouch(i);
+                if (t.phase == TouchPhase.Began && StartsHere(t.position) && !fingers.Contains(t.fingerId)) {
+                    fingers.Add(t.fingerId);
+                    lastPos[t.fingerId] = t.position;
+                    if (fingers.Count == 1) { startTime = Time.unscaledTime; startPos = t.position; travel = 0f; maxFingers = 1; }
+                }
+                if (fingers.Contains(t.fingerId) && t.phase != TouchPhase.Ended && t.phase != TouchPhase.Canceled) {
+                    current[t.fingerId] = t.position;
+                }
+            }
+            maxFingers = Mathf.Max(maxFingers, current.Count);
+
+            var controller = ActiveController();
+            if (controller != null) Apply(controller, current);
+
+            var ended = new List<int>();
+            foreach (var id in fingers) if (!current.ContainsKey(id)) ended.Add(id);
+            foreach (var id in ended) { fingers.Remove(id); lastPos.Remove(id); }
+            foreach (var kv in current) lastPos[kv.Key] = kv.Value;
+
+            if (ended.Count > 0 && fingers.Count == 0 && maxFingers == 1 && GestureMath.IsTap(Time.unscaledTime - startTime, travel)) {
+                float now = Time.unscaledTime;
+                if (GestureMath.IsDoubleTap(lastTapTime, lastTapPos, now, startPos)) {
+                    lastTapTime = -1f;
+                    ResetCamera();
+                } else {
+                    lastTapTime = now;
+                    lastTapPos = startPos;
+                }
+            }
+        }
+
+        void Apply(SimpleCameraController c, Dictionary<int, Vector2> current) {
+            var ids = new List<int>();
+            foreach (var id in fingers) if (current.ContainsKey(id) && lastPos.ContainsKey(id)) ids.Add(id);
+            float screen = Mathf.Max(1f, Mathf.Min(Screen.width, Screen.height));
+            if (ids.Count == 1) {
+                Vector2 d = current[ids[0]] - lastPos[ids[0]];
+                travel += d.magnitude;
+                c.Orbit(pivot, d.x / screen * degreesPerScreen, -d.y / screen * degreesPerScreen);
+            } else if (ids.Count >= 2) {
+                Vector2 a0 = lastPos[ids[0]], b0 = lastPos[ids[1]], a1 = current[ids[0]], b1 = current[ids[1]];
+                travel += 100f;
+                float f = GestureMath.PinchFactor(a0, b0, a1, b1);
+                c.Dolly(pivot, f);
+                float twist = GestureMath.TwistDegrees(a0, b0, a1, b1);
+                c.Orbit(pivot, -twist, 0f);
+                Vector2 md = GestureMath.Midpoint(a1, b1) - GestureMath.Midpoint(a0, b0);
+                float dist = Vector3.Distance(c.transform.position, pivot);
+                c.MoveLocal(new Vector3(-md.x / screen, -md.y / screen, 0f) * dist);
+            }
+        }
+    }
+}

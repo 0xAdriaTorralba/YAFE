@@ -37,10 +37,13 @@ public class CameraMovementController : MonoBehaviour
     private void HandleInputs(){
 
         // Capture inputs
-        if (Input.GetAxis("Mouse ScrollWheel") > 0f  || Input.GetKey(KeyCode.Plus)){ // forward
+        // Plus also on the '=' key and the keypad (most layouts have no dedicated Plus key).
+        bool zoomInKey = Input.GetKey(KeyCode.Plus) || Input.GetKey(KeyCode.KeypadPlus) || Input.GetKey(KeyCode.Equals);
+        bool zoomOutKey = Input.GetKey(KeyCode.Minus) || Input.GetKey(KeyCode.KeypadMinus);
+        if (Input.GetAxis("Mouse ScrollWheel") > 0f  || zoomInKey){ // forward
             scale *= .98f;
 
-        }else if (Input.GetAxis("Mouse ScrollWheel") < 0f || Input.GetKey(KeyCode.Minus)){ // backwards
+        }else if (Input.GetAxis("Mouse ScrollWheel") < 0f || zoomOutKey){ // backwards
             scale *= 1.02f;
         }
 
@@ -95,6 +98,23 @@ public class CameraMovementController : MonoBehaviour
     public void SetPosition(float x, float y){
         newPosition.x = x;
         newPosition.y = y;
+    }
+
+    public float GetZoom(){
+        return scale;
+    }
+
+    public Vector2 GetPosition(){
+        return newPosition;
+    }
+
+    // Shows the target zoom and position at once (direct manipulation with touch gestures).
+    public void SnapToTarget(){
+        newPosition.x = Mathf.Clamp(newPosition.x, -2, 2);
+        newPosition.y = Mathf.Clamp(newPosition.y, -2, 2);
+        scale = Mathf.Clamp(scale, 5e-6f, 2);
+        smoothScale = scale;
+        smoothPosition = newPosition;
     }
 
     public void ToggleSmoothMovement(){
