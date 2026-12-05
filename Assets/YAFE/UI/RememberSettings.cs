@@ -17,6 +17,11 @@ namespace YAFE.UI {
         private readonly HashSet<YafePage> restored = new HashSet<YafePage>();
         private YafePage lastSaved = (YafePage)(-1);
         private bool tabRestored;
+        // Slider ticks only mark the prefs dirty; they are written once the value rests (on WebGL every
+        // PlayerPrefs.Save is an IndexedDB sync).
+        private bool prefsDirty;
+        private float lastChange;
+        const float SaveDelay = 0.5f;
 
         public static string Key(YafePage page, string what) {
             return "yafe." + page.ToString().ToLowerInvariant() + "." + what;
@@ -42,8 +47,9 @@ namespace YAFE.UI {
             if (page != lastSaved) {
                 lastSaved = page;
                 PlayerPrefs.SetInt(PrefTab, (int)page);
-                PlayerPrefs.Save();
+                SaveNow();
             }
+            if (prefsDirty && Time.unscaledTime - lastChange >= SaveDelay) SaveNow();
             if (page != YafePage.Welcome && !restored.Contains(page) && layout.IsPageReady(page)) {
                 restored.Add(page);
                 RestoreAndTrack(page, layout.GetPage(page));
@@ -56,12 +62,16 @@ namespace YAFE.UI {
             var iterations = Find<Slider>(root, is3D ? "Max Iters Slider" : "Max Iterations Slider");
 
             if (colormap != null) {
-                string key = Key(page, "colormap");
-                if (PlayerPrefs.HasKey(key)) {
-                    int v = Mathf.Clamp(PlayerPrefs.GetInt(key), 0, Mathf.Max(0, colormap.options.Count - 1));
-                    if (v != colormap.value) colormap.value = v;
-                }
-                colormap.onValueChanged.AddListener(v => { PlayerPrefs.SetInt(key, v); PlayerPrefs.Save(); });
+                // Stored by name, so a reordered or extended colormap list restores the same colormap.
+                string key = Key(page, "colormap.name");
+                string saved = PlayerPrefs.GetString(key, "");
+                int v = string.IsNullOrEmpty(saved) ? -1 : colormap.options.FindIndex(o => o.text == saved);
+                if (v >= 0 && v != colormap.value) colormap.value = v;
+                colormap.onValueChanged.AddListener(i => {
+                    if (i < 0 || i >= colormap.options.Count) return;
+                    PlayerPrefs.SetString(key, colormap.options[i].text);
+                    SaveNow();
+                });
             }
             if (iterations != null) {
                 string key = Key(page, "iterations");
@@ -74,9 +84,22 @@ namespace YAFE.UI {
                         if (trigger != null && EventSystem.current != null) trigger.OnPointerUp(new PointerEventData(EventSystem.current));
                     }
                 }
-                iterations.onValueChanged.AddListener(v => { PlayerPrefs.SetFloat(key, v); PlayerPrefs.Save(); });
+                iterations.onValueChanged.AddListener(v => {
+                    PlayerPrefs.SetFloat(key, v);
+                    prefsDirty = true;
+                    lastChange = Time.unscaledTime;
+                });
             }
         }
+
+        void SaveNow() {
+            prefsDirty = false;
+            PlayerPrefs.Save();
+        }
+
+        void OnApplicationPause(bool paused) { if (paused && prefsDirty) SaveNow(); }
+        void OnApplicationFocus(bool focused) { if (!focused && prefsDirty) SaveNow(); }
+        void OnDisable() { if (prefsDirty) SaveNow(); }
 
         static T Find<T>(Transform root, string name) where T : Component {
             if (string.IsNullOrEmpty(name)) return null;
