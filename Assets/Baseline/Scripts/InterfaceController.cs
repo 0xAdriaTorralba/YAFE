@@ -33,6 +33,8 @@ public class InterfaceController : MonoBehaviour
 
     private const string format = "F14";
 
+    public const string PrefParallel = "yafe.parallel";
+
     private double rezM, imzM, rezJ, imzJ;
 
     private List<TMP_InputField> inputFields, inputFieldsJulia;
@@ -74,13 +76,21 @@ public class InterfaceController : MonoBehaviour
         imaginaryPartJulia = GameObject.Find("Complex Number Julia/Input Imaginary Julia").GetComponent<TMP_InputField>();
 
         parallelToggle = GameObject.FindGameObjectWithTag("ParallelToggle").GetComponent<Toggle>();
-        
-        //WebGL does not support CPU Threads at moment, so we need to deactivate this feature :(
+
+        // This is the one place that sets the parallel flag at start. Multi-threaded rendering is on by
+        // default on every platform and a saved "off" is respected. On WebGL it runs in Web Workers; when the
+        // browser has none, the toggle is shown off and disabled and renders use one thread (the saved
+        // choice is kept for a browser that has Workers).
+        bool available = ParallelBackendAvailable();
+        bool parallel = available && PlayerPrefs.GetInt(PrefParallel, 1) == 1;
+        fractalJulia.rp.parallel = parallel;
+        fractalMandelbrot.rp.parallel = parallel;
+        parallelToggle.interactable = available;
+        parallelToggle.SetIsOnWithoutNotify(parallel);
         #if UNITY_WEBGL && !UNITY_EDITOR
-            fractalJulia.rp.parallel = false;
-            fractalMandelbrot.rp.parallel = false;
-            parallelToggle.isOn = false;
-            parallelToggle.interactable = false;
+            Debug.Log(available
+                ? "[YAFE] Parallel CPU rendering " + (parallel ? "on" : "off (saved choice)") + "; " + YAFE.Compute.WebWorkerRenderer.WorkerCount + " Web Workers available."
+                : "[YAFE] Web Workers unavailable: CPU renders use one thread.");
         #endif
 
         sliderNumImagesJulia = GameObject.Find("Slider Num Images Julia").GetComponent<Slider>();
@@ -202,7 +212,7 @@ public class InterfaceController : MonoBehaviour
         bool valuesChanged = true;
         bool imageCleaned = true;
         while(true){
-            if ((Input.GetKey(KeyCode.P) || Input.GetMouseButton(0)) && clJulia.getIsPointerIn() && fractalJulia.GetFinished()){
+            if ((Input.GetKey(KeyCode.P) || (Input.GetMouseButton(0) && !YAFE.Input.TouchGuard.Active)) && clJulia.getIsPointerIn() && fractalJulia.GetFinished()){
                 if (valuesChanged){
                     fractalJulia.RestoreImage();
                     x = (int) clJulia.getX();
@@ -230,8 +240,19 @@ public class InterfaceController : MonoBehaviour
 
 
 
+    // WebGL: Web Workers (C# threads do not run in the browser). Other platforms: managed threads.
+    public static bool ParallelBackendAvailable(){
+        #if UNITY_WEBGL && !UNITY_EDITOR
+            return YAFE.Compute.WebWorkerRenderer.IsAvailable;
+        #else
+            return true;
+        #endif
+    }
+
     private void ToggleParallel(bool value){
         parallelToggle.isOn = value;
+        PlayerPrefs.SetInt(PrefParallel, value ? 1 : 0);
+        PlayerPrefs.Save();
         fractalMandelbrot.rp.parallel = parallelToggle.isOn;
         fractalJulia.rp.parallel = parallelToggle.isOn;
         RefreshFractalMandelbrot();
@@ -475,6 +496,53 @@ public class InterfaceController : MonoBehaviour
         }
     }
 
+    // ---- API for the input layer (YAFE.Input) and the toolbar ----
+
+    // Sets the Julia constant c and redraws the Julia set (left click or tap on the Mandelbrot view).
+    public void SelectJuliaSeed(double re, double im){
+        rezM = re;
+        imzM = im;
+        fractalJulia.ResetRenderParameters();
+        ResetInputFieldsJulia();
+        fractalJulia.StartDraw(re, im);
+        realPartJulia.text = re + "";
+        imaginaryPartJulia.text = im + "";
+    }
+
+    // Sets the visible window (centre and half size in the complex plane) of one view and redraws it.
+    public void SetViewWindow(Fractal fractal, double centerX, double centerY, double halfWidth, double halfHeight){
+        Clamp(ref halfWidth, 4e-13, 2.0);
+        Clamp(ref halfHeight, 4e-13, 2.0);
+        Clamp(ref centerX, -2.0, 2.0);
+        Clamp(ref centerY, -2.0, 2.0);
+        fractal.rp.xmax = halfWidth;
+        fractal.rp.ymax = halfHeight;
+        fractal.rp.panX = centerX;
+        fractal.rp.panY = centerY;
+        int offset = fractal is MandelbrotCPU ? 0 : 3;
+        inputFields[offset].text = halfWidth.ToString(format);
+        inputFields[offset + 1].text = centerX.ToString(format);
+        inputFields[offset + 2].text = centerY.ToString(format);
+        for (int i = offset; i < offset + 3; i++){
+            previousValues[i] = inputFields[i].text;
+        }
+        if (fractal is MandelbrotCPU){
+            RefreshFractalMandelbrot();
+        }else{
+            RefreshFractalJulia();
+        }
+    }
+
+    // Reset view button (touch screens); same as the R key over each view.
+    public void ResetViews(){
+        fractalMandelbrot.ResetRenderParameters();
+        ResetInputFieldsMandelbrot();
+        fractalMandelbrot.StartDraw();
+        fractalJulia.ResetRenderParameters();
+        ResetInputFieldsJulia();
+        fractalJulia.RedrawCurrent();
+    }
+
     private void ResetInputFieldsMandelbrot(){
         inputFields[0].text = "" + 2.0.ToString(format);
         inputFields[1].text = "" + (-0.5).ToString(format);
@@ -498,12 +566,9 @@ public class InterfaceController : MonoBehaviour
     void Update()
     {
         // Choose 'c' value for Julia
-        if(Input.GetMouseButtonDown(0) && clMandelbrot.getIsPointerIn()){
-            fractalJulia.ResetRenderParameters();
-            ResetInputFieldsJulia();
-            fractalJulia.StartDraw(rezM, imzM);
-            realPartJulia.text = rezM + "";
-            imaginaryPartJulia.text = imzM + "";
+        bool touchActive = YAFE.Input.TouchGuard.Active;
+        if(!touchActive && Input.GetMouseButtonDown(0) && clMandelbrot.getIsPointerIn()){
+            SelectJuliaSeed(rezM, imzM);
         }
 
         // Zoom over Mandelbrot.
@@ -567,13 +632,8 @@ public class InterfaceController : MonoBehaviour
                 if (allowEnter){
                     for (int i = 5; i >= 0; i--){
                         if(inputFields[i].isFocused){
-                            if (i != 0){
-                                inputFields[i].text = previousValues[i];
-                                inputFields[(i-1) % 6].Select();
-                            }else{
-                                inputFields[0].text = previousValues[0];
-                                inputFields[5].Select();
-                            }
+                            inputFields[i].text = previousValues[i];
+                            SelectNextField(inputFields, i, -1);
                             break;
                         }
                     }
@@ -594,7 +654,7 @@ public class InterfaceController : MonoBehaviour
                 if (allowEnter){
                     for (int i = 0; i < 6; i++){
                         if(inputFields[i].isFocused){
-                            inputFields[(i+1) % 6].Select();
+                            SelectNextField(inputFields, i, 1);
                             break;
                         }
                     }
@@ -611,6 +671,22 @@ public class InterfaceController : MonoBehaviour
 
         }
  
+    }
+
+    // Selects the next field of the Tab cycle that can take focus: the fields of a card collapsed by the
+    // portrait view switch are not interactable and are skipped.
+    private static void SelectNextField(List<TMP_InputField> fields, int from, int step){
+        TMP_InputField next = NextSelectableField(fields, from, step);
+        if (next != null) next.Select();
+    }
+
+    private static TMP_InputField NextSelectableField(List<TMP_InputField> fields, int from, int step){
+        int n = fields.Count;
+        for (int k = 1; k <= n; k++){
+            TMP_InputField f = fields[((from + step * k) % n + n) % n];
+            if (f != null && f.gameObject.activeInHierarchy && f.IsInteractable()) return f;
+        }
+        return null;
     }
 
     private IEnumerator OnSubmitJulia(){

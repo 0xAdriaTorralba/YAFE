@@ -1,380 +1,435 @@
-﻿// Upgrade NOTE: replaced 'mul(UNITY_MATRIX_MVP,*)' with 'UnityObjectToClipPos(*)'
-
+﻿// YAFE 3D raymarcher (image effect driven by RaymarchController).
+//
+// One fragment shader, one compiled variant per fractal (keywords), so the
+// distance estimator (DE) is not branched per step:
+//   _FRACTAL_MANDELBULB  power-N Mandelbulb (atan2, correct dr)
+//   _FRACTAL_SIERPINSKI  folded Sierpinski tetrahedron (exact tetra DE at the last level)
+//   _FRACTAL_MENGER      bounded Menger sponge (iq)
+//   _FRACTAL_MANDELBOX   Mandelbox (box fold + sphere fold)
+//   _FRACTAL_QUATJULIA   quaternion Julia set, 3D slice w = 0
+//   _FRACTAL_KIFS        Menger-type kaleidoscopic IFS (Knighty) with a twist per fold
+// Options: _SOFT_SHADOWS, _AMBIENT_OCCLUSION (keywords); fog, palette, colour
+// mode, epsilon, max steps, power and fractal parameters (uniforms).
+// Normals: tetrahedral 4-sample gradient of the SAME DE that was marched.
 Shader "Fractals/3DScene"
 {
-	Properties
-	{
-		_MainTex ("Texture", 2D) = "white" {}
-	}
-	SubShader
-	{
-		// No culling or depth
-		Cull Off ZWrite Off ZTest Always
+    Properties
+    {
+        _MainTex ("Texture", 2D) = "white" {}
+    }
+    SubShader
+    {
+        Cull Off ZWrite Off ZTest Always
 
-		Pass
-		{
-			CGPROGRAM
-			#pragma vertex vert
-			#pragma fragment frag
-			// Compile one version of the shader with performance debugging
-			// This way we can simply set a shader keyword to test perf
-			#pragma multi_compile __ DEBUG_PERFORMANCE
-			// You may need to use an even later shader model target, depending on how many instructions you have
-			// or if you need variable-length for loops.
-			#pragma target 3.0
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #pragma multi_compile_local _FRACTAL_MANDELBULB _FRACTAL_SIERPINSKI _FRACTAL_MENGER _FRACTAL_MANDELBOX _FRACTAL_QUATJULIA _FRACTAL_KIFS
+            #pragma multi_compile_local __ _SOFT_SHADOWS
+            #pragma multi_compile_local __ _AMBIENT_OCCLUSION
 
-			#include "UnityCG.cginc"
-			
-			uniform sampler2D _CameraDepthTexture;
-			// These are are set by our script (see RaymarchGeneric.cs)
-			uniform sampler2D _MainTex;
-			uniform float4 _MainTex_TexelSize;
+            #include "UnityCG.cginc"
 
-			uniform float4x4 _CameraInvViewMatrix;
-			uniform float4x4 _FrustumCornersES;
-			uniform float4 _CameraWS;
+            uniform sampler2D _MainTex;
+            uniform float4 _MainTex_TexelSize;
 
-			uniform float3 _LightDir;
-			uniform float4x4 _MatTorus_InvModel;
-			uniform sampler2D _ColorRamp_Material;
-			uniform sampler2D _ColorRamp_PerfMap;
-			uniform float _Power;
-			uniform int _type;
+            uniform float4x4 _CameraInvViewMatrix;
+            uniform float4x4 _FrustumCornersES;
+            uniform float4 _CameraWS;
+            uniform float3 _LightDir;       // direction the light travels (SunLight.forward)
 
-			uniform int _DrawDistance;
-			uniform int _IFSIters;
+            uniform float _Power;           // Mandelbulb power
+            uniform float _FractalIters;    // DE iterations
+            uniform float _MaxSteps;        // raymarch steps
+            uniform float _HitEpsilon;      // hit threshold, relative to the ray distance
+            uniform float _MaxDistance;
+            uniform float _BoundRadius;     // bounding sphere of the fractal (world units)
 
-			struct appdata
-			{
-				// Remember, the z value here contains the index of _FrustumCornersES to use
-				float4 vertex : POSITION;
-				float2 uv : TEXCOORD0;
-			};
+            uniform float _ShadowSoftness;
+            uniform float _FogDensity;
+            uniform float4 _FogColor;
+            uniform float4 _BackgroundColor;
+            uniform float _ColorMode3D;     // 0 = classic (master look), 1 = lit palette
+            uniform float4 _CosA, _CosB, _CosC, _CosD;
+            uniform float _PaletteOffset;
 
-			struct v2f
-			{
-				float4 pos : SV_POSITION;
-				float2 uv : TEXCOORD0;
-				float3 ray : TEXCOORD1;
-			};
+            uniform float4 _QuatC;
+            uniform float _MandelboxScale;
+            uniform float _MandelboxMinRadius;
+            uniform float _KifsAngle;
+            uniform float _KifsScale;
 
-			v2f vert (appdata v)
-			{
-				v2f o;
-				
-				// Index passed via custom blit function in RaymarchGeneric.cs
-				half index = v.vertex.z;
-				v.vertex.z = 0.1;
-				
-				o.pos = UnityObjectToClipPos(v.vertex);
-				o.uv = v.uv.xy;
-				
-				#if UNITY_UV_STARTS_AT_TOP
-				if (_MainTex_TexelSize.y < 0)
-					o.uv.y = 1 - o.uv.y;
-				#endif
+            struct appdata
+            {
+                // z holds the index of the _FrustumCornersES row (see RaymarchController.CustomGraphicsBlit)
+                float4 vertex : POSITION;
+                float2 uv : TEXCOORD0;
+            };
 
-				// Get the eyespace view ray (normalized)
-				o.ray = _FrustumCornersES[(int)index].xyz;
-				// Dividing by z "normalizes" it in the z axis
-				// Therefore multiplying the ray by some number i gives the viewspace position
-				// of the point on the ray with [viewspace z]=i
-				o.ray /= abs(o.ray.z);
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+                float2 uv : TEXCOORD0;
+                float3 ray : TEXCOORD1;
+            };
 
-				// Transform the ray from eyespace to worldspace
-				o.ray = mul(_CameraInvViewMatrix, o.ray);
+            v2f vert (appdata v)
+            {
+                v2f o;
+                half index = v.vertex.z;
+                v.vertex.z = 0.1;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv.xy;
+                #if UNITY_UV_STARTS_AT_TOP
+                if (_MainTex_TexelSize.y < 0)
+                    o.uv.y = 1 - o.uv.y;
+                #endif
+                float3 ray = _FrustumCornersES[(int)index].xyz;
+                ray /= abs(ray.z);
+                o.ray = mul((float3x3)_CameraInvViewMatrix, ray);
+                return o;
+            }
 
-				return o;
-			}
-			float basic_box(float3 pos, float3 b){
-				float3 d = abs(pos) - b;
-				return min(max(d.x,max(d.y,d.z)),0.0) + length(max(d,0.0));
-			}
-	
+            // ---------------------------------------------------------------- helpers
 
+            float sdBox(float3 p, float3 b)
+            {
+                float3 d = abs(p) - b;
+                return min(max(d.x, max(d.y, d.z)), 0.0) + length(max(d, 0.0));
+            }
 
-		float sdBox( float3 p, float3 b ) {
-			float3 di = abs(p) - b;
-			float mc = max(di.x,max(di.y,di.z));
-			return min(mc,length(max(di,0.0)));
-		}
+            int fractalIters()
+            {
+                return (int)(_FractalIters + 0.5);
+            }
 
-		float MengerSponge( in float3 p ) {
-			float d = basic_box(p,float3(10.0, 10.0, 10.0));
-			float s = .05;
-			for( int m=0; m<_IFSIters; m++ ) {
-				float3 a = frac( p*s )-.5;
-				s *= 3.;
-				float3 r = abs(1.-6.*abs(a));
-				float da = max(r.x,r.y);
-				float db = max(r.y,r.z);
-				float dc = max(r.z,r.x);
-				float c = (min(da,min(db,dc))-1.0)/(2.*s);
-				if( c>d ) {
-					d = c;
-				}
-			}
-			return d;
-		}
+            // ---------------------------------------------------------------- distance estimators
+            // Each returns float2(distance, orbit trap value used for colouring).
 
-		float calcSoftshadow( in float3 ro, in float3 rd, in float mint, in float tmax ) {
-			float res = 1.0;
-			float t = mint;
-			float ph = 1e10; 
-			for( int i=0; i<32; i++ ) {
-				float h = MengerSponge( ro + rd*t );
-				float y = h*h/(2.0*ph);
-				float d = sqrt(max(0.,h*h-y*y));
-				res = min( res, 8.0*d/max(0.0001,t-y) );
-				ph = h;
-				t += h;//min(h, .1);// clamp( h, 0.02, 0.10 );
-				if( res<0.001 || t>tmax ) break;
-			}
-			return clamp( res, 0.0, 1.0 );
-		}
+            float2 deMandelbulb(float3 p)
+            {
+                float3 z = p;
+                float dr = 1.0;
+                float r = length(z);
+                float trap = 1e10;
+                int iters = fractalIters();
+                for (int i = 0; i < iters; i++)
+                {
+                    r = length(z);
+                    if (r > 2.0) break;
+                    r = max(r, 1e-6);
+                    float theta = acos(clamp(z.z / r, -1.0, 1.0));
+                    float phi = atan2(z.y, z.x);
+                    float rp1 = pow(r, _Power - 1.0);
+                    dr = rp1 * _Power * dr + 1.0;
+                    float zr = rp1 * r;
+                    theta *= _Power;
+                    phi *= _Power;
+                    float st = sin(theta);
+                    z = zr * float3(st * cos(phi), st * sin(phi), cos(theta)) + p;
+                    trap = min(trap, dot(z, z));
+                }
+                r = max(length(z), 1e-6);
+                return float2(0.5 * log(r) * r / dr, trap);
+            }
 
-		float calcAO( in float3 pos, in float3 nor ) {
-			float occ = 0.0;
-			float sca = 1.0;
-			for( int i=0; i<5; i++ ) {
-				float hr = 0.01 + 0.5*float(i)/4.0;
-				float3 aopos =  nor * hr + pos;
-				float dd = MengerSponge( aopos );
-				occ += -(dd-hr)*sca;
-				sca *= 0.9;
-			}
-			return clamp( 1. - 3.0*occ, 0.0, 1.0 );    
-		}
+            float sdTetra(float3 p)
+            {
+                float m = max(max(-p.x - p.y - p.z, p.x + p.y - p.z), max(-p.x + p.y + p.z, p.x - p.y + p.z));
+                return (m - 1.0) * 0.57735027;
+            }
 
-		float3 calcNormal(in float3 pos) {
-			float3  eps = float3(.001,0.0,0.0);
-			float3 nor;
-			nor.x = MengerSponge(pos+eps.xyy) - MengerSponge(pos-eps.xyy);
-			nor.y = MengerSponge(pos+eps.yxy) - MengerSponge(pos-eps.yxy);
-			nor.z = MengerSponge(pos+eps.yyx) - MengerSponge(pos-eps.yyx);
-			return normalize(nor);
-		}
+            // Sierpinski and Menger are drawn at 0.75 scale so they fit the default camera (z = -3).
+            #define YAFE_IFS_SIZE 0.75
 
-		float4 tex3D( sampler2D sam, in float3 p, in float3 n ) {
-			float4 x = tex2D( sam, p.yz );
-			float4 y = tex2D( sam, p.zx );
-			float4 z = tex2D( sam, p.xy );
+            float2 deSierpinski(float3 z)
+            {
+                z /= YAFE_IFS_SIZE;
+                float trap = 1e10;
+                int iters = fractalIters();
+                float scaleAcc = YAFE_IFS_SIZE;
+                for (int i = 0; i < iters; i++)
+                {
+                    if (z.x + z.y < 0.0) z.xy = -z.yx;
+                    if (z.x + z.z < 0.0) z.xz = -z.zx;
+                    if (z.y + z.z < 0.0) z.zy = -z.yz;
+                    z = z * 2.0 - 1.0;
+                    scaleAcc *= 0.5;
+                    trap = min(trap, dot(z, z));
+                }
+                return float2(sdTetra(z) * scaleAcc, trap);
+            }
 
-			return x*abs(n.x) + y*abs(n.y) + z*abs(n.z);
-		}
+            float2 deMenger(float3 p)
+            {
+                p /= YAFE_IFS_SIZE;
+                float d = sdBox(p, float3(1.0, 1.0, 1.0));
+                float s = 1.0;
+                float trap = 0.0;
+                int iters = fractalIters();
+                for (int m = 0; m < iters; m++)
+                {
+                    float3 ps = p * s;
+                    float3 a = ps - 2.0 * floor(ps * 0.5) - 1.0;
+                    s *= 3.0;
+                    float3 r = abs(1.0 - 3.0 * abs(a));
+                    float da = max(r.x, r.y);
+                    float db = max(r.y, r.z);
+                    float dc = max(r.z, r.x);
+                    float c = (min(da, min(db, dc)) - 1.0) / s;
+                    if (c > d)
+                    {
+                        d = c;
+                        trap = (float)(m + 1);
+                    }
+                }
+                return float2(d * YAFE_IFS_SIZE, trap);
+            }
 
+            float2 deMandelbox(float3 p)
+            {
+                // Evaluated in a scaled space so the corners of the fractal sit at radius ~1.3.
+                // Measured bounding cube half-size: 2 for scale < -1, 2(s+1)/(s-1) for scale > 1.
+                float halfSize = _MandelboxScale > 1.0 ? 2.0 * (_MandelboxScale + 1.0) / (_MandelboxScale - 1.0) : 2.0;
+                float fit = halfSize * 1.7320508 / 1.3;
+                float3 q = p * fit;
+                float3 z = q;
+                float dr = 1.0;
+                float minR2 = _MandelboxMinRadius * _MandelboxMinRadius;
+                float trap = 1e10;
+                int iters = fractalIters();
+                for (int i = 0; i < iters; i++)
+                {
+                    z = clamp(z, -1.0, 1.0) * 2.0 - z;
+                    float r2 = dot(z, z);
+                    trap = min(trap, r2);
+                    if (r2 < minR2)
+                    {
+                        float t = 1.0 / minR2;
+                        z *= t;
+                        dr *= t;
+                    }
+                    else if (r2 < 1.0)
+                    {
+                        float t = 1.0 / r2;
+                        z *= t;
+                        dr *= t;
+                    }
+                    z = z * _MandelboxScale + q;
+                    dr = dr * abs(_MandelboxScale) + 1.0;
+                }
+                return float2(length(z) / abs(dr) / fit, trap);
+            }
 
+            float4 qsqr(float4 a)
+            {
+                return float4(a.x * a.x - dot(a.yzw, a.yzw), 2.0 * a.x * a.yzw);
+            }
 
+            float4 qmul(float4 a, float4 b)
+            {
+                return float4(a.x * b.x - dot(a.yzw, b.yzw), a.x * b.yzw + b.x * a.yzw + cross(a.yzw, b.yzw));
+            }
 
-			float Sierpinski(float3 z)
+            float2 deQuatJulia(float3 p)
+            {
+                // Scalar running derivative: |d(q^2)| = 2|q||dq| for quaternions, so
+                // |dz|^2 is multiplied by 4|z|^2 each step (iq). DE = 0.25 sqrt(m2/dm2) log(m2).
+                float4 z = float4(p, 0.0);
+                float m2 = dot(z, z);
+                float dm2 = 1.0;
+                float trap = 1e10;
+                int iters = fractalIters();
+                for (int i = 0; i < iters; i++)
+                {
+                    dm2 *= 4.0 * m2;
+                    z = qsqr(z) + _QuatC;
+                    m2 = dot(z, z);
+                    trap = min(trap, m2);
+                    if (m2 > 256.0) break;
+                }
+                return float2(0.25 * sqrt(m2 / max(dm2, 1e-20)) * log(max(m2, 1e-6)), trap);
+            }
 
-			{				
-				float Scale = 2.0f;
-				int Iterations = _IFSIters;
-				float3 a1 = float3(1,1,1);
-				float3 a2 = float3(-1,-1,1);
-				float3 a3 = float3(1,-1,-1);
-				float3 a4 = float3(-1,1,-1);
-				float3 c;
-				int n = 0;
-				float dist, d;
-				while (n < Iterations) {
-					c = a1; 
-					dist = length(z-a1);
-					d = length(z-a2); 
-					if (d < dist) { c = a2; dist=d; }
-					d = length(z-a3); 
-					if (d < dist) { c = a3; dist=d; }
-					d = length(z-a4); 
-					if (d < dist) { c = a4; dist=d; }
-					z = Scale*z - c*(Scale-1.0);
-					n++;
-				}
+            // Menger-type kaleidoscopic IFS (Knighty): fold into x >= y >= z >= 0, twist about z,
+            // then scale 3 towards the corner (1, 1, 1). Twist 0 gives the Menger sponge; other
+            // angles give kaleidoscopic variants. DE: box of the last level, scaled back.
+            float2 deKIFS(float3 z)
+            {
+                z /= YAFE_IFS_SIZE;
+                float s, c;
+                sincos(_KifsAngle, s, c);
+                float scale = _KifsScale;
+                float trap = 1e10;
+                float scaleAcc = YAFE_IFS_SIZE;
+                float shift = 0.5 * (scale - 1.0) / scale;
+                int iters = fractalIters();
+                for (int i = 0; i < iters; i++)
+                {
+                    z = abs(z);
+                    if (z.x < z.y) z.xy = z.yx;
+                    if (z.x < z.z) z.xz = z.zx;
+                    if (z.y < z.z) z.yz = z.zy;
+                    z.xy = float2(c * z.x - s * z.y, s * z.x + c * z.y);
+                    z.z -= shift;
+                    z.z = -abs(z.z);
+                    z.z += shift;
+                    z.x = scale * z.x - (scale - 1.0);
+                    z.y = scale * z.y - (scale - 1.0);
+                    z.z = scale * z.z;
+                    scaleAcc /= scale;
+                    trap = min(trap, dot(z, z));
+                }
+                return float2(sdBox(z, float3(1.0, 1.0, 1.0)) * scaleAcc, trap);
+            }
 
-				return length(z) * pow(Scale, float(-n));
-			}
+            float2 map(float3 p)
+            {
+            #if defined(_FRACTAL_MANDELBULB)
+                return deMandelbulb(p);
+            #elif defined(_FRACTAL_SIERPINSKI)
+                return deSierpinski(p);
+            #elif defined(_FRACTAL_MENGER)
+                return deMenger(p);
+            #elif defined(_FRACTAL_MANDELBOX)
+                return deMandelbox(p);
+            #elif defined(_FRACTAL_QUATJULIA)
+                return deQuatJulia(p);
+            #else
+                return deKIFS(p);
+            #endif
+            }
 
+            // ---------------------------------------------------------------- lighting
 
+            float3 calcNormal(float3 p, float h)
+            {
+                const float2 k = float2(1.0, -1.0);
+                return normalize(k.xyy * map(p + k.xyy * h).x +
+                                 k.yyx * map(p + k.yyx * h).x +
+                                 k.yxy * map(p + k.yxy * h).x +
+                                 k.xxx * map(p + k.xxx * h).x);
+            }
 
-			float sphereDE(float3 p){
-				return length(p) - 1.0f;
-			}
-			uniform int maxstep;
+            float calcSoftShadow(float3 ro, float3 rd, float tmin, float tmax)
+            {
+                float res = 1.0;
+                float t = tmin;
+                for (int i = 0; i < 48; i++)
+                {
+                    float h = map(ro + rd * t).x;
+                    res = min(res, _ShadowSoftness * h / t);
+                    t += clamp(h, 0.002, 0.25);
+                    if (res < 0.002 || t > tmax) break;
+                }
+                return saturate(res);
+            }
 
+            float calcAO(float3 p, float3 n)
+            {
+                float occ = 0.0;
+                float sca = 1.0;
+                for (int i = 0; i < 5; i++)
+                {
+                    float hr = 0.01 + 0.12 * (float)i / 4.0;
+                    float dd = map(n * hr + p).x;
+                    occ += (hr - dd) * sca;
+                    sca *= 0.95;
+                }
+                return saturate(1.0 - 3.0 * occ);
+            }
 
-			float mandelbulbDE(float3 pos){
-				float3 z = pos;
-				float dr = 1.0f;
-				float r = 0.0f;
-				int i;
-				for (i = 0; i < maxstep; i++){
-					r = length(z);
-					if (r > 5){
-						break;
-					}
-					// convert to polar coordinates
-					float theta = acos(z.z / r);
-					float phi = atan(z.y / z.x);
-					dr = pow(r, _Power - 1.0) * _Power * dr + 1.0f;
+            float3 palette(float t)
+            {
+                return _CosA.rgb + _CosB.rgb * cos(6.28318530718 * (_CosC.rgb * t + _CosD.rgb));
+            }
 
-					// scale and rotate the point
-					float zr = pow(r, _Power);
-					theta = theta * _Power;
-					phi = phi * _Power;
+            // Ray / sphere entry and exit distances; x > y means no hit.
+            float2 boundingSphere(float3 ro, float3 rd, float radius)
+            {
+                float b = dot(ro, rd);
+                float c = dot(ro, ro) - radius * radius;
+                float h = b * b - c;
+                if (h < 0.0) return float2(1.0, -1.0);
+                h = sqrt(h);
+                return float2(max(-b - h, 0.0), -b + h);
+            }
 
-					// convert back to cartesian coordinates
-					z  = zr * float3(sin(theta) * cos(phi), 
-									 sin(phi) * sin(theta), 
-									 cos(theta));
-					z += pos;
-				}
-				return 0.5f * log(r) * r/dr;
-			}
+            float4 trace(float3 ro, float3 rd)
+            {
+                float3 bg = _BackgroundColor.rgb;
+                float2 bounds = boundingSphere(ro, rd, _BoundRadius);
+                if (bounds.x > bounds.y) return float4(bg, 1.0);
 
+                float tmax = min(bounds.y, _MaxDistance);
+                float t = bounds.x;
+                int maxSteps = (int)(_MaxSteps + 0.5);
+                int steps = 0;
+                bool hit = false;
+                float2 res = float2(0.0, 0.0);
+                for (int i = 0; i < maxSteps; i++)
+                {
+                    res = map(ro + rd * t);
+                    steps = i;
+                    if (res.x < _HitEpsilon * max(t, 0.05))
+                    {
+                        hit = true;
+                        break;
+                    }
+                    t += res.x;
+                    if (t > tmax) break;
+                }
+                if (!hit) return float4(bg, 1.0);
 
-			float4 trace(float3 from, float3 direction, v2f f) {
-				float totalDistance = 0.0f;
-				float h = 0.25;
-				float3 aux1, aux2;
-				float normal_x, normal_y, normal_z;
-				float3 normal;
-				float4 color;
-				float MinimumDistance = length(from-direction)/(float)_DrawDistance;
-				float m = 0;
-				float3 t = 0;
-				float light;
-				float n;
-				int i;
-				float res;
-				for (i = 0; i < maxstep; i++) {
-					t = from + totalDistance * direction;
-					if (_type == 1){
-						res = mandelbulbDE(t); // res.x = distance, res.y = iter on el fractal 'convergeix'
-					}
-					if (_type == 2){
-						res = Sierpinski(t);
-					}
-					if (_type == 3){
-						res = MengerSponge(t);
-					}
-					totalDistance += res;
-					//totalDistance += sphereDE(t);
-					
-					if (abs(res.x) < MinimumDistance) {
-						break;
-					}
+                float3 p = ro + rd * t;
+                float3 n = calcNormal(p, max(_HitEpsilon * t, 1e-5) * 0.5);
+                float stepRatio = (float)steps / max(_MaxSteps, 1.0);
 
+                float3 col;
+                if (_ColorMode3D < 0.5)
+                {
+                    // Classic: the master look (step count + normal, high contrast).
+                    float3 c = saturate(1.0 - stepRatio + n);
+                    col = pow(c, 6.2);
+                }
+                else
+                {
+                    float3 l = normalize(-_LightDir);
+                    float occ = 1.0;
+                #if defined(_AMBIENT_OCCLUSION)
+                    occ = calcAO(p, n);
+                #endif
+                    float sh = 1.0;
+                #if defined(_SOFT_SHADOWS)
+                    sh = calcSoftShadow(p + n * 0.002, l, 0.01, 3.0);
+                #endif
+                    float trapT = sqrt(max(res.y, 0.0));
+                    float3 baseCol = saturate(palette(trapT * 0.6 + _PaletteOffset));
+                    float diff = saturate(dot(n, l)) * sh;
+                    float amb = 0.35 + 0.15 * n.y;
+                    float3 h = normalize(l - rd);
+                    float spe = pow(saturate(dot(n, h)), 24.0) * sh * 0.35;
+                    // Step-count darkening: a cheap cavity hint that also works without AO.
+                    float cavity = 1.0 - 0.5 * stepRatio;
+                    col = baseCol * (amb * occ + diff * 0.9) * cavity + spe;
+                    col = pow(saturate(col), 0.4545);
+                }
+                // Exponential-squared fog towards the fog colour.
+                float fog = 1.0 - exp(-_FogDensity * t * t);
+                col = lerp(col, _FogColor.rgb, saturate(fog));
+                return float4(col, 1.0);
+            }
 
-
-				}
-				
-				aux1 = float3(t.x+h, t.y, t.z);
-				aux2 = float3(t.x-h, t.y, t.z);
-				if (_type == 1){
-					normal_x = ( mandelbulbDE(aux1) - mandelbulbDE(aux2) ) / ( 2*h );
-				}
-				if (_type == 2 || _type == 3){
-					normal_x = ( sphereDE(aux1) - sphereDE(aux2) ) / ( 2*h );
-				}
-
-				aux1 = float3(t.x, t.y+h, t.z);
-				aux2 = float3(t.x-h, t.y-h, t.z);
-				if (_type == 1){
-					normal_y = ( mandelbulbDE(aux1) - mandelbulbDE(aux2) ) / ( 2*h );
-				}
-				if (_type == 2 || _type == 3){
-					normal_y = ( sphereDE(aux1) - sphereDE(aux2) ) / ( 2*h );
-				}
-
-				aux1 = float3(t.x, t.y, t.z+h);
-				aux2 = float3(t.x, t.y, t.z-h);
-				if (_type == 1){
-					normal_z = ( mandelbulbDE(aux1) - mandelbulbDE(aux2) ) / ( 2*h );
-				}
-				if (_type == 2 || _type == 3){
-					normal_z = ( sphereDE(aux1) - sphereDE(aux2) ) / ( 2*h );
-				}
-
-				normal = float3(normal_x, normal_y, normal_z);
-				normal = normalize(normal);
-
-				if (_type == 3){
-					float3 col;
-					if (i == maxstep){ return float4(0.0, 0.0, 0.0, 1.0);}
-
-					if (totalDistance < 100) {
-						float3 p = from + totalDistance * direction;
-						float3 n = calcNormal(p);
-						float3 ref = reflect(direction, n);
-
-						float ao = .4 + .6 * calcAO(p, n);
-						float sh = .4 + .6 * calcSoftshadow(p, _LightDir, 0.005, 1.);
-					
-						float diff = max(0.,dot(_LightDir,n)) * ao * sh;
-						float amb  = (.4+.2*n.y) * ao * sh;
-						float spe = pow(clamp(dot(ref,_LightDir), 0., 1.),8.) * sh * .5;
-						
-						float3 mat = tex3D(_MainTex, p, n).rgb;
-						col = (amb + diff) * lerp(float3(.4,.6,.8),float3(.1,.2,.3),mat.r) + spe * dot(mat,mat);
-						//col *= float3(172/255.0, 167/255.0, 176/255.0);
-						//col *= normal;
-				}
-				
-					// gamma
-					col = lerp(col, sqrt( clamp(col,float3(0,0, 0),float3(1, 1, 1 ))), .99);
-					//col = normalize(col);
-					return float4(clamp(col,float3(0, 0, 0),float3(2, 2, 2)), 1.0);
-				}
-
-				if (i == maxstep){ 
-					return float4(0.0, 0.0, 0.0, 1.0);
-				}else{
-					color = normalize(color);
-					color = float4(
-							1 - (float(i)/float(maxstep))+normal_x, 
-							1 - (float(i)/float(maxstep))+normal_y, 
-							1 - (float(i)/float(maxstep))+normal_z, 
-							1.0
-					);
-					color = float4(pow(color.x, 6.2), pow(color.y, 6.2), pow(color.z, 6.2), 1.0);
-					return color;
-				}
-				
-			}
-
-
-			fixed4 frag (v2f i) : SV_Target
-			{
-				// ray direction
-				float3 rd = normalize(i.ray.xyz);
-				// ray origin (camera position)
-				// Observador
-				float3 ro = _CameraWS;
-				float4 color;
-
-				float2 duv = i.uv;
-				#if UNITY_UV_STARTS_AT_TOP
-				if (_MainTex_TexelSize.y < 0)
-					duv.y = 1 - duv.y;
-				#endif
-
-				// Convert from depth buffer (eye space) to true distance from camera
-				// This is done by multiplying the eyespace depth by the length of the "z-normalized"
-				// ray (see vert()).  Think of similar triangles: the view-space z-distance between a point
-				// and the camera is proportional to the absolute distance.
-				float depth = LinearEyeDepth(tex2D(_CameraDepthTexture, duv).r);
-				depth *= length(i.ray);
-
-				fixed3 col = tex2D(_MainTex,i.uv);
-
-				fixed4 add = trace(ro, rd, i);
-
-
-
-				// Returns final color using alpha blending
-				return fixed4(col*(1.0 - add.w) + add.xyz * add.w,1.0);
-			}
-			ENDCG
-		}
-	}
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float3 rd = normalize(i.ray.xyz);
+                float3 ro = _CameraWS.xyz;
+                return trace(ro, rd);
+            }
+            ENDCG
+        }
+    }
 }

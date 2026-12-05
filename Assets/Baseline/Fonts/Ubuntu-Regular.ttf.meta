@@ -1,0 +1,29 @@
+fileFormatVersion: 2
+guid: 6f1d60985e40e4e3082e0e0c2b866111
+TrueTypeFontImporter:
+  externalObjects: {}
+  serializedVersion: 4
+  fontSize: 16
+  forceTextureCase: -2
+  characterSpacing: 0
+  characterPadding: 1
+  includeFontData: 1
+  fontName: Ubuntu
+  fontNames:
+  - Ubuntu
+  fallbackFontReferences:
+  - {fileID: 12800000, guid: b16dca168474d4aa8b5302a20f6e9f58, type: 3}
+  - {fileID: 12800000, guid: c2177896e8a7349919a485ed5bc983b7, type: 3}
+  - {fileID: 12800000, guid: f7d4d457af2914138999236436645ccf, type: 3}
+  - {fileID: 12800000, guid: a9edd2c9eb7c2407f8cb24eebeee99a9, type: 3}
+  - {fileID: 12800000, guid: 2a5c181a11be741f8aa6b41c76b0122a, type: 3}
+  - {fileID: 12800000, guid: 5042782afe8e64ef59895bf2d5abac45, type: 3}
+  - {fileID: 12800000, guid: 25a4dc9db75cb4e94ac1619774750232, type: 3}
+  customCharacters: 
+  fontRenderingMode: 0
+  ascentCalculationMode: 1
+  useLegacyBoundsCalculation: 0
+  shouldRoundAdvanceValue: 1
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

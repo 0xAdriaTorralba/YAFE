@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using TMPro;
 using UnityEngine.UI;
+using YAFE.Compute;
 
 public class FractalParametersListener : MonoBehaviour
 {
@@ -46,6 +47,22 @@ public class FractalParametersListener : MonoBehaviour
 
         interfaceController = GameObject.FindGameObjectWithTag("InterfaceController").GetComponent<InterfaceController>();
 
+        // Fill the dropdowns from the compute core so new algorithms, colormaps and families show up
+        // without scene edits. The current fp values stay selected.
+        PopulateDropdown(dropdownAlgorithm, FractalKernel.AlgorithmNames, fractalMandelbrot.fp.algorithm);
+        PopulateDropdown(dropdownColormap, Colormaps.Names, fractalMandelbrot.fp.colorMap);
+        PopulateDropdown(dropdownFamily, FractalKernel.FamilyNames, fractalMandelbrot.fp.family);
+    }
+
+    private static void PopulateDropdown(TMP_Dropdown dropdown, string[] names, string current){
+        if (dropdown == null){
+            return;
+        }
+        dropdown.ClearOptions();
+        dropdown.AddOptions(new List<string>(names));
+        int index = System.Array.IndexOf(names, current);
+        dropdown.SetValueWithoutNotify(index < 0 ? 0 : index);
+        dropdown.RefreshShownValue();
     }
 
     void Start()

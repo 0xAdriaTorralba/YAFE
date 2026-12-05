@@ -2,184 +2,230 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using YAFE.GPU;
 
+// Base class of the 2D GPU fractals (MandelbrotGPU = parameter plane, JuliaGPU = Julia plane).
+// The view state is kept in doubles (rp.xmax / rp.panX and settings.zoom / pan); the shader
+// receives it as floats, plus a double-single copy of the centre for the deep zoom path.
+// Shader, keywords and uniforms come from YAFE.GPU.FractalShaderSetup / FractalCatalog.
 public abstract class FractalGPU : Fractal
 {
     protected RawImage image;
     protected Material material;
 
+    // Renderers whose scene material was replaced by the runtime material (export quads).
+    private readonly List<Renderer> sharedRenderers = new List<Renderer>();
+    private Material sceneMaterial;
+
+    [SerializeField]
+    protected Fractal2DSettings settings = new Fractal2DSettings();
+
+    public Fractal2DSettings Settings { get { return settings; } }
+
+    /// True when the double-single (deep zoom) path renders the current view.
+    public bool DeepZoomActive { get { return FractalShaderSetup.UsesDeepZoom(settings); } }
+
+    protected abstract bool IsJulia { get; }
 
     void Awake(){
-        // This script should be ALWAYS attached to a GO with an image.
+        // This script should be ALWAYS attached to a GO with a RawImage.
         image = GetComponent<RawImage>();
-        material = image.materialForRendering;
+        settings.julia = IsJulia;
+        // Own material instance: never modify the shared material asset of the scene.
+        Material shared = image.material;
+        material = FractalShaderSetup.CreateMaterial(settings);
+        if (material != null){
+            image.material = material;
+            ShareWithRenderers(shared, material);
+        }else{
+            material = image.materialForRendering;
+        }
         rp.tex2D = new Texture2D(rp.pwidth, rp.pheight);
-        //image.sprite = Sprite.Create(rp.tex2D, new Rect(0, 0, rp.tex2D.width, rp.tex2D.height), new UnityEngine.Vector2(0.5f, 0.5f)); 
         this.rp.finished = true;
     }
 
+    /// The export (ExportListener) reads the RenderTexture of an "Auxiliar Renderer" camera, which
+    /// draws a quad with the same scene material asset as this RawImage. Give every renderer that
+    /// uses that asset (inactive ones included) the runtime material, so the export matches the screen.
+    private void ShareWithRenderers(Material shared, Material runtime){
+        if (shared == null || shared == image.defaultMaterial) return;
+        sceneMaterial = shared;
+        foreach (Renderer r in FindObjectsOfType<Renderer>(true)){
+            Material[] mats = r.sharedMaterials;
+            bool changed = false;
+            for (int i = 0; i < mats.Length; i++){
+                if (mats[i] == shared){
+                    mats[i] = runtime;
+                    changed = true;
+                }
+            }
+            if (changed){
+                r.sharedMaterials = mats;
+                sharedRenderers.Add(r);
+            }
+        }
+    }
+
+    /// The runtime material is HideFlags.DontSave, so it is not unloaded with the scene: destroy it.
+    /// Renderers that still exist get their scene material back.
+    void OnDestroy(){
+        foreach (Renderer r in sharedRenderers){
+            if (r == null) continue;
+            Material[] mats = r.sharedMaterials;
+            for (int i = 0; i < mats.Length; i++){
+                if (mats[i] == material) mats[i] = sceneMaterial;
+            }
+            r.sharedMaterials = mats;
+        }
+        sharedRenderers.Clear();
+        if (image != null && image.material == material) image.material = sceneMaterial;
+        if (material != null){
+            if (Application.isPlaying) Destroy(material); else DestroyImmediate(material);
+            material = null;
+        }
+    }
 
     void Update(){
         this.rp.viewPortWidth = this.rp.xmax - this.rp.xmin;
         this.rp.viewPortHeight = this.rp.ymax - this.rp.ymin;
     }
 
-
     // BEGIN OF PROTECTED METHODS
 
-    protected void RedrawZoom(){
-        material.SetColor("_Zoom", new Vector4((float)rp.xmax, (float)rp.ymax, 0.0f, 0.0f));
-        image.material = material;
-    }
-
-    protected void RedrawPosition(){
-        material.SetColor("_Pan", new Vector4((float)rp.panX, (float)rp.panY, 0.0f, 0.0f));
-        image.material = material;
-    }
-
-    protected void RedrawColormap(){
-        switch (fp.colorMap){
-            case "Colormap 1 (Sin)":
-                material.SetInt("_Colormap", 1);
-                image.material = material;
-                break;
-            case "Colormap 2 (Cos)":
-                material.SetInt("_Colormap", 2);
-                image.material = material;
-                break;
-            case "Colormap 3 (Tan)":
-                material.SetInt("_Colormap", 3);
-                image.material = material;
-                break;
-            default:
-                material.SetInt("_Colormap", 1);
-                image.material = material;
-                break;
-
-        }
-
-    }
-
-    protected void RedrawAlgorithm(){
-        if (this is MandelbrotGPU){
-            switch (fp.algorithm){
-                case "Escape Algorithm":
-                    material.shader = Shader.Find("FractalShaders/MandelbrotShader");
-                    image.material = material;
-                    break;
-                case "Henriksen Algorithm":
-                    material.shader = Shader.Find("FractalShaders/MandelbrotHenriksenShader");
-                    image.material = material;
-                    break;
-                default:
-                    material.shader = Shader.Find("FractalShaders/MandelbrotShader");
-                    image.material = material;
-                    break;
+    /// Pushes the full settings to the material (and to the stencil copy the UI may render with).
+    protected void Redraw(){
+        settings.julia = IsJulia;
+        if (material == null) return;
+        Shader previous = material.shader;
+        FractalShaderSetup.Apply(material, settings);
+        if (image != null){
+            Material rendering = image.materialForRendering;
+            if (rendering != null && rendering != material){
+                FractalShaderSetup.Apply(rendering, settings);
+            }
+            if (previous != material.shader){
+                image.SetMaterialDirty();
             }
         }
-        if (this is JuliaGPU){
-            switch (fp.algorithm){
-                case "Escape Algorithm":
-                    material.shader = Shader.Find("FractalShaders/JuliaShader");
-                    image.material = material;
-                    break;
-                case "Henriksen Algorithm":
-                    material.shader = Shader.Find("FractalShaders/JuliaHenriksenShader");
-                    image.material = material;
-                    break;
-                default:
-                    material.shader = Shader.Find("FractalShaders/JuliaShader");
-                    image.material = material;
-                    break;
-            }
-        }            
-        
     }
 
-    protected void RedrawThreshold(){
-        material.SetInt("_Threshold", this.fp.threshold);
-        image.material = material;
-    }
+    protected void RedrawZoom(){ Redraw(); }
 
-    protected void RedrawIterations(){
-        material.SetInt("_Iterations", this.fp.maxIters);
-        image.material = material;
-    }
+    protected void RedrawPosition(){ Redraw(); }
 
+    protected void RedrawColormap(){ Redraw(); }
 
-    protected void RedrawDegree(){
-        material.SetInt("_Degree", this.fp.degree);
-        image.material = material;
-    }
+    protected void RedrawAlgorithm(){ Redraw(); }
 
-    protected void RedrawDetail(){
-        material.SetInt("_Detail", this.fp.detail);
-        image.material = material;
-    }
+    protected void RedrawThreshold(){ Redraw(); }
 
+    protected void RedrawIterations(){ Redraw(); }
 
-    protected void RedrawAll(){
-        RedrawZoom();
-        RedrawPosition();
-        RedrawColormap();
-        RedrawThreshold();
-        RedrawIterations();
-    }
+    protected void RedrawDegree(){ Redraw(); }
+
+    protected void RedrawDetail(){ Redraw(); }
+
+    protected void RedrawAll(){ Redraw(); }
 
     // END OF PROTECTED METHODS
+
     public void UpdateIterations(int maxIterations){
         this.fp.maxIters = maxIterations;
+        settings.iterations = maxIterations;
         RedrawIterations();
     }
 
     public void UpdateColormap(string colormap){
         this.fp.colorMap = colormap;
+        settings.colorMode = FractalCatalog.FindColorMode(colormap).DisplayName;
         RedrawColormap();
     }
 
-    public void UpdateAlgorithm(string algorihm){
-        this.fp.algorithm = algorihm;
+    public void UpdateAlgorithm(string algorithm){
+        this.fp.algorithm = algorithm;
+        settings.henriksen = FractalCatalog.IsHenriksen(algorithm);
         RedrawAlgorithm();
     }
+
+    /// Selects a 2D family from FractalCatalog.Families2D by display name.
+    public void UpdateFamily(string family){
+        Family2D def = FractalCatalog.FindFamily(family);
+        this.fp.family = def.DisplayName;
+        settings.family = def.DisplayName;
+        settings.degree = Mathf.Clamp(settings.degree, def.MinDegree, def.MaxDegree);
+        this.fp.degree = settings.degree;
+        Redraw();
+    }
+
     public void UpdateDegree(int degree){
+        Family2D def = FractalCatalog.FindFamily(settings.family);
+        degree = Mathf.Clamp(degree, def.MinDegree, def.MaxDegree);
         this.fp.degree = degree;
+        settings.degree = degree;
         RedrawDegree();
     }
 
     public void UpdateDetail(int detail){
         this.fp.detail = detail;
+        settings.detail = detail;
         RedrawDetail();
     }
 
-    public void UpdateZoom(float zoom){
+    public void UpdateZoom(double zoom){
         this.rp.xmax = zoom;
         this.rp.xmin = -zoom;
         this.rp.ymax = zoom;
         this.rp.ymin = -zoom;
         this.rp.viewPortWidth = this.rp.xmax - this.rp.xmin;
         this.rp.viewPortHeight = this.rp.ymax - this.rp.ymin;
+        settings.zoom = zoom;
         RedrawZoom();
-
     }
 
     public void UpdateThreshold(int threshold){
         this.fp.threshold = threshold;
+        settings.threshold = threshold;
         RedrawThreshold();
     }
 
-    public void UpdatePosition(float panX, float panY){
-        UpdatePanX(panX);
-        UpdatePanY(panY);
-        RedrawPosition();
-
-    }
-
-    private void UpdatePanX(float panX){
+    public void UpdatePosition(double panX, double panY){
         this.rp.panX = panX;
+        this.rp.panY = panY;
+        settings.panX = panX;
+        settings.panY = panY;
+        RedrawPosition();
     }
 
-    private void UpdatePanY(float panY){
-        this.rp.panY = panY;
+    public void SetDeepZoomMode(DeepZoomMode mode){
+        settings.deepZoom = mode;
+        Redraw();
+    }
+
+    public DeepZoomMode CycleDeepZoomMode(){
+        SetDeepZoomMode((DeepZoomMode)(((int)settings.deepZoom + 1) % 3));
+        return settings.deepZoom;
+    }
+
+    public void SetPalette(float offset, float scale, float cycleSpeed){
+        settings.paletteOffset = Mathf.Repeat(offset, 1f);
+        settings.paletteScale = Mathf.Clamp(scale, 0.005f, 0.5f);
+        settings.cycleSpeed = Mathf.Clamp(cycleSpeed, 0f, 0.5f);
+        Redraw();
+    }
+
+    public void SetInsideMode(InsideMode mode){
+        settings.inside = mode;
+        Redraw();
+    }
+
+    public void SetTrapAngle(float degrees){
+        settings.trapAngleDegrees = Mathf.Repeat(degrees, 180f);
+        Redraw();
+    }
+
+    public void SetPhoenixP(Vector2 p){
+        settings.phoenixP = p;
+        Redraw();
     }
 
     // Due to some shaders stuff, it is needed to substract (-) the pan instead of add them to correctly
@@ -188,8 +234,11 @@ public abstract class FractalGPU : Fractal
         return rp.xmin + ((double) x / rp.pwidth) * rp.viewPortWidth - rp.panX;
     }
 
+    /// Imaginary part of the drawn point. Burning Ship is drawn with the imaginary axis flipped
+    /// (ship upright), so the read-out flips it back and reports the c that is drawn.
     public new double GetViewPortY(double y){
-        return rp.ymin + ((double) y / rp.pheight) * rp.viewPortHeight - rp.panY;
+        double viewY = rp.ymin + ((double) y / rp.pheight) * rp.viewPortHeight - rp.panY;
+        return FractalShaderSetup.ImaginaryFromView(settings, viewY);
     }
 
 }

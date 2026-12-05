@@ -17,12 +17,9 @@ public class RenderingParameters{
     public int count;
     public bool finished;
     public Coroutine drawingThread;
-    #if UNITY_WEBGL && !UNITY_EDITOR
-        public bool parallel = true;
-    #else
-        //WebGL does not support CPU Threads at moment, so we need to deactivate this feature :(
-        public bool parallel = false;
-    #endif
+    // CPU renders use all cores by default: System.Threading on desktop/editor, JavaScript Web Workers
+    // on WebGL (managed C# threads do not run there). See Assets/YAFE/Compute.
+    public bool parallel = true;
 }
 [System.Serializable]
 public class FractalParameters{
@@ -58,13 +55,23 @@ public abstract class Fractal : MonoBehaviour
         return rp.ymin + ((double) y / rp.pheight) * rp.viewPortHeight + rp.panY;
     }
 
+    /// <summary>
+    /// Sets xmin, ymin and the viewport size from the half-extents xmax/ymax and the image aspect ratio.
+    /// Uses floating-point division and does not change xmax/ymax (the old version used integer
+    /// division and grew xmax on every redraw of a non-square image).
+    /// </summary>
     protected void CorrectAspectRatio(){
-        double ratio = rp.pwidth / rp.pheight;
+        double ratio = (double) rp.pwidth / rp.pheight;
+        double hx = rp.xmax, hy = rp.ymax;
         if (ratio > 1.0){
-            rp.xmax *= ratio;
+            hx *= ratio;
         }else{
-            rp.ymax /= ratio;
+            hy /= ratio;
         }
+        rp.xmin = -hx;
+        rp.ymin = -hy;
+        rp.viewPortWidth = 2.0 * hx;
+        rp.viewPortHeight = 2.0 * hy;
     }
 
 }

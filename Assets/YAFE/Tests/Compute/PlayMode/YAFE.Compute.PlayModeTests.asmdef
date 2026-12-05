@@ -1,0 +1,24 @@
+{
+    "name": "YAFE.Compute.PlayModeTests",
+    "rootNamespace": "YAFE.Compute.Tests",
+    "references": [
+        "YAFE.Compute",
+        "YAFE.UI.Core",
+        "UnityEngine.TestRunner",
+        "YAFE.Input.Core",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
