@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using UnityEngine;
+using YAFE.GPU.TestShared;
 
 namespace YAFE.GPU.Tests {
 
@@ -66,6 +67,7 @@ namespace YAFE.GPU.Tests {
         // With a 1000-iteration budget almost every pixel must converge (coloured), with no NaN/Inf.
         [Test]
         public void Newton_HighDegree_ConvergesNearTheOriginWithoutNaN() {
+            GpuTestGuard.RequireGraphicsDevice();
             foreach (int degree in new[] { 3, 7, 8 }) {
                 var s = S("Newton", "Smooth Rainbow");
                 s.degree = degree;
@@ -94,6 +96,40 @@ namespace YAFE.GPU.Tests {
                     RenderTexture.ReleaseTemporary(rt);
                     Object.DestroyImmediate(m);
                 }
+            }
+        }
+
+        // Re-review N-b: the old zero-derivative guard shifted every |z| < ~0.005 by (1e-3, 1e-3), so a
+        // zoom on the origin showed one basin (a shifted copy). Exact Newton sends points near 0 to
+        // different roots by angle, so an origin zoom at degree 8 must show many root colours.
+        [Test]
+        public void Newton_OriginZoom_ShowsManyBasins() {
+            GpuTestGuard.RequireGraphicsDevice();
+            var s = S("Newton", "Smooth Rainbow");
+            s.degree = 8;
+            s.zoom = 1e-3;
+            s.iterations = 1000;
+            Material m = FractalShaderSetup.CreateMaterial(s);
+            var rt = RenderTexture.GetTemporary(64, 64, 0, RenderTextureFormat.ARGB32);
+            try {
+                Graphics.Blit(null, rt, m);
+                RenderTexture.active = rt;
+                var tex = new Texture2D(64, 64, TextureFormat.RGBA32, false);
+                tex.ReadPixels(new Rect(0, 0, 64, 64), 0, 0);
+                tex.Apply();
+                RenderTexture.active = null;
+                var colours = new System.Collections.Generic.HashSet<int>();
+                int black = 0;
+                foreach (Color32 c in tex.GetPixels32()) {
+                    if (c.r + c.g + c.b < 8) { black++; continue; }
+                    colours.Add((c.r >> 3) << 10 | (c.g >> 3) << 5 | (c.b >> 3));
+                }
+                Object.DestroyImmediate(tex);
+                Assert.Less(black, 64 * 64 / 10, "not converged pixels");
+                Assert.GreaterOrEqual(colours.Count, 6, "root colours in an origin zoom at degree 8");
+            } finally {
+                RenderTexture.ReleaseTemporary(rt);
+                Object.DestroyImmediate(m);
             }
         }
     }

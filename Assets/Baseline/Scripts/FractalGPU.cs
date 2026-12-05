@@ -13,6 +13,10 @@ public abstract class FractalGPU : Fractal
     protected RawImage image;
     protected Material material;
 
+    // Renderers whose scene material was replaced by the runtime material (export quads).
+    private readonly List<Renderer> sharedRenderers = new List<Renderer>();
+    private Material sceneMaterial;
+
     [SerializeField]
     protected Fractal2DSettings settings = new Fractal2DSettings();
 
@@ -45,6 +49,7 @@ public abstract class FractalGPU : Fractal
     /// uses that asset (inactive ones included) the runtime material, so the export matches the screen.
     private void ShareWithRenderers(Material shared, Material runtime){
         if (shared == null || shared == image.defaultMaterial) return;
+        sceneMaterial = shared;
         foreach (Renderer r in FindObjectsOfType<Renderer>(true)){
             Material[] mats = r.sharedMaterials;
             bool changed = false;
@@ -54,7 +59,29 @@ public abstract class FractalGPU : Fractal
                     changed = true;
                 }
             }
-            if (changed) r.sharedMaterials = mats;
+            if (changed){
+                r.sharedMaterials = mats;
+                sharedRenderers.Add(r);
+            }
+        }
+    }
+
+    /// The runtime material is HideFlags.DontSave, so it is not unloaded with the scene: destroy it.
+    /// Renderers that still exist get their scene material back.
+    void OnDestroy(){
+        foreach (Renderer r in sharedRenderers){
+            if (r == null) continue;
+            Material[] mats = r.sharedMaterials;
+            for (int i = 0; i < mats.Length; i++){
+                if (mats[i] == material) mats[i] = sceneMaterial;
+            }
+            r.sharedMaterials = mats;
+        }
+        sharedRenderers.Clear();
+        if (image != null && image.material == material) image.material = sceneMaterial;
+        if (material != null){
+            if (Application.isPlaying) Destroy(material); else DestroyImmediate(material);
+            material = null;
         }
     }
 
