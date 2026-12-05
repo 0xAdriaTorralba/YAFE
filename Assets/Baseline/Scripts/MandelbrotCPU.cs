@@ -5,12 +5,14 @@ using System;
 using YAFE.Compute;
 
 
+[DefaultExecutionOrder(-50)]
 public class MandelbrotCPU : FractalCPU
 {
     protected override string FractalName { get { return "Mandelbrot"; } }
     protected override bool IsJulia { get { return false; } }
 
-    void Start(){
+    protected override void Start(){
+        base.Start();
         // WebGL builds only: "?yafeBench=1" in the page URL runs the CPU benchmark and logs it to the console.
         if (!string.IsNullOrEmpty(WebWorkerRenderer.GetQueryParam("yafeBench"))){
             StartCoroutine(WebBenchmark());

@@ -5,6 +5,7 @@ using System;
 using YAFE.Compute;
 
 
+[DefaultExecutionOrder(-50)]
 public class JuliaCPU : FractalCPU
 {
     private Color32[] originalImage;

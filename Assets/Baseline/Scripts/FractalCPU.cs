@@ -51,6 +51,34 @@ public abstract class FractalCPU : Fractal
         EnsureTexture(rp.pwidth, rp.pheight);
     }
 
+    /// <summary>
+    /// WebGL: InterfaceController.Awake turns the parallel toggle off because C# threads do not run in the
+    /// browser. The CPU renderer runs in JavaScript Web Workers there, so turn parallel rendering back on
+    /// when the browser supports Workers. MandelbrotCPU and JuliaCPU run Start before InterfaceController
+    /// (DefaultExecutionOrder -50), so this happens after its Awake and before its first render.
+    /// </summary>
+    protected virtual void Start(){
+        #if UNITY_WEBGL && !UNITY_EDITOR
+            if (!WebWorkerRenderer.IsAvailable){
+                Debug.Log("[YAFE] Web Workers unavailable: " + FractalName + " CPU renders stay single-threaded.");
+                return;
+            }
+            rp.parallel = true;
+            if (!webToggleEnabled){
+                webToggleEnabled = true;
+                GameObject toggleObject = GameObject.FindGameObjectWithTag("ParallelToggle");
+                Toggle toggle = toggleObject != null ? toggleObject.GetComponent<Toggle>() : null;
+                if (toggle != null){
+                    toggle.interactable = true;
+                    toggle.SetIsOnWithoutNotify(true);
+                }
+                Debug.Log("[YAFE] Parallel CPU rendering enabled with " + WebWorkerRenderer.WorkerCount + " Web Workers.");
+            }
+        #endif
+    }
+
+    private static bool webToggleEnabled;
+
     public abstract void StartDraw();
 
     public virtual void OnEnable(){

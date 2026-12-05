@@ -5,9 +5,6 @@ using TMPro;
 using UnityEngine.UI;
 using YAFE.Compute;
 
-// Runs after InterfaceController (default order 0) so that, on WebGL, the Web Worker override of the
-// parallel toggle in Awake comes after InterfaceController.Awake and before the first render in its Start.
-[DefaultExecutionOrder(100)]
 public class FractalParametersListener : MonoBehaviour
 {
 
@@ -55,8 +52,6 @@ public class FractalParametersListener : MonoBehaviour
         PopulateDropdown(dropdownAlgorithm, FractalKernel.AlgorithmNames, fractalMandelbrot.fp.algorithm);
         PopulateDropdown(dropdownColormap, Colormaps.Names, fractalMandelbrot.fp.colorMap);
         PopulateDropdown(dropdownFamily, FractalKernel.FamilyNames, fractalMandelbrot.fp.family);
-
-        EnableWebWorkerParallelism();
     }
 
     private static void PopulateDropdown(TMP_Dropdown dropdown, string[] names, string current){
@@ -68,29 +63,6 @@ public class FractalParametersListener : MonoBehaviour
         int index = System.Array.IndexOf(names, current);
         dropdown.SetValueWithoutNotify(index < 0 ? 0 : index);
         dropdown.RefreshShownValue();
-    }
-
-    /// <summary>
-    /// WebGL: InterfaceController.Awake turns the parallel toggle off because C# threads do not run in the
-    /// browser. The CPU renderer now runs in JavaScript Web Workers there, so turn it back on when the
-    /// browser supports Workers. Without Workers the single-thread default stays.
-    /// </summary>
-    private void EnableWebWorkerParallelism(){
-        #if UNITY_WEBGL && !UNITY_EDITOR
-            if (!WebWorkerRenderer.IsAvailable){
-                Debug.Log("[YAFE] Web Workers unavailable: CPU renders stay single-threaded.");
-                return;
-            }
-            GameObject toggleObject = GameObject.FindGameObjectWithTag("ParallelToggle");
-            Toggle toggle = toggleObject != null ? toggleObject.GetComponent<Toggle>() : null;
-            if (toggle != null){
-                toggle.interactable = true;
-                toggle.SetIsOnWithoutNotify(true);
-            }
-            fractalMandelbrot.rp.parallel = true;
-            fractalJulia.rp.parallel = true;
-            Debug.Log("[YAFE] Parallel CPU rendering enabled with " + WebWorkerRenderer.WorkerCount + " Web Workers.");
-        #endif
     }
 
     void Start()
