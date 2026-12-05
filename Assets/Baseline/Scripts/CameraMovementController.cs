@@ -13,15 +13,29 @@ public class CameraMovementController : MonoBehaviour
 
     private bool smoothMovement = true;
 
-    public float scale = 5.0f;
+    // View state is kept in double precision so deep zooms are not limited by float.
+    public double scale = 5.0;
 
+    // Zoom limit: about 1e-13 with the double-precision GPU API (yafe/shaders-fractals),
+    // 5e-6 with the float API, where smaller values only show float pixelation.
+    public const double MinZoomDouble = 1e-13;
+    public const double MinZoomFloat = 5e-6;
+    private double minZoom = MinZoomFloat;
 
-    private float smoothScale;
-    private Vector2 newPosition, smoothPosition;
+    private double smoothScale;
+    private double newX, newY, smoothX, smoothY;
+
+    private Action<double> pushZoom;
+    private Action<double, double> pushPosition;
 
     void Awake(){
         fractal = GetComponent<FractalGPU>();
         coordinatesListener = GetComponent<CoordinatesListener>();
+        if (fractal != null){
+            pushZoom = YAFE.UI.FractalGpuBridge.ZoomSetter(fractal);
+            pushPosition = YAFE.UI.FractalGpuBridge.PositionSetter(fractal);
+            minZoom = YAFE.UI.FractalGpuBridge.HasDoubleApi(fractal) ? MinZoomDouble : MinZoomFloat;
+        }
     }
 
     void Start()
@@ -34,71 +48,118 @@ public class CameraMovementController : MonoBehaviour
         }
     }
 
+    public double MinZoom { get { return minZoom; } }
+
     private void HandleInputs(){
 
         // Capture inputs
-        if (Input.GetAxis("Mouse ScrollWheel") > 0f  || Input.GetKey(KeyCode.Plus)){ // forward
-            scale *= .98f;
+        // Plus also on the '=' key and the keypad (most layouts have no dedicated Plus key).
+        bool zoomInKey = Input.GetKey(KeyCode.Plus) || Input.GetKey(KeyCode.KeypadPlus) || Input.GetKey(KeyCode.Equals);
+        bool zoomOutKey = Input.GetKey(KeyCode.Minus) || Input.GetKey(KeyCode.KeypadMinus);
+        if (Input.GetAxis("Mouse ScrollWheel") > 0f  || zoomInKey){ // forward
+            scale *= .98;
 
-        }else if (Input.GetAxis("Mouse ScrollWheel") < 0f || Input.GetKey(KeyCode.Minus)){ // backwards
-            scale *= 1.02f;
+        }else if (Input.GetAxis("Mouse ScrollWheel") < 0f || zoomOutKey){ // backwards
+            scale *= 1.02;
         }
 
         if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow))
         {
-            newPosition.y -= .01f * scale;
+            newY -= .01 * scale;
         }
         if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow))
         {
-            newPosition.y += .01f * scale;
+            newY += .01 * scale;
         }
         if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow))
         {
-            newPosition.x += .01f * scale;
+            newX += .01 * scale;
         }
         if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow))
         {
-            newPosition.x -= .01f * scale;
+            newX -= .01 * scale;
         }
 
 
     }
-    
+
     void Update(){
         if (coordinatesListener.getIsPointerIn()){
             HandleInputs();
- 
+
         }
         if (smoothMovement){
             // Apply Lerp function for smooth view
-            smoothScale = Mathf.Lerp(smoothScale, scale, .05f);
-            smoothPosition = Vector2.Lerp(smoothPosition, newPosition, .05f);
+            smoothScale += (scale - smoothScale) * .05;
+            smoothX += (newX - smoothX) * .05;
+            smoothY += (newY - smoothY) * .05;
         }else{
             smoothScale = scale;
-            smoothPosition = newPosition;
+            smoothX = newX;
+            smoothY = newY;
         }
 
-        // Clamping
-        newPosition.x = Mathf.Clamp(newPosition.x, -2, 2);
-        newPosition.y = Mathf.Clamp(newPosition.y, -2, 2);
-        scale = Mathf.Clamp(scale, 5e-6f, 2);
+        Clamp();
 
-        fractal.UpdateZoom(smoothScale);
-        fractal.UpdatePosition(smoothPosition.x, smoothPosition.y);
-        
+        pushZoom(smoothScale);
+        pushPosition(smoothX, smoothY);
+
     }
 
-    public void SetZoom(float zoom){
+    private void Clamp(){
+        newX = Math.Max(-2.0, Math.Min(2.0, newX));
+        newY = Math.Max(-2.0, Math.Min(2.0, newY));
+        scale = Math.Max(minZoom, Math.Min(2.0, scale));
+    }
+
+    public void SetZoom(double zoom){
         scale = zoom;
     }
 
-    public void SetPosition(float x, float y){
-        newPosition.x = x;
-        newPosition.y = y;
+    public void SetPosition(double x, double y){
+        newX = x;
+        newY = y;
+    }
+
+    public double GetZoom(){
+        return scale;
+    }
+
+    public double GetPositionX(){
+        return newX;
+    }
+
+    public double GetPositionY(){
+        return newY;
+    }
+
+    public Vector2 GetPosition(){
+        return new Vector2((float)newX, (float)newY);
+    }
+
+    // Zoom and position drawn this frame (the smoothed values that trail the target while smooth movement runs).
+    public double GetDisplayedZoom(){
+        return smoothScale;
+    }
+
+    public double GetDisplayedPositionX(){
+        return smoothX;
+    }
+
+    public double GetDisplayedPositionY(){
+        return smoothY;
+    }
+
+    // Shows the target zoom and position at once (direct manipulation with touch gestures).
+    public void SnapToTarget(){
+        Clamp();
+        smoothScale = scale;
+        smoothX = newX;
+        smoothY = newY;
     }
 
     public void ToggleSmoothMovement(){
         smoothMovement = !smoothMovement;
     }
-   
+
 }
