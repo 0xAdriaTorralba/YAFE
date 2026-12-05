@@ -20,6 +20,8 @@ namespace YAFE.UI {
 
     public sealed class SliderOption : OptionDescriptor {
         public float min, max;
+        // Optional live range (a family change can change the degree range); null keeps min/max.
+        public Func<float> getMin, getMax;
         public bool wholeNumbers = true;
         public Func<float> get;
         public Action<float> set;
@@ -298,11 +300,30 @@ namespace YAFE.UI {
                 base.Sync(force);
                 if (!root.gameObject.activeSelf) return;
                 if (interacting || field.isFocused) return;
+                SyncRange();
                 float v = SafeGet(opt.get, slider.value);
                 if (force || !Mathf.Approximately(v, slider.value)) slider.SetValueWithoutNotify(v);
                 if (force || !Mathf.Approximately(v, lastShown)) {
                     field.SetTextWithoutNotify(v.ToString(opt.format, CultureInfo.InvariantCulture));
                     lastShown = v;
+                }
+            }
+
+            public float Min { get { return opt.getMin != null ? SafeGet(opt.getMin, opt.min) : opt.min; } }
+            public float Max { get { return opt.getMax != null ? SafeGet(opt.getMax, opt.max) : opt.max; } }
+
+            void SyncRange() {
+                float lo = Min, hi = Max;
+                if (hi < lo) return;
+                if (!Mathf.Approximately(slider.minValue, lo) || !Mathf.Approximately(slider.maxValue, hi)) {
+                    // Changing the range can clamp the value; keep the bound control unchanged (no notify).
+                    float keep = slider.value;
+                    var listener = slider.onValueChanged;
+                    slider.onValueChanged = new Slider.SliderEvent();
+                    slider.minValue = lo;
+                    slider.maxValue = hi;
+                    slider.SetValueWithoutNotify(Mathf.Clamp(keep, lo, hi));
+                    slider.onValueChanged = listener;
                 }
             }
         }
@@ -336,11 +357,11 @@ namespace YAFE.UI {
             relay.down = () => row.interacting = true;
             relay.up = () => { row.interacting = false; SafeCall(d.commit); };
 
-            row.field = CreateField(row.control, d);
+            row.field = CreateField(row.control, d, row);
             return row;
         }
 
-        TMP_InputField CreateField(RectTransform parent, SliderOption d) {
+        TMP_InputField CreateField(RectTransform parent, SliderOption d, SliderRow row) {
             var res = new TMP_DefaultControls.Resources { inputField = style.uiSprite, standard = style.uiSprite, background = style.uiSprite };
             var go = TMP_DefaultControls.CreateInputField(res);
             go.name = "Value";
@@ -355,7 +376,7 @@ namespace YAFE.UI {
             field.contentType = d.wholeNumbers ? TMP_InputField.ContentType.IntegerNumber : TMP_InputField.ContentType.DecimalNumber;
             field.onEndEdit.AddListener(text => {
                 if (float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float v)) {
-                    v = Mathf.Clamp(v, d.min, d.max);
+                    v = Mathf.Clamp(v, row.Min, row.Max);
                     if (d.wholeNumbers) v = Mathf.Round(v);
                     SafeCall(() => d.set?.Invoke(v));
                     SafeCall(d.commit);

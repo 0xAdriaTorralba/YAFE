@@ -163,8 +163,12 @@ namespace YAFE.UI {
                     if (es != null) trigger.OnPointerUp(new PointerEventData(es));
                 };
             }
-            return Options.Slider("slider:" + name, label, s.minValue, s.maxValue, s.wholeNumbers,
-                                  () => s.value, v => s.value = v, commit, VisibleIfActive(s));
+            var opt = Options.Slider("slider:" + name, label, s.minValue, s.maxValue, s.wholeNumbers,
+                                     () => s.value, v => s.value = v, commit, VisibleIfActive(s));
+            // The range is read live: FractalParametersListenerGPU changes the degree range per family.
+            opt.getMin = () => s.minValue;
+            opt.getMax = () => s.maxValue;
+            return opt;
         }
 
         public static DropdownOption Dropdown(Transform root, string name, string label) {
