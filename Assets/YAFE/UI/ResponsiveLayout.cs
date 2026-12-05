@@ -122,14 +122,16 @@ namespace YAFE.UI {
             }
 
             var page = DetectActivePage();
-            if (page != ActivePage) {
+            bool pageChanged = page != ActivePage;
+            if (pageChanged) {
                 ActivePage = page;
                 dirty = true;
                 if (help != null && help.IsOpen) help.Hide();
             }
 
             if (page != YafePage.Welcome) {
-                EnsureOriginals(page);
+                // Only on a page change and until the panel is built (not every frame).
+                if (pageChanged || !builtPanels.Contains(page)) EnsureOriginals(page);
                 if (!builtPanels.Contains(page) && OriginalsReady(page)) {
                     var panel = dock.PanelFor(page);
                     panel.Build(OptionsPanelBindings.Build(page, PageRect(page)));

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace YAFE.UI {
@@ -53,7 +54,10 @@ namespace YAFE.UI {
             FocusButton = UIFactory.CreateIconButton("Focus Button", toolbar, ProceduralIcons.Eye(), null, style, () => FocusToggled?.Invoke());
             ResetButton = UIFactory.CreateIconButton("Reset View Button", toolbar, ProceduralIcons.Reset(), null, style, () => ResetRequested?.Invoke());
             HelpButton = UIFactory.CreateIconButton("Help Button", toolbar, null, "?", style, () => HelpRequested?.Invoke());
-            FullscreenButton = UIFactory.CreateIconButton("Fullscreen Button", toolbar, ProceduralIcons.Fullscreen(), null, style, () => FullscreenRequested?.Invoke());
+            // Fullscreen toggles on pointer down: the WebGL player applies the request in the next input event
+            // handler (the pointer up of the same press), which the browser accepts as a user gesture.
+            FullscreenButton = UIFactory.CreateIconButton("Fullscreen Button", toolbar, ProceduralIcons.Fullscreen(), null, style, null);
+            FullscreenButton.gameObject.AddComponent<PressTrigger>().pressed = () => FullscreenRequested?.Invoke();
 
             body = UIFactory.CreateRect("Body", Root);
         }
@@ -151,5 +155,14 @@ namespace YAFE.UI {
             c.highlightedColor = on ? UIStyle.Teal : new Color(1f, 1f, 1f, 0.18f);
             b.colors = c;
         }
+    }
+
+    // Runs an action on pointer down (primary button) or on keyboard / gamepad Submit.
+    public class PressTrigger : MonoBehaviour, IPointerDownHandler, ISubmitHandler {
+        public Action pressed;
+        public void OnPointerDown(PointerEventData eventData) {
+            if (eventData.button == PointerEventData.InputButton.Left) pressed?.Invoke();
+        }
+        public void OnSubmit(BaseEventData eventData) { pressed?.Invoke(); }
     }
 }

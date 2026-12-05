@@ -100,7 +100,10 @@ namespace YAFE.UI {
             list.Add(Options.Header(cpu ? "Rendering" : "View"));
             if (cpu) {
                 Add(list, Toggle(root, "Parallel Toggle", "Multi-thread processing"));
-                Add(list, Slider(root, "Slider Num Images Julia", "Julia orbit images"));
+                // Orbit images are drawn while the left mouse button is held over the Mandelbrot view; touch has no
+                // route to them (a held finger pans), so the row is left out on touch screens.
+                var rc = ResponsiveCanvas.Instance;
+                if (rc == null || !rc.IsTouch) Add(list, Slider(root, "Slider Num Images Julia", "Julia orbit images"));
             } else {
                 Add(list, Toggle(root, "Smooth Toggle", "Smooth movement"));
             }

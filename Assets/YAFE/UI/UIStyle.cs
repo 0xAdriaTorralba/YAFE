@@ -157,6 +157,8 @@ namespace YAFE.UI {
             }
             cg.alpha = hidden ? 0f : 1f;
             cg.blocksRaycasts = !hidden;
+            // Hidden controls must not be reachable with keyboard navigation (Move / Submit) either.
+            cg.interactable = !hidden;
         }
     }
 
