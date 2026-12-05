@@ -18,7 +18,7 @@ var YAFEFractalWorkersLib = {
         pool: null,
         jobs: {},
         nextJob: 1,
-        current: 0,
+        order: [],      // ids of jobs in start order; several jobs can run at once (Mandelbrot + Julia)
 
         // Runs inside each Web Worker (stringified into a Blob). It must stay self-contained.
         workerMain: function () {
@@ -319,7 +319,7 @@ var YAFEFractalWorkersLib = {
                     w.onerror = (function (wk) {
                         return function (e) {
                             console.error('[YAFE] Web Worker error: ' + (e && e.message ? e.message : e));
-                            var job = YAFEW.jobs[YAFEW.current];
+                            var job = YAFEW.jobs[wk.yafeJob];
                             if (job && job.state === 1) job.state = 4;
                             wk.yafeBusy = false;
                         };
@@ -336,9 +336,18 @@ var YAFEFractalWorkersLib = {
             return YAFEW.available === 1;
         },
 
+        // Gives the worker the next band of the oldest running job that still has rows to hand out.
         dispatch: function (w) {
-            var job = YAFEW.jobs[YAFEW.current];
-            if (!job || job.state !== 1 || job.nextRow >= job.height) {
+            var job = null;
+            var keep = [];
+            for (var k = 0; k < YAFEW.order.length; k++) {
+                var j = YAFEW.jobs[YAFEW.order[k]];
+                if (!j || j.state !== 1) continue;   // copied, cancelled or failed: drop from the queue
+                keep.push(j.id);
+                if (job === null && j.nextRow < j.height) job = j;
+            }
+            YAFEW.order = keep;
+            if (job === null) {
                 w.yafeBusy = false;
                 return;
             }
@@ -346,6 +355,7 @@ var YAFEFractalWorkersLib = {
             var r1 = Math.min(r0 + job.rowsPerBand, job.height);
             job.nextRow = r1;
             w.yafeBusy = true;
+            w.yafeJob = job.id;
             w.postMessage({ job: job.id, row0: r0, row1: r1, p: job.p });
         },
 
@@ -367,7 +377,7 @@ var YAFEFractalWorkersLib = {
                     }
                 }
             }
-            // Results of cancelled or replaced jobs are discarded; the worker takes the next band.
+            // Results of cancelled jobs are discarded (job-id discard); the worker takes the next band.
             YAFEW.dispatch(w);
         }
     },
@@ -385,11 +395,6 @@ var YAFEFractalWorkersLib = {
         var p = [];
         for (var k = 0; k < length; k++) p.push(HEAPF64[(packedPtr >> 3) + k]);
         var width = p[0] | 0, height = p[1] | 0;
-        var prev = YAFEW.jobs[YAFEW.current];
-        if (prev && prev.state === 1) {
-            prev.state = 3;
-            delete YAFEW.jobs[prev.id];
-        }
         var n = YAFEW.pool.length;
         var rowsPerBand = Math.max(1, Math.min(16, Math.ceil(height / (n * 6))));
         var job = {
@@ -398,7 +403,7 @@ var YAFEFractalWorkersLib = {
             out: new Uint8Array(width * height * 4), state: 1, t0: performance.now(), t1: 0
         };
         YAFEW.jobs[job.id] = job;
-        YAFEW.current = job.id;
+        YAFEW.order.push(job.id);
         for (var w = 0; w < n; w++) {
             if (!YAFEW.pool[w].yafeBusy) YAFEW.dispatch(YAFEW.pool[w]);
         }
