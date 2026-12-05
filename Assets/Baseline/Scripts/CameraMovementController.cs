@@ -137,6 +137,19 @@ public class CameraMovementController : MonoBehaviour
         return new Vector2((float)newX, (float)newY);
     }
 
+    // Zoom and position drawn this frame (the smoothed values that trail the target while smooth movement runs).
+    public double GetDisplayedZoom(){
+        return smoothScale;
+    }
+
+    public double GetDisplayedPositionX(){
+        return smoothX;
+    }
+
+    public double GetDisplayedPositionY(){
+        return smoothY;
+    }
+
     // Shows the target zoom and position at once (direct manipulation with touch gestures).
     public void SnapToTarget(){
         Clamp();

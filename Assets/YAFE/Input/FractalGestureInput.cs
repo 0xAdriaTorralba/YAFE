@@ -15,6 +15,14 @@ namespace YAFE.Input {
         bool LiveUpdates { get; }
         bool IsMandelbrot { get; }
         void PickJuliaSeed(double re, double im);
+        // Window drawn on screen now (GPU views trail the target window while smooth movement runs).
+        ViewWindow GetDisplayedWindow();
+        // Keeps a window inside the zoom and pan limits of the view.
+        ViewWindow ClampWindow(ViewWindow w);
+        // False while a CPU render runs.
+        bool RenderFinished { get; }
+        // Texture shown by the view (CPU views; null for GPU views).
+        Texture CurrentTexture { get; }
     }
 
     // CPU views: InterfaceController owns the render parameters and the text fields.
@@ -27,6 +35,16 @@ namespace YAFE.Input {
         public bool LiveUpdates { get { return false; } }
         public bool IsMandelbrot { get { return fractal is MandelbrotCPU; } }
         public void PickJuliaSeed(double re, double im) { controller.SelectJuliaSeed(re, im); }
+        public ViewWindow GetDisplayedWindow() { return GetWindow(); }
+        // Same limits as InterfaceController.SetViewWindow.
+        public ViewWindow ClampWindow(ViewWindow w) { return GestureMath.ClampWindow(w, 4e-13, 2.0, 2.0); }
+        public bool RenderFinished { get { return fractal.GetFinished(); } }
+        public Texture CurrentTexture {
+            get {
+                var img = fractal.rp.fractalImage;
+                return img != null && img.sprite != null ? img.sprite.texture : null;
+            }
+        }
     }
 
     // GPU views: CameraMovementController holds zoom and position; the shader subtracts the pan (centre = -position).
@@ -49,6 +67,14 @@ namespace YAFE.Input {
         public bool LiveUpdates { get { return true; } }
         public bool IsMandelbrot { get { return fractal is MandelbrotGPU; } }
         public void PickJuliaSeed(double re, double im) { if (controller != null) controller.SelectJuliaSeed(re, im); }
+        public ViewWindow GetDisplayedWindow() {
+            double z = camera.GetDisplayedZoom();
+            return new ViewWindow(-camera.GetDisplayedPositionX(), -camera.GetDisplayedPositionY(), z, z);
+        }
+        // Same limits as CameraMovementController.Clamp.
+        public ViewWindow ClampWindow(ViewWindow w) { return GestureMath.ClampWindow(w, camera.MinZoom, 2.0, 2.0); }
+        public bool RenderFinished { get { return true; } }
+        public Texture CurrentTexture { get { return null; } }
     }
 
     // Touch, wheel/trackpad and middle-drag input for one 2D fractal view.
@@ -57,18 +83,30 @@ namespace YAFE.Input {
     //  - mouse wheel / trackpad scroll on CPU views: zoom around the pointer (GPU views keep their own wheel zoom)
     //  - middle mouse drag: pan
     // Existing mouse and keyboard controls stay in InterfaceController / CameraMovementController.
+    //
+    // CPU views redraw once per change. While a gesture runs they show a preview: a copy of the last image, moved
+    // and scaled inside a clipped child of the view. The view RectTransform itself never moves, so pointer
+    // coordinates always use the fixed view geometry. The preview stays until the new render has finished.
     [RequireComponent(typeof(RectTransform))]
     public class FractalGestureInput : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler {
 
         public float doubleTapZoom = 2f;
         public float wheelCommitDelay = 0.25f;
+        // Thresholds in pixels on a 160 dpi screen (scaled by GestureMath.DpiScale).
+        public float tapSlop = 20f;
+        public float doubleTapDistance = 50f;
+        public float minPinchDistance = GestureMath.MinPinchDistance;
+        // Preview hold after a commit: give up if the render never starts / never finishes.
+        public float renderStartTimeout = 1f;
+        public float renderFinishTimeout = 20f;
 
-        public bool IsPreviewing { get; private set; }
+        public bool IsPreviewing { get { return previewRoot != null && previewRoot.gameObject.activeSelf; } }
 
         private RectTransform rt;
         private IFractalViewTarget target;
         private Camera uiCamera;
         private bool pointerInside;
+        private float dpiScale = 1f;
 
         private readonly List<int> fingers = new List<int>();
         private readonly Dictionary<int, Vector2> lastPos = new Dictionary<int, Vector2>();
@@ -81,12 +119,27 @@ namespace YAFE.Input {
         private float lastTapTime = -1f;
         private Vector2 lastTapPos;
 
+        // Single tap waiting for the double-tap interval (a second tap cancels it).
+        private bool tapPending;
+        private float pendingTapTime;
+        private Vector2 pendingTapUV;
+        private ViewWindow pendingTapWindow;
+
         private float wheelIdleTime;
         private bool middleDragging;
         private Vector2 lastMouse;
 
-        private Vector2 baseAnchored;
-        private Vector3 baseScale;
+        // CPU preview.
+        private RectTransform previewRoot;
+        private RawImage previewImage;
+        private Texture2D previewTexture;
+        private Graphic viewGraphic;
+        private ViewWindow previewWindow;     // window the preview image was rendered for
+        private ViewWindow renderedWindow;    // window of the last finished CPU render
+        private bool hasRenderedWindow;
+        private bool holdingPreview;          // committed; waiting for the new render
+        private bool sawRenderBusy;
+        private float holdStart;
 
         // Raised after a tap on a Mandelbrot view picked a new Julia constant.
         public static event Action<FractalGestureInput> SeedPicked;
@@ -102,6 +155,8 @@ namespace YAFE.Input {
             var canvas = GetComponentInParent<Canvas>();
             if (canvas != null) canvas = canvas.rootCanvas;
             uiCamera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+            dpiScale = GestureMath.DpiScale(Screen.dpi);
+            viewGraphic = GetComponent<Graphic>();
             ResolveTarget();
         }
 
@@ -127,13 +182,20 @@ namespace YAFE.Input {
 
         void OnDisable() {
             if (gestureActive) EndGesture(false);
+            ReleasePreview();
+            tapPending = false;
             seenLastFrame.Clear();
             fingers.Clear();
             lastPos.Clear();
             pointerInside = false;
+            middleDragging = false;
         }
 
-        // View coordinates (0..1, origin bottom-left) of a screen point.
+        void OnDestroy() {
+            if (previewTexture != null) Destroy(previewTexture);
+        }
+
+        // View coordinates (0..1, origin bottom-left) of a screen point, from the fixed view geometry.
         public Vector2 ToUV(Vector2 screen) {
             RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, screen, uiCamera, out Vector2 local);
             Rect r = rt.rect;
@@ -158,6 +220,8 @@ namespace YAFE.Input {
 
         void Update() {
             if (target == null) return;
+            TrackRender();
+            UpdatePendingTap();
             if (UnityEngine.Input.touchCount > 0 || fingers.Count > 0) {
                 HandleTouches();
                 return;
@@ -228,13 +292,11 @@ namespace YAFE.Input {
 
             if (fingers.Count == 0 && gestureActive) {
                 float duration = Time.unscaledTime - touchStartTime;
-                bool tap = maxFingers == 1 && GestureMath.IsTap(duration, travel);
-                if (tap) {
-                    EndGesture(false);
-                    OnTap(touchStartPos);
-                } else {
-                    EndGesture(true);
-                }
+                bool still = travel <= tapSlop * dpiScale;
+                bool tap = maxFingers == 1 && GestureMath.IsTap(duration, travel, 0.3f, tapSlop * dpiScale);
+                // A long press without movement neither taps nor redraws.
+                EndGesture(!tap && !(maxFingers == 1 && still));
+                if (tap) OnTap(touchStartPos);
             }
         }
 
@@ -246,6 +308,8 @@ namespace YAFE.Input {
             if (ids.Count == 1) {
                 Vector2 a0 = lastPos[ids[0]], a1 = current[ids[0]];
                 travel += (a1 - a0).magnitude;
+                // A finger still inside the tap slop does not move the view (a tap stays a tap).
+                if (maxFingers == 1 && travel <= tapSlop * dpiScale) return;
                 Vector2 d = ToUV(a1) - ToUV(a0);
                 currentWindow = GestureMath.PanBy(currentWindow, d.x, d.y);
             } else {
@@ -255,28 +319,47 @@ namespace YAFE.Input {
                 Vector2 m0 = ToUV(GestureMath.Midpoint(a0, b0));
                 Vector2 m1 = ToUV(GestureMath.Midpoint(a1, b1));
                 currentWindow = GestureMath.PanBy(currentWindow, m1.x - m0.x, m1.y - m0.y);
-                float f = GestureMath.PinchFactor(a0, b0, a1, b1);
+                float f = GestureMath.PinchFactor(a0, b0, a1, b1, minPinchDistance * dpiScale);
                 currentWindow = GestureMath.ZoomAbout(currentWindow, f, m1.x, m1.y);
             }
+            currentWindow = target.ClampWindow(currentWindow);
             Show(currentWindow);
         }
 
         void OnTap(Vector2 screen) {
             Vector2 uv = ToUV(screen);
             float now = Time.unscaledTime;
-            if (GestureMath.IsDoubleTap(lastTapTime, lastTapPos, now, screen)) {
+            if (GestureMath.IsDoubleTap(lastTapTime, lastTapPos, now, screen, GestureMath.DoubleTapInterval, doubleTapDistance * dpiScale)) {
+                // Second tap: zoom about the point the user sees; the first tap's seed pick is cancelled.
                 lastTapTime = -1f;
-                var w = GestureMath.ZoomAbout(target.GetWindow(), doubleTapZoom, uv.x, uv.y);
+                tapPending = false;
+                var w = target.ClampWindow(GestureMath.ZoomAbout(target.GetDisplayedWindow(), doubleTapZoom, uv.x, uv.y));
+                if (!target.LiveUpdates) BeginGesture();
+                currentWindow = w;
+                if (!target.LiveUpdates) Show(w);
+                gestureActive = false;
+                if (!target.LiveUpdates) HoldPreviewForRender();
                 target.SetWindow(w, true);
                 return;
             }
             lastTapTime = now;
             lastTapPos = screen;
             if (target.IsMandelbrot) {
-                var w = target.GetWindow();
-                target.PickJuliaSeed(w.ToComplexX(uv.x), w.ToComplexY(uv.y));
-                SeedPicked?.Invoke(this);
+                tapPending = true;
+                pendingTapTime = now;
+                pendingTapUV = uv;
+                // The window the user saw when tapping (GPU views may still be gliding to their target).
+                pendingTapWindow = target.GetDisplayedWindow();
             }
+        }
+
+        // Runs the single-tap action once no second tap can follow.
+        void UpdatePendingTap() {
+            if (!tapPending || Time.unscaledTime - pendingTapTime <= GestureMath.DoubleTapInterval) return;
+            tapPending = false;
+            var w = pendingTapWindow;
+            target.PickJuliaSeed(w.ToComplexX(pendingTapUV.x), w.ToComplexY(pendingTapUV.y));
+            SeedPicked?.Invoke(this);
         }
 
         // ---- mouse / trackpad ----
@@ -287,6 +370,8 @@ namespace YAFE.Input {
 
             // Middle button drag pans (left and right buttons keep their original meaning).
             if (UnityEngine.Input.GetMouseButtonDown(2) && pointerInside) {
+                // Commit a pending wheel zoom first, so it is not lost.
+                if (gestureActive) EndGesture(true);
                 middleDragging = true;
                 lastMouse = mouse;
                 BeginGesture();
@@ -295,7 +380,7 @@ namespace YAFE.Input {
                 if (UnityEngine.Input.GetMouseButton(2)) {
                     Vector2 d = ToUV(mouse) - ToUV(lastMouse);
                     lastMouse = mouse;
-                    currentWindow = GestureMath.PanBy(currentWindow, d.x, d.y);
+                    currentWindow = target.ClampWindow(GestureMath.PanBy(currentWindow, d.x, d.y));
                     Show(currentWindow);
                 } else {
                     middleDragging = false;
@@ -310,7 +395,7 @@ namespace YAFE.Input {
                 if (pointerInside && Mathf.Abs(scroll) > 0.01f) {
                     if (!gestureActive) BeginGesture();
                     Vector2 uv = ToUV(mouse);
-                    currentWindow = GestureMath.ZoomAbout(currentWindow, GestureMath.WheelFactor(scroll), uv.x, uv.y);
+                    currentWindow = target.ClampWindow(GestureMath.ZoomAbout(currentWindow, GestureMath.WheelFactor(scroll), uv.x, uv.y));
                     Show(currentWindow);
                     wheelIdleTime = 0f;
                 } else if (gestureActive) {
@@ -324,13 +409,10 @@ namespace YAFE.Input {
 
         void BeginGesture() {
             gestureActive = true;
-            startWindow = target.GetWindow();
+            // Start from what is on screen, so the first live update does not jump.
+            startWindow = target.GetDisplayedWindow();
             currentWindow = startWindow;
-            if (!target.LiveUpdates) {
-                baseAnchored = rt.anchoredPosition;
-                baseScale = rt.localScale;
-                IsPreviewing = true;
-            }
+            if (!target.LiveUpdates) StartPreview();
         }
 
         void Show(ViewWindow w) {
@@ -338,22 +420,121 @@ namespace YAFE.Input {
                 target.SetWindow(w, false);
                 return;
             }
-            // CPU preview: move and scale the last rendered image as if it were drawn for the new window.
-            GestureMath.PreviewTransform(startWindow, w, out float k, out Vector2 offset);
-            k = Mathf.Clamp(k, 0.05f, 50f);
-            Rect r = rt.rect;
-            rt.localScale = new Vector3(baseScale.x * k, baseScale.y * k, 1f);
-            rt.anchoredPosition = baseAnchored + new Vector2(offset.x * r.width * baseScale.x, offset.y * r.height * baseScale.y);
+            PlacePreview(w);
         }
 
         void EndGesture(bool commit) {
             gestureActive = false;
-            if (!target.LiveUpdates) {
-                rt.anchoredPosition = baseAnchored;
-                rt.localScale = baseScale;
-                IsPreviewing = false;
+            bool changed = GestureMath.WindowChanged(startWindow, currentWindow);
+            if (commit && changed) {
+                if (!target.LiveUpdates) HoldPreviewForRender();
+                target.SetWindow(currentWindow, true);
+            } else if (!target.LiveUpdates) {
+                ReleasePreview();
             }
-            if (commit) target.SetWindow(currentWindow, true);
+        }
+
+        // ---- CPU preview ----
+
+        // Remembers the window of each finished render (the image on screen shows that window).
+        void TrackRender() {
+            if (target.LiveUpdates) return;
+            bool finished = target.RenderFinished;
+            if (finished && !holdingPreview) {
+                renderedWindow = target.GetWindow();
+                hasRenderedWindow = true;
+            }
+            if (!holdingPreview) return;
+            if (!finished) sawRenderBusy = true;
+            float held = Time.unscaledTime - holdStart;
+            if ((sawRenderBusy && finished) || (!sawRenderBusy && held > renderStartTimeout) || held > renderFinishTimeout) {
+                if (finished) {
+                    renderedWindow = target.GetWindow();
+                    hasRenderedWindow = true;
+                }
+                ReleasePreview();
+            }
+        }
+
+        void StartPreview() {
+            if (holdingPreview) {
+                // The preview still shows the previous image: keep it and its window.
+                holdingPreview = false;
+                return;
+            }
+            var src = target.CurrentTexture;
+            if (src == null) return;
+            EnsurePreviewObjects();
+            if (!CopyTexture(src)) return;
+            previewWindow = hasRenderedWindow ? renderedWindow : target.GetWindow();
+            previewImage.texture = previewTexture;
+            previewRoot.gameObject.SetActive(true);
+            PlacePreview(previewWindow);
+            if (viewGraphic != null) viewGraphic.canvasRenderer.SetAlpha(0f);
+        }
+
+        void PlacePreview(ViewWindow w) {
+            if (!IsPreviewing) return;
+            GestureMath.PreviewTransform(previewWindow, w, out float k, out Vector2 offset);
+            k = Mathf.Clamp(k, 0.02f, 64f);
+            Vector2 size = rt.rect.size;
+            var img = previewImage.rectTransform;
+            img.sizeDelta = size * k;
+            img.anchoredPosition = new Vector2(offset.x * size.x, offset.y * size.y);
+        }
+
+        void HoldPreviewForRender() {
+            if (!IsPreviewing) return;
+            holdingPreview = true;
+            sawRenderBusy = false;
+            holdStart = Time.unscaledTime;
+        }
+
+        void ReleasePreview() {
+            holdingPreview = false;
+            if (previewRoot != null) previewRoot.gameObject.SetActive(false);
+            if (viewGraphic != null) viewGraphic.canvasRenderer.SetAlpha(1f);
+        }
+
+        void EnsurePreviewObjects() {
+            if (previewRoot != null) return;
+            var root = new GameObject("Gesture Preview", typeof(RectTransform), typeof(RectMask2D));
+            previewRoot = (RectTransform)root.transform;
+            previewRoot.SetParent(rt, false);
+            previewRoot.SetAsFirstSibling();
+            previewRoot.anchorMin = Vector2.zero;
+            previewRoot.anchorMax = Vector2.one;
+            previewRoot.offsetMin = Vector2.zero;
+            previewRoot.offsetMax = Vector2.zero;
+            var imageGo = new GameObject("Preview Image", typeof(RectTransform), typeof(RawImage));
+            var irt = (RectTransform)imageGo.transform;
+            irt.SetParent(previewRoot, false);
+            irt.anchorMin = irt.anchorMax = new Vector2(0.5f, 0.5f);
+            irt.pivot = new Vector2(0.5f, 0.5f);
+            previewImage = imageGo.GetComponent<RawImage>();
+            previewImage.raycastTarget = false;
+            root.SetActive(false);
+        }
+
+        // Copies the shown image, because CPU renders write into (or replace) the view texture.
+        bool CopyTexture(Texture src) {
+            if (previewTexture == null || previewTexture.width != src.width || previewTexture.height != src.height) {
+                if (previewTexture != null) Destroy(previewTexture);
+                previewTexture = new Texture2D(src.width, src.height, TextureFormat.RGBA32, false);
+                previewTexture.wrapMode = TextureWrapMode.Clamp;
+            }
+            var src2D = src as Texture2D;
+            if (src2D != null && src2D.isReadable) {
+                previewTexture.SetPixels32(src2D.GetPixels32());
+                previewTexture.Apply(false);
+                return true;
+            }
+            if ((SystemInfo.copyTextureSupport & UnityEngine.Rendering.CopyTextureSupport.Basic) != 0
+                && src.graphicsFormat == previewTexture.graphicsFormat) {
+                Graphics.CopyTexture(src, previewTexture);
+                return true;
+            }
+            return false;
         }
     }
 }
