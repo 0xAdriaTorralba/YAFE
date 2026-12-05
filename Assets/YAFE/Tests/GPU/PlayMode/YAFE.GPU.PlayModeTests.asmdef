@@ -6,7 +6,8 @@
         "UnityEngine.UI",
         "Unity.TextMeshPro",
         "YAFE.GPU",
-        "YAFE.GPU.TestShared"
+        "YAFE.GPU.TestShared",
+        "YAFE.UI.Core"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

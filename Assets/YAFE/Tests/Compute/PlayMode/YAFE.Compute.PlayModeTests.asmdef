@@ -3,6 +3,7 @@
     "rootNamespace": "YAFE.Compute.Tests",
     "references": [
         "YAFE.Compute",
+        "YAFE.UI.Core",
         "UnityEngine.TestRunner"
     ],
     "includePlatforms": [],

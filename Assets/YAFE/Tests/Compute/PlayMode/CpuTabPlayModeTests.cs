@@ -24,6 +24,14 @@ namespace YAFE.Compute.Tests {
 
         private readonly List<string> allLogs = new List<string>();
 
+        // RememberSettings restores a saved tab two frames after start, which would hide the CPU page this test
+        // activates; a saved "parallel off" would skip the parallel path.
+        [SetUp]
+        public void ClearSavedUiState() { YAFE.UI.YafePrefs.DeleteAll(); }
+
+        [TearDown]
+        public void ClearSavedUiStateAfter() { YAFE.UI.YafePrefs.DeleteAll(); }
+
         private void OnLog(string condition, string stackTrace, LogType type) {
             allLogs.Add(condition);
             if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert) return;

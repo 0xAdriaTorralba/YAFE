@@ -30,16 +30,39 @@ namespace YAFE.GPU.PlayModeTests {
             return Path.Combine(Application.dataPath, "../Temp/YAFE-PlayMode");
         }
 
+        // Finds "Root/A/B": the root object, then each next name as the shallowest descendant (inactive included),
+        // so containers added around the original hierarchy (Canvas/Safe Area/...) do not break the lookup.
         static GameObject FindPath(string path) {
             string[] parts = path.Split('/');
             foreach (GameObject root in SceneManager.GetActiveScene().GetRootGameObjects()) {
                 if (root.name != parts[0]) continue;
                 Transform t = root.transform;
-                for (int i = 1; i < parts.Length && t != null; i++) t = t.Find(parts[i]);
+                for (int i = 1; i < parts.Length && t != null; i++) t = FindDescendant(t, parts[i]);
                 if (t != null) return t.gameObject;
             }
             return null;
         }
+
+        // Breadth first: the shallowest match wins (pages contain their own inner "Tab Area" / "Page Area").
+        static Transform FindDescendant(Transform parent, string name) {
+            var queue = new Queue<Transform>();
+            queue.Enqueue(parent);
+            while (queue.Count > 0) {
+                Transform t = queue.Dequeue();
+                foreach (Transform child in t) {
+                    if (child.name == name) return child;
+                    queue.Enqueue(child);
+                }
+            }
+            return null;
+        }
+
+        // Saved UI state (tab, view switch, options) would change what the scene shows.
+        [SetUp]
+        public void ClearSavedUiState() { YAFE.UI.YafePrefs.DeleteAll(); }
+
+        [TearDown]
+        public void ClearSavedUiStateAfter() { YAFE.UI.YafePrefs.DeleteAll(); }
 
         static IEnumerator Frames(int n) {
             for (int i = 0; i < n; i++) yield return null;
@@ -373,6 +396,77 @@ namespace YAFE.GPU.PlayModeTests {
             Assert.IsTrue((bool)type.GetField("continuousCameraMotion").GetValue(raymarch), "automatic rotation is on at start");
             Assert.IsFalse((bool)type.GetProperty("LastFrameReduced").GetValue(raymarch),
                 "automatic rotation must not keep the view at reduced resolution");
+        }
+
+        // ---------------------------------------------------------------- options panel (integration)
+
+        static GameObject PanelRow(string name) {
+            GameObject row = FindPath("Canvas/" + name);
+            Assert.IsNotNull(row, "options panel row '" + name + "'");
+            return row;
+        }
+
+        // The GPU catalog options (FractalCatalog.Options) appear as rows and drive both 2D fractals.
+        [UnityTest]
+        public IEnumerator OptionsPanel_ShowsGpuCatalogOptions_2D() {
+            SceneManager.LoadScene(SceneName);
+            yield return Frames(5);
+            ClickTab("Canvas/Tab Area/Tab 2 - Main");
+            yield return Frames(40);
+            foreach (string row in new[] { "Dropdown Deep zoom", "Slider Palette offset", "Slider Palette density",
+                                           "Slider Palette cycle speed", "Dropdown Inside colouring",
+                                           "Slider Line trap angle", "Slider Phoenix p" }) {
+                PanelRow(row);
+            }
+            Slider offset = PanelRow("Slider Palette offset").GetComponentInChildren<Slider>(true);
+            offset.value = 0.4f;
+            yield return null;
+            GameObject mandel = FindPath(Page2 + "/Fractal Mandelbrot");
+            GameObject julia = FindPath(Page2 + "/Fractal Julia");
+            Assert.AreEqual(0.4f, SettingsOf(mandel, "MandelbrotGPU").paletteOffset, 1e-4f, "Mandelbrot palette offset");
+            Assert.AreEqual(0.4f, SettingsOf(julia, "JuliaGPU").paletteOffset, 1e-4f, "Julia palette offset");
+            TMP_Dropdown inside = PanelRow("Dropdown Inside colouring").GetComponentInChildren<TMP_Dropdown>(true);
+            inside.value = 2;
+            yield return null;
+            Assert.AreEqual(InsideMode.Orbit, SettingsOf(mandel, "MandelbrotGPU").inside, "inside colouring");
+        }
+
+        // W6: the panel slider follows the degree range that the family sets on the original slider.
+        [UnityTest]
+        public IEnumerator OptionsPanel_DegreeRangeFollowsFamily() {
+            SceneManager.LoadScene(SceneName);
+            yield return Frames(5);
+            ClickTab("Canvas/Tab Area/Tab 2 - Main");
+            yield return Frames(40);
+            yield return OpenPreferences();
+            // A closed dock does not update its rows; open it like the Options button does.
+            Component layout = FindPath("Canvas").GetComponent("ResponsiveLayout");
+            Assert.IsNotNull(layout, "ResponsiveLayout");
+            layout.GetType().GetMethod("SetDockOpen").Invoke(layout, new object[] { true });
+            yield return Frames(5);
+            Slider original = Tagged<Slider>("SliderDegree");
+            Slider row = PanelRow("Slider Polynomial degree").GetComponentInChildren<Slider>(true);
+            foreach (string family in new[] { "Newton", "Phoenix", "Polynomial" }) {
+                Select(Tagged<TMP_Dropdown>("DropdownFamily"), family);
+                yield return new WaitForSecondsRealtime(0.4f);
+                Assert.AreEqual(original.minValue, row.minValue, 1e-4f, family + " min");
+                Assert.AreEqual(original.maxValue, row.maxValue, 1e-4f, family + " max");
+                Assert.AreEqual(original.value, row.value, 1e-4f, family + " value");
+                if (family == "Newton") Assert.AreEqual(3f, row.minValue, 1e-4f, "Newton starts at degree 3");
+                if (family == "Phoenix") Assert.AreEqual(2f, row.maxValue, 1e-4f, "Phoenix has degree 2 only");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator OptionsPanel_ShowsGpuCatalogOptions_3D() {
+            SceneManager.LoadScene(SceneName);
+            yield return Frames(5);
+            ClickTab("Canvas/Tab Area/Tab 3 - Main");
+            yield return Frames(40);
+            foreach (string row in new[] { "Toggle Soft shadows", "Toggle Ambient occlusion", "Dropdown Fog", "Dropdown Colour",
+                                           "Toggle Adaptive quality", "Slider Surface epsilon", "Slider Fractal parameter" }) {
+                PanelRow(row);
+            }
         }
     }
 }
