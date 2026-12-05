@@ -179,10 +179,15 @@ public class SimpleCameraController : MonoBehaviour
 
     // ---- Touch / programmatic camera control (used by YAFE.Input.OrbitGestureInput) ----
 
+    public const float MaxOrbitPitch = 89f;
+
     // Rotates the camera around a pivot: yaw around world up, pitch around the camera right axis.
     public void Orbit(Vector3 pivot, float yawDegrees, float pitchDegrees){
         Quaternion oldRotation = Quaternion.Euler(m_TargetCameraState.pitch, m_TargetCameraState.yaw, m_TargetCameraState.roll);
         m_TargetCameraState.yaw += yawDegrees;
+        // Keep the camera from flipping over the poles: pitch stays within +-MaxOrbitPitch.
+        float currentPitch = Mathf.DeltaAngle(0f, m_TargetCameraState.pitch);
+        pitchDegrees = Mathf.Clamp(currentPitch + pitchDegrees, -MaxOrbitPitch, MaxOrbitPitch) - currentPitch;
         m_TargetCameraState.pitch += pitchDegrees;
         Quaternion newRotation = Quaternion.Euler(m_TargetCameraState.pitch, m_TargetCameraState.yaw, m_TargetCameraState.roll);
         Vector3 position = new Vector3(m_TargetCameraState.x, m_TargetCameraState.y, m_TargetCameraState.z);
