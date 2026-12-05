@@ -49,6 +49,19 @@ namespace YAFE.Build {
                     EditorUserBuildSettings.SwitchActiveBuildTarget(group, target);
                 }
 
+                if (target == BuildTarget.WebGL) {
+                    // A Library copied from another checkout can hold stale plugin imports (for example after
+                    // .meta GUIDs changed), which drops .jslib files from the link. Re-import them all.
+                    foreach (string guid in AssetDatabase.FindAssets("", new[] { "Assets" })) {
+                        string path = AssetDatabase.GUIDToAssetPath(guid);
+                        if (path.EndsWith(".jslib", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".jspre", StringComparison.OrdinalIgnoreCase)) {
+                            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+                            PluginImporter plugin = AssetImporter.GetAtPath(path) as PluginImporter;
+                            Debug.Log("[YAFEBuild] re-imported " + path + " webgl=" + (plugin != null && plugin.GetCompatibleWithPlatform(BuildTarget.WebGL)));
+                        }
+                    }
+                }
+
                 BuildPlayerOptions options = new BuildPlayerOptions {
                     scenes = scenes,
                     locationPathName = location,
@@ -57,7 +70,26 @@ namespace YAFE.Build {
                     options = Flag("-yafeDevelopment") ? BuildOptions.Development : BuildOptions.None
                 };
                 Debug.Log("[YAFEBuild] building " + target + " -> " + location + " scenes=" + string.Join(",", scenes));
-                BuildReport report = BuildPipeline.BuildPlayer(options);
+
+                // Linear colour space needs WebGL 2 only; "Auto Graphics API" adds WebGL 1 and the build fails
+                // with "Incompatible color space with graphics API". Force WebGL 2 for this build only and
+                // restore the project setting afterwards.
+                bool restoreWebGLApis = false;
+                if (target == BuildTarget.WebGL && PlayerSettings.colorSpace == ColorSpace.Linear &&
+                    PlayerSettings.GetUseDefaultGraphicsAPIs(BuildTarget.WebGL)) {
+                    PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.WebGL, false);
+                    PlayerSettings.SetGraphicsAPIs(BuildTarget.WebGL, new[] { UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3 });
+                    restoreWebGLApis = true;
+                    Debug.Log("[YAFEBuild] Linear colour space: building WebGL 2 only (Auto Graphics API restored after the build).");
+                }
+                BuildReport report;
+                try {
+                    report = BuildPipeline.BuildPlayer(options);
+                } finally {
+                    if (restoreWebGLApis) {
+                        PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.WebGL, true);
+                    }
+                }
                 BuildSummary summary = report.summary;
                 Debug.Log("[YAFEBuild] result=" + summary.result + " errors=" + summary.totalErrors + " warnings=" + summary.totalWarnings +
                           " size=" + summary.totalSize + " time=" + summary.totalTime + " output=" + summary.outputPath);
