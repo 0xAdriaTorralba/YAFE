@@ -192,16 +192,15 @@ public abstract class FractalCPU : Fractal
             int job = WebWorkerRenderer.Start(p);
             webJob = job;
             WebWorkerRenderer.JobState state = job != 0 ? WebWorkerRenderer.State(job) : WebWorkerRenderer.JobState.Failed;
-            float lastProgress = -1f;
-            float lastChange = Time.realtimeSinceStartup;
+            // Watchdog on pool activity (band results of any job), not on this job's progress: free workers
+            // serve the oldest job first, so this job can wait while the pool is busy. Frame time is capped
+            // per frame, so a page freeze or sleep does not count as a stall.
+            WorkerStallWatchdog watchdog = new WorkerStallWatchdog(webWorkerStallSeconds);
             while (state == WebWorkerRenderer.JobState.Running){
                 float progress = WebWorkerRenderer.Progress(job);
-                if (progress != lastProgress){
-                    lastProgress = progress;
-                    lastChange = Time.realtimeSinceStartup;
-                }else if (Time.realtimeSinceStartup - lastChange > webWorkerStallSeconds){
-                    // Watchdog: no band came back for too long (worker died without an error event, ...).
-                    Debug.LogWarning("[YAFE] Web Worker job #" + job + " made no progress for " + webWorkerStallSeconds + " s.");
+                if (watchdog.Tick(WebWorkerRenderer.PoolActivity(), Time.unscaledDeltaTime)){
+                    // No band came back from any worker for too long (worker hung without an error event, ...).
+                    Debug.LogWarning("[YAFE] Web Worker pool returned no band for " + webWorkerStallSeconds + " s (job #" + job + ").");
                     state = WebWorkerRenderer.JobState.Failed;
                     break;
                 }

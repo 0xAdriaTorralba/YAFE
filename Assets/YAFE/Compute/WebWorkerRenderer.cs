@@ -15,6 +15,7 @@ namespace YAFE.Compute {
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] private static extern int YAFE_Workers_Available();
         [DllImport("__Internal")] private static extern int YAFE_Workers_Count();
+        [DllImport("__Internal")] private static extern int YAFE_Workers_Activity();
         [DllImport("__Internal")] private static extern int YAFE_Workers_Start(double[] packed, int length);
         [DllImport("__Internal")] private static extern float YAFE_Workers_Progress(int job);
         [DllImport("__Internal")] private static extern int YAFE_Workers_State(int job);
@@ -38,6 +39,9 @@ namespace YAFE.Compute {
 
         public static float Progress(int job) { return YAFE_Workers_Progress(job); }
 
+        /// <summary>Band results returned by the pool so far, for any job. Watchdog signal.</summary>
+        public static int PoolActivity() { return YAFE_Workers_Activity(); }
+
         public static JobState State(int job) { return (JobState) YAFE_Workers_State(job); }
 
         public static bool CopyResult(int job, byte[] dst) { return YAFE_Workers_CopyResult(job, dst, dst.Length) == 1; }
@@ -52,6 +56,7 @@ namespace YAFE.Compute {
         public static int WorkerCount { get { return 0; } }
         public static int Start(KernelParams p) { return 0; }
         public static float Progress(int job) { return 0f; }
+        public static int PoolActivity() { return 0; }
         public static JobState State(int job) { return JobState.Unknown; }
         public static bool CopyResult(int job, byte[] dst) { return false; }
         public static double ElapsedMs(int job) { return 0.0; }

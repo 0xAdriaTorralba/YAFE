@@ -18,6 +18,7 @@ var YAFEFractalWorkersLib = {
         pool: null,
         jobs: {},
         nextJob: 1,
+        activity: 0,    // band results returned by the pool, any job (watchdog signal for C#)
         order: [],      // ids of jobs in start order; several jobs can run at once (Mandelbrot + Julia)
         blobUrl: null,  // revoked once every worker has loaded (ready) or failed
         settled: 0,
@@ -385,6 +386,7 @@ var YAFEFractalWorkersLib = {
 
         // Gives the worker the next band of the oldest running job that still has rows to hand out.
         dispatch: function (w) {
+            if (w.yafeDead) return;   // a dead worker never takes another band
             var job = null;
             var keep = [];
             for (var k = 0; k < YAFEW.order.length; k++) {
@@ -407,6 +409,7 @@ var YAFEFractalWorkersLib = {
         },
 
         onMessage: function (w, m) {
+            if (w.yafeDead) return;   // late message from a terminated worker
             if (m && m.yafeReady) {
                 if (!w.yafeReady) {
                     w.yafeReady = true;
@@ -414,6 +417,9 @@ var YAFEFractalWorkersLib = {
                 }
                 return;
             }
+            // Pool activity: every band result counts, for any job (also discarded ones). C# watches this
+            // counter, not the progress of its own job, because free workers serve the oldest job first.
+            YAFEW.activity++;
             var job = YAFEW.jobs[m.job];
             if (job && job.state === 1) {
                 if (m.error) {
@@ -439,6 +445,11 @@ var YAFEFractalWorkersLib = {
     // 1 while at least one worker is alive; drops to 0 when every worker failed.
     YAFE_Workers_Available: function () {
         return YAFEW.init() ? 1 : 0;
+    },
+
+    // Number of band results the pool has returned so far (any job). Changes while any worker makes progress.
+    YAFE_Workers_Activity: function () {
+        return YAFEW.activity;
     },
 
     YAFE_Workers_Count: function () {
