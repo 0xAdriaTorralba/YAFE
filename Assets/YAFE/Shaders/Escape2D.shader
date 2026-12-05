@@ -54,12 +54,9 @@ Shader "YAFE/Escape2D" {
                 #endif
                 #if defined(_JULIA)
                     float2 zx = px, zy = py;
+                    // _Seed is the true c (FractalGPU.GetViewPortY reads Burning Ship with the flip).
                     float2 cx = ds_from(_Seed.x);
-                    #if defined(_FORMULA_BURNINGSHIP)
-                        float2 cy = ds_from(-_Seed.y);
-                    #else
-                        float2 cy = ds_from(_Seed.y);
-                    #endif
+                    float2 cy = ds_from(_Seed.y);
                 #else
                     float2 zx = float2(0.0, 0.0), zy = float2(0.0, 0.0);
                     float2 cx = px, cy = py;
@@ -96,11 +93,7 @@ Shader "YAFE/Escape2D" {
                 #endif
                 #if defined(_JULIA)
                     float2 z = p;
-                    #if defined(_FORMULA_BURNINGSHIP)
-                        float2 c = float2(_Seed.x, -_Seed.y);
-                    #else
-                        float2 c = _Seed.xy;
-                    #endif
+                    float2 c = _Seed.xy;   // the true c, also for Burning Ship
                 #else
                     float2 z = float2(0.0, 0.0);
                     float2 c = p;

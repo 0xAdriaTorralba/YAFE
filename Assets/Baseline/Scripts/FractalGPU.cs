@@ -28,14 +28,34 @@ public abstract class FractalGPU : Fractal
         image = GetComponent<RawImage>();
         settings.julia = IsJulia;
         // Own material instance: never modify the shared material asset of the scene.
+        Material shared = image.material;
         material = FractalShaderSetup.CreateMaterial(settings);
         if (material != null){
             image.material = material;
+            ShareWithRenderers(shared, material);
         }else{
             material = image.materialForRendering;
         }
         rp.tex2D = new Texture2D(rp.pwidth, rp.pheight);
         this.rp.finished = true;
+    }
+
+    /// The export (ExportListener) reads the RenderTexture of an "Auxiliar Renderer" camera, which
+    /// draws a quad with the same scene material asset as this RawImage. Give every renderer that
+    /// uses that asset (inactive ones included) the runtime material, so the export matches the screen.
+    private void ShareWithRenderers(Material shared, Material runtime){
+        if (shared == null || shared == image.defaultMaterial) return;
+        foreach (Renderer r in FindObjectsOfType<Renderer>(true)){
+            Material[] mats = r.sharedMaterials;
+            bool changed = false;
+            for (int i = 0; i < mats.Length; i++){
+                if (mats[i] == shared){
+                    mats[i] = runtime;
+                    changed = true;
+                }
+            }
+            if (changed) r.sharedMaterials = mats;
+        }
     }
 
     void Update(){
@@ -187,8 +207,11 @@ public abstract class FractalGPU : Fractal
         return rp.xmin + ((double) x / rp.pwidth) * rp.viewPortWidth - rp.panX;
     }
 
+    /// Imaginary part of the drawn point. Burning Ship is drawn with the imaginary axis flipped
+    /// (ship upright), so the read-out flips it back and reports the c that is drawn.
     public new double GetViewPortY(double y){
-        return rp.ymin + ((double) y / rp.pheight) * rp.viewPortHeight - rp.panY;
+        double viewY = rp.ymin + ((double) y / rp.pheight) * rp.viewPortHeight - rp.panY;
+        return FractalShaderSetup.ImaginaryFromView(settings, viewY);
     }
 
 }

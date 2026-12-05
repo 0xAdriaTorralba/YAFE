@@ -133,7 +133,9 @@ public class FractalParametersListenerGPU : MonoBehaviour
                 LogsController.UpdateLogs(new string[] {"Henriksen algorithm is only available for the Polynomial family."}, "#FFA600");
                 dropdown.SetValueWithoutNotify(0);
                 dropdown.RefreshShownValue();
-                caption = FractalCatalog.AlgorithmEscape;
+                // The fractals already use the escape algorithm (this family has no Henriksen):
+                // nothing changes, so keep the current degree instead of the Henriksen restore below.
+                return;
             }
             fractalMandelbrot.UpdateAlgorithm(caption);
             fractalJulia.UpdateAlgorithm(caption);

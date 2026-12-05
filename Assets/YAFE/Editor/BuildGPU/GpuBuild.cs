@@ -7,11 +7,15 @@ using UnityEngine;
 
 namespace YAFE.BuildGPU {
 
-    /// Batch builds for Worker B verification. Output folder: -yafeOut <dir>
-    /// (default /Users/adry/yafe-work/shaders-fractals/build-<target>).
+    /// Batch builds for the GPU verification. Output folder: -yafeOut <dir>
+    /// (default <project>/Builds/<target>, ignored by .gitignore).
     ///   -executeMethod YAFE.BuildGPU.GpuBuild.BuildMacOS
     ///   -executeMethod YAFE.BuildGPU.GpuBuild.BuildWebGL
     public static class GpuBuild {
+
+        static string ProjectBuilds(string target) {
+            return Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Builds", target));
+        }
 
         static string OutDir(string fallback) {
             string[] args = Environment.GetCommandLineArgs();
@@ -26,7 +30,7 @@ namespace YAFE.BuildGPU {
         }
 
         public static void BuildMacOS() {
-            string dir = OutDir("/Users/adry/yafe-work/shaders-fractals/build-macos");
+            string dir = OutDir(ProjectBuilds("macOS"));
             Finish(Build(BuildTarget.StandaloneOSX, BuildTargetGroup.Standalone, Path.Combine(dir, "YAFE.app")));
         }
 
@@ -35,7 +39,7 @@ namespace YAFE.BuildGPU {
         /// "Incompatible color space with graphics API". ProjectSettings.asset is not owned by this
         /// branch: the build sets WebGL 2 only for its duration and restores the previous values.
         public static void BuildWebGL() {
-            string dir = OutDir("/Users/adry/yafe-work/shaders-fractals/build-webgl");
+            string dir = OutDir(ProjectBuilds("WebGL"));
             ReimportWebGLPlugins();
             bool useDefault = PlayerSettings.GetUseDefaultGraphicsAPIs(BuildTarget.WebGL);
             var apis = PlayerSettings.GetGraphicsAPIs(BuildTarget.WebGL);

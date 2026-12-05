@@ -63,6 +63,9 @@ public class RaymarchController : SceneViewFilter
     [Range(0.25f, 1f)]
     public float movingResolutionScale = 0.5f;
     public int stillFramesForFull = 3;
+    // Set by Fractal3D while the automatic camera rotation runs. That motion never stops, so it
+    // does not count as movement: otherwise the view would stay at reduced resolution forever.
+    public bool continuousCameraMotion = false;
 
     private Vector3 lastPosition;
     private Quaternion lastRotation;
@@ -127,7 +130,7 @@ public class RaymarchController : SceneViewFilter
         material.SetFloat("_MaxSteps", maxsteps);
         material.SetFloat("_HitEpsilon", epsilonScale / Mathf.Max(1f, _RaymarchDrawDistance));
         material.SetFloat("_MaxDistance", maxDistance);
-        material.SetFloat("_BoundRadius", def.BoundRadius);
+        material.SetFloat("_BoundRadius", def.BoundFor(power));
         material.SetFloat("_ShadowSoftness", shadowSoftness);
         material.SetFloat("_FogDensity", fogDensity);
         material.SetColor("_FogColor", fogColor);
@@ -176,8 +179,8 @@ public class RaymarchController : SceneViewFilter
         ApplyMaterial(EffectMaterial, CurrentCamera);
 
         stillFrames = CameraMoved() ? 0 : stillFrames + 1;
-        bool reduce = adaptiveQuality && Application.isPlaying && movingResolutionScale < 0.999f
-            && stillFrames < stillFramesForFull;
+        bool reduce = ShouldReduce(adaptiveQuality && Application.isPlaying, continuousCameraMotion,
+            movingResolutionScale, stillFrames, stillFramesForFull);
         LastFrameReduced = reduce;
 
         if (reduce)
@@ -196,6 +199,12 @@ public class RaymarchController : SceneViewFilter
         }
         // Note: the master version also raymarched a second time in OnPostRender into the
         // previous frame's destination. That doubled the GPU cost and is removed.
+    }
+
+    /// Adaptive quality rule: reduced resolution only for user-driven movement in the last frames.
+    public static bool ShouldReduce(bool enabled, bool continuousMotion, float scale, int stillFrames, int stillFramesForFull)
+    {
+        return enabled && !continuousMotion && scale < 0.999f && stillFrames < stillFramesForFull;
     }
 
     /// \brief Stores the normalized rays representing the camera frustum in a 4x4 matrix.  Each row is a vector.

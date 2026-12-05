@@ -65,6 +65,27 @@ namespace YAFE.GPU {
             }
         }
 
+        /// Orbit-trap colouring only where the shader computes a trap: not for Henriksen
+        /// (no orbit, trap would be 0 and the exterior flat) nor for families without trap support.
+        public static bool UsesOrbitTrap(Fractal2DSettings s) {
+            return FractalCatalog.FindColorMode(s.colorMode).NeedsOrbitTrap
+                && FractalCatalog.FindFamily(s.family).SupportsOrbitTrap
+                && !UsesHenriksen(s);
+        }
+
+        /// Colouring the shader really uses: trap modes fall back to the smooth texture palette
+        /// (same palette) when UsesOrbitTrap is false.
+        public static ColorModeKind EffectiveColorKind(Fractal2DSettings s) {
+            var mode = FractalCatalog.FindColorMode(s.colorMode);
+            if (mode.NeedsOrbitTrap && !UsesOrbitTrap(s)) return ColorModeKind.SmoothTexture;
+            return mode.Kind;
+        }
+
+        /// Imaginary part of the drawn c (or z) for a view-space y. Burning Ship is drawn flipped.
+        public static double ImaginaryFromView(Fractal2DSettings s, double viewY) {
+            return FractalCatalog.FindFamily(s.family).FlipsImaginaryAxis && !UsesHenriksen(s) ? -viewY : viewY;
+        }
+
         public static string ShaderName(Fractal2DSettings s) {
             if (UsesHenriksen(s)) return FractalCatalog.ShaderHenriksen;
             return FractalCatalog.FindFamily(s.family).ShaderName;
@@ -73,7 +94,6 @@ namespace YAFE.GPU {
         /// The exact keyword set the material must have (all others off).
         public static List<string> Keywords(Fractal2DSettings s) {
             var fam = FractalCatalog.FindFamily(s.family);
-            var mode = FractalCatalog.FindColorMode(s.colorMode);
             var keywords = new List<string>();
             if (s.julia) keywords.Add("_JULIA");
             if (UsesHenriksen(s)) return keywords;
@@ -81,13 +101,13 @@ namespace YAFE.GPU {
                 case Formula2D.Newton:
                     break;
                 case Formula2D.Phoenix:
-                    if (mode.NeedsOrbitTrap) keywords.Add("_ORBIT_TRAP");
+                    if (UsesOrbitTrap(s)) keywords.Add("_ORBIT_TRAP");
                     break;
                 default:
                     keywords.Add(fam.FormulaKeyword);
                     if (UsesDeepZoom(s)) keywords.Add("_DEEP_ZOOM");
                     else if (EffectiveDegree(s) != 2) keywords.Add("_GENERAL_DEGREE");
-                    if (mode.NeedsOrbitTrap) keywords.Add("_ORBIT_TRAP");
+                    if (UsesOrbitTrap(s)) keywords.Add("_ORBIT_TRAP");
                     break;
             }
             return keywords;
@@ -154,7 +174,7 @@ namespace YAFE.GPU {
             m.SetFloat("_HenriksenTol", HenriksenTolerance(s));
             m.SetVector("_PhoenixP", new Vector4(s.phoenixP.x, s.phoenixP.y, 0f, 0f));
 
-            m.SetFloat("_ColorMode", (float)mode.Kind);
+            m.SetFloat("_ColorMode", (float)EffectiveColorKind(s));
             m.SetFloat("_PaletteOffset", s.paletteOffset);
             m.SetFloat("_PaletteScale", s.paletteScale);
             m.SetFloat("_CycleSpeed", s.cycleSpeed);

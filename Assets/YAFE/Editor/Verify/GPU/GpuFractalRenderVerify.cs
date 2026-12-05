@@ -14,7 +14,10 @@ namespace YAFE.Verify.GPU {
     ///   Unity -batchmode -quit -projectPath <wt> -executeMethod YAFE.Verify.GPU.GpuFractalRenderVerify.Run -yafeOut <dir>
     public static class GpuFractalRenderVerify {
 
-        const string DefaultOut = "/Users/adry/yafe-work/shaders-fractals/renders";
+        /// Default output: <project>/Builds/YAFE-Verify/GPU (ignored by .gitignore). Override with -yafeOut <dir>.
+        static string DefaultOut {
+            get { return Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Builds", "YAFE-Verify", "GPU")); }
+        }
 
         public static string OutDir() {
             string[] args = Environment.GetCommandLineArgs();
@@ -98,12 +101,18 @@ namespace YAFE.Verify.GPU {
             var newton5 = S("Newton", 3, 0, 0, "Smooth Ultra (gradient)", 50);
             newton5.degree = 5;
             Add("2d_newton_d5", newton5);
+            var newton8 = S("Newton", 3, 0, 0, "Smooth Rainbow", 50);
+            newton8.degree = 8;
+            Add("2d_newton_d8", newton8);
             var newtonJ = S("Newton", 3, 0, 0, "Smooth Rainbow", 80);
             newtonJ.julia = true; newtonJ.degree = 3; newtonJ.seedX = -0.3f; newtonJ.seedY = 0.2f;
             Add("2d_newton_relaxed", newtonJ);
             var hm = S("Polynomial", 3, 0.5, 0, "Colormap 1 (Sin)", 100);
             hm.henriksen = true; hm.detail = 1000;
             Add("2d_henriksen_mandelbrot", hm);
+            var ht = S("Polynomial", 3, 0.5, 0, "Orbit Trap (point)", 100);
+            ht.henriksen = true; ht.detail = 1000;
+            Add("2d_henriksen_trap_fallback", ht);
             var hj = S("Polynomial", 3, 0, 0, "Colormap 1 (Sin)", 100);
             hj.henriksen = true; hj.julia = true; hj.detail = 1000; hj.seedX = -0.12f; hj.seedY = 0.75f;
             Add("2d_henriksen_julia", hj);

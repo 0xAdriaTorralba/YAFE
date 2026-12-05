@@ -41,10 +41,22 @@ Shader "YAFE/Newton2D" {
                 float n = 0.0;
                 bool converged = false;
                 for (int it = 0; it < iters; it++) {
+                    // Far from the roots (|z| > 2) use the same Newton step written without z^d:
+                    //   z - (z^d - 1) / (d z^(d-1)) = z - (z - (1/z)^(d-1)) / d.
+                    // Near the origin z^(d-1) ~ 0 throws the first step to |z| ~ 1e13..1e24; there
+                    // z^d and |f|^2 overflow float (Inf, then NaN) and the pixel never converged.
+                    if (dot(z, z) > 4.0) {
+                        float2 u = cpowi(cdiv(float2(1.0, 0.0), z), deg - 1);
+                        z -= cmul(a, z - u) / fdeg;
+                        n += 1.0;
+                        continue;
+                    }
                     float2 zd1 = cpowi(z, deg - 1);
                     float2 f = cmul(zd1, z) - float2(1.0, 0.0);
                     if (dot(f, f) < 1e-10) { converged = true; break; }
                     float2 fp = fdeg * zd1;
+                    // z = 0 exactly: zero derivative. Step off the critical point instead of dividing by 0.
+                    if (dot(fp, fp) < 1e-30) { z += float2(1e-3, 1e-3); n += 1.0; continue; }
                     z -= cmul(a, cdiv(f, fp));
                     n += 1.0;
                 }

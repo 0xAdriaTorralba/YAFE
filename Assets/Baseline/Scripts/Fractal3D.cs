@@ -107,6 +107,8 @@ public class Fractal3D : Fractal
             rendererCamera.transform.localRotation = new Quaternion();
             cameraController.enabled = true;
         }
+        // Automatic rotation moves the camera every frame; adaptive quality must not treat it as movement.
+        raymarching.continuousCameraMotion = automaticRotationToggle.isOn;
         HandleShortcuts();
     }
 

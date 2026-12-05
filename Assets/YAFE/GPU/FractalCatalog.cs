@@ -57,6 +57,11 @@ namespace YAFE.GPU {
         public bool SupportsOrbitTrap = true;
         public Vector2 DefaultJuliaSeed;
         public string Description;
+        /// Burning Ship is drawn with the imaginary axis pointing down (ship upright); the
+        /// coordinate read-out must flip it back to report the c that is drawn.
+        public bool FlipsImaginaryAxis {
+            get { return Formula == Formula2D.BurningShip; }
+        }
     }
 
     public sealed class ColorMode2D {
@@ -81,6 +86,12 @@ namespace YAFE.GPU {
         public int DefaultPower = 8;
         public float BoundRadius;
         public string Description;
+
+        /// Bounding sphere radius for a power. Low-power Mandelbulbs reach radius 2
+        /// (power 2 extends like the Mandelbrot set to -2), so BoundRadius would clip them.
+        public float BoundFor(int power) {
+            return UsesPower && power < 4 ? Mathf.Max(BoundRadius, 2f) : BoundRadius;
+        }
     }
 
     /// A GPU option. Options without a scene control are reachable through Shortcut.
