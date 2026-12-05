@@ -19,6 +19,9 @@ var YAFEFractalWorkersLib = {
         jobs: {},
         nextJob: 1,
         order: [],      // ids of jobs in start order; several jobs can run at once (Mandelbrot + Julia)
+        blobUrl: null,  // revoked once every worker has loaded (ready) or failed
+        settled: 0,
+        created: 0,
 
         // Runs inside each Web Worker (stringified into a Blob). It must stay self-contained.
         workerMain: function () {
@@ -299,6 +302,7 @@ var YAFEFractalWorkersLib = {
                     self.postMessage({ job: m.job, row0: m.row0, row1: m.row1, error: String(err) });
                 }
             };
+            self.postMessage({ yafeReady: true });
         },
 
         init: function () {
@@ -308,20 +312,21 @@ var YAFEFractalWorkersLib = {
                     throw new Error('Worker, Blob or URL.createObjectURL is missing');
                 }
                 var src = '(' + YAFEW.workerMain.toString() + ')();';
-                var url = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
+                YAFEW.blobUrl = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
                 var hc = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
                 var n = Math.max(1, Math.min(hc | 0, 16));
                 YAFEW.pool = [];
+                YAFEW.settled = 0;
+                YAFEW.created = n;
                 for (var k = 0; k < n; k++) {
-                    var w = new Worker(url);
+                    var w = new Worker(YAFEW.blobUrl);
                     w.yafeBusy = false;
+                    w.yafeReady = false;
                     w.onmessage = (function (wk) { return function (e) { YAFEW.onMessage(wk, e.data); }; })(w);
                     w.onerror = (function (wk) {
                         return function (e) {
-                            console.error('[YAFE] Web Worker error: ' + (e && e.message ? e.message : e));
-                            var job = YAFEW.jobs[wk.yafeJob];
-                            if (job && job.state === 1) job.state = 4;
-                            wk.yafeBusy = false;
+                            if (e && e.preventDefault) e.preventDefault();
+                            YAFEW.killWorker(wk, e && e.message ? e.message : String(e));
                         };
                     })(w);
                     YAFEW.pool.push(w);
@@ -331,9 +336,51 @@ var YAFEFractalWorkersLib = {
             } catch (err) {
                 YAFEW.available = 0;
                 YAFEW.pool = null;
+                YAFEW.revokeBlob();
                 console.warn('[YAFE] Web Workers unavailable; CPU renders stay single-threaded: ' + err);
             }
             return YAFEW.available === 1;
+        },
+
+        revokeBlob: function () {
+            if (YAFEW.blobUrl) {
+                try { URL.revokeObjectURL(YAFEW.blobUrl); } catch (err) { }
+                YAFEW.blobUrl = null;
+            }
+        },
+
+        // A worker loaded (ready) or died: once all have settled the Blob URL is no longer needed.
+        settle: function () {
+            YAFEW.settled++;
+            if (YAFEW.settled >= YAFEW.created) YAFEW.revokeBlob();
+        },
+
+        // A worker failed (script did not load, CSP worker-src, uncaught error): remove it from the pool.
+        // The job it was serving fails (C# falls back to the single-thread path). When no worker is left,
+        // Workers count as unavailable and every running job fails.
+        killWorker: function (wk, message) {
+            if (wk.yafeDead) return;
+            wk.yafeDead = true;
+            console.error('[YAFE] Web Worker error: ' + message);
+            if (!wk.yafeReady) YAFEW.settle();
+            try { wk.terminate(); } catch (err) { }
+            if (YAFEW.pool) {
+                var idx = YAFEW.pool.indexOf(wk);
+                if (idx >= 0) YAFEW.pool.splice(idx, 1);
+            }
+            if (wk.yafeBusy) {
+                var job = YAFEW.jobs[wk.yafeJob];
+                if (job && job.state === 1) job.state = 4;
+                wk.yafeBusy = false;
+            }
+            if (!YAFEW.pool || YAFEW.pool.length === 0) {
+                YAFEW.available = 0;
+                YAFEW.pool = null;
+                for (var id in YAFEW.jobs) {
+                    if (YAFEW.jobs[id].state === 1) YAFEW.jobs[id].state = 4;
+                }
+                console.warn('[YAFE] No Web Worker left; CPU renders fall back to a single thread.');
+            }
         },
 
         // Gives the worker the next band of the oldest running job that still has rows to hand out.
@@ -360,6 +407,13 @@ var YAFEFractalWorkersLib = {
         },
 
         onMessage: function (w, m) {
+            if (m && m.yafeReady) {
+                if (!w.yafeReady) {
+                    w.yafeReady = true;
+                    YAFEW.settle();
+                }
+                return;
+            }
             var job = YAFEW.jobs[m.job];
             if (job && job.state === 1) {
                 if (m.error) {
@@ -382,6 +436,7 @@ var YAFEFractalWorkersLib = {
         }
     },
 
+    // 1 while at least one worker is alive; drops to 0 when every worker failed.
     YAFE_Workers_Available: function () {
         return YAFEW.init() ? 1 : 0;
     },
@@ -391,7 +446,7 @@ var YAFEFractalWorkersLib = {
     },
 
     YAFE_Workers_Start: function (packedPtr, length) {
-        if (!YAFEW.init()) return 0;
+        if (!YAFEW.init() || !YAFEW.pool || YAFEW.pool.length === 0) return 0;
         var p = [];
         for (var k = 0; k < length; k++) p.push(HEAPF64[(packedPtr >> 3) + k]);
         var width = p[0] | 0, height = p[1] | 0;

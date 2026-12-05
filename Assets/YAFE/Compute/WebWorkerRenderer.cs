@@ -23,17 +23,14 @@ namespace YAFE.Compute {
         [DllImport("__Internal")] private static extern void YAFE_Workers_Cancel(int job);
         [DllImport("__Internal")] private static extern string YAFE_GetQueryParam(string name);
 
-        private static int available = -1;
-
+        /// <summary>Queried every time: it drops to false when every worker failed to load or crashed.</summary>
         public static bool IsAvailable {
-            get {
-                if (available < 0) available = YAFE_Workers_Available();
-                return available == 1;
-            }
+            get { return YAFE_Workers_Available() == 1; }
         }
 
         public static int WorkerCount { get { return IsAvailable ? YAFE_Workers_Count() : 0; } }
 
+        /// <summary>Returns the job id, or 0 when no worker is available.</summary>
         public static int Start(KernelParams p) {
             double[] packed = p.ToArray();
             return YAFE_Workers_Start(packed, packed.Length);
@@ -53,7 +50,7 @@ namespace YAFE.Compute {
 #else
         public static bool IsAvailable { get { return false; } }
         public static int WorkerCount { get { return 0; } }
-        public static int Start(KernelParams p) { throw new PlatformNotSupportedException("Web Workers exist only in WebGL builds."); }
+        public static int Start(KernelParams p) { return 0; }
         public static float Progress(int job) { return 0f; }
         public static JobState State(int job) { return JobState.Unknown; }
         public static bool CopyResult(int job, byte[] dst) { return false; }
@@ -62,6 +59,7 @@ namespace YAFE.Compute {
         public static string GetQueryParam(string name) { return null; }
 #endif
 
+        /// <summary>Unknown also covers jobs that were cancelled or copied (the JS side releases them).</summary>
         public enum JobState {
             Unknown = 0,
             Running = 1,
