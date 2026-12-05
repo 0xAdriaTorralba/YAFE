@@ -10,6 +10,7 @@ using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 using TMPro;
+using YAFE.GPU.TestShared;
 
 namespace YAFE.GPU.PlayModeTests {
 
@@ -133,6 +134,7 @@ namespace YAFE.GPU.PlayModeTests {
 
         [UnityTest]
         public IEnumerator Page2D_GPU_ShowsMandelbrotAndJulia() {
+            GpuTestGuard.RequireGraphicsDevice();
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
             ClickTab("Canvas/Tab Area/Tab 2 - Main");
@@ -174,6 +176,7 @@ namespace YAFE.GPU.PlayModeTests {
 
         [UnityTest]
         public IEnumerator Page3D_GPU_ShowsFractal() {
+            GpuTestGuard.RequireGraphicsDevice();
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
             ClickTab("Canvas/Tab Area/Tab 3 - Main");
@@ -267,6 +270,7 @@ namespace YAFE.GPU.PlayModeTests {
         // CRITICAL 1: Export reads the auxiliary camera RenderTexture; it must show the same fractal as the screen.
         [UnityTest]
         public IEnumerator Export_AuxiliaryRender_MatchesScreenAfterFamilyAndZoomChange() {
+            GpuTestGuard.RequireGraphicsDevice();
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
             ClickTab("Canvas/Tab Area/Tab 2 - Main");
@@ -353,6 +357,7 @@ namespace YAFE.GPU.PlayModeTests {
         // WARNING 4: with automatic rotation (on at start), a still user view must reach full resolution.
         [UnityTest]
         public IEnumerator AutoRotation_DoesNotKeepAdaptiveQualityReduced() {
+            GpuTestGuard.RequireGraphicsDevice();
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
             ClickTab("Canvas/Tab Area/Tab 3 - Main");
