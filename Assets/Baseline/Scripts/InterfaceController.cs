@@ -204,7 +204,7 @@ public class InterfaceController : MonoBehaviour
         bool valuesChanged = true;
         bool imageCleaned = true;
         while(true){
-            if ((Input.GetKey(KeyCode.P) || Input.GetMouseButton(0)) && clJulia.getIsPointerIn() && fractalJulia.GetFinished()){
+            if ((Input.GetKey(KeyCode.P) || (Input.GetMouseButton(0) && !YAFE.Input.TouchGuard.Active)) && clJulia.getIsPointerIn() && fractalJulia.GetFinished()){
                 if (valuesChanged){
                     fractalJulia.RestoreImage();
                     x = (int) clJulia.getX();
@@ -549,7 +549,8 @@ public class InterfaceController : MonoBehaviour
     void Update()
     {
         // Choose 'c' value for Julia
-        if(Input.GetMouseButtonDown(0) && clMandelbrot.getIsPointerIn()){
+        bool touchActive = YAFE.Input.TouchGuard.Active;
+        if(!touchActive && Input.GetMouseButtonDown(0) && clMandelbrot.getIsPointerIn()){
             SelectJuliaSeed(rezM, imzM);
         }
 

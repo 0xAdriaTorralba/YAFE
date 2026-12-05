@@ -124,6 +124,7 @@ namespace YAFE.Input {
 
         void OnDisable() {
             if (gestureActive) EndGesture(false);
+            seenLastFrame.Clear();
             fingers.Clear();
             lastPos.Clear();
             pointerInside = false;
@@ -158,16 +159,29 @@ namespace YAFE.Input {
                 HandleTouches();
                 return;
             }
+            seenLastFrame.Clear();
             HandleMouse();
         }
 
         // ---- touch ----
 
+        // Touch ids reported in the previous frame (any phase, inside or outside this view).
+        private HashSet<int> seenLastFrame = new HashSet<int>();
+        private HashSet<int> seenThisFrame = new HashSet<int>();
+
         void HandleTouches() {
             int count = UnityEngine.Input.touchCount;
             var current = new Dictionary<int, Vector2>();
+            seenThisFrame.Clear();
+            Vector2? quickTap = null;
             for (int i = 0; i < count; i++) {
                 var t = UnityEngine.Input.GetTouch(i);
+                seenThisFrame.Add(t.fingerId);
+                // A touch that began and ended between two frames can arrive as Ended only.
+                if (t.phase == TouchPhase.Ended && !fingers.Contains(t.fingerId) && !seenLastFrame.Contains(t.fingerId)
+                    && fingers.Count == 0 && !gestureActive && Contains(t.position) && IsTopmostAt(t.position)) {
+                    quickTap = t.position;
+                }
                 if (t.phase == TouchPhase.Began) {
                     if (Contains(t.position) && IsTopmostAt(t.position) && !fingers.Contains(t.fingerId)) {
                         fingers.Add(t.fingerId);
@@ -184,6 +198,12 @@ namespace YAFE.Input {
                     if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) continue;
                     current[t.fingerId] = t.position;
                 }
+            }
+
+            var swap = seenLastFrame; seenLastFrame = seenThisFrame; seenThisFrame = swap;
+            if (quickTap.HasValue) {
+                OnTap(quickTap.Value);
+                return;
             }
 
             // Fingers that ended this frame.

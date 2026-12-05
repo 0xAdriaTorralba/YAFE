@@ -200,7 +200,8 @@ public class InterfaceControllerGPU : MonoBehaviour
             RestartFractalJulia();
         }
 
-        if(Input.GetMouseButton(0) && clMandelbrot.getIsPointerIn()){
+        bool touchActive = YAFE.Input.TouchGuard.Active;
+        if(!touchActive && Input.GetMouseButton(0) && clMandelbrot.getIsPointerIn()){
             SelectJuliaSeed(rezM, imzM);
         }
 
