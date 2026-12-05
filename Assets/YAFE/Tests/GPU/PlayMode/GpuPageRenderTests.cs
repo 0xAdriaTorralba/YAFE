@@ -468,5 +468,68 @@ namespace YAFE.GPU.PlayModeTests {
                 PanelRow(row);
             }
         }
+
+        static object Field(Component c, string name) {
+            return c.GetType().GetField(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
+                                              System.Reflection.BindingFlags.Instance).GetValue(c);
+        }
+
+        static void SetField(Component c, string name, object value) {
+            c.GetType().GetField(name).SetValue(c, value);
+        }
+
+        // B1: page 3 has two RaymarchControllers (the inactive "Mandelbulb Camera iOS" comes first). The "More" rows
+        // must drive the one that renders, which is also the one the H/O/F/C/V/[ ]/, . shortcuts change.
+        [UnityTest]
+        public IEnumerator OptionsPanel_3DRows_DriveTheActiveRaymarchController() {
+            SceneManager.LoadScene(SceneName);
+            yield return Frames(5);
+            ClickTab("Canvas/Tab Area/Tab 3 - Main");
+            yield return Frames(40);
+            Component layout = FindPath("Canvas").GetComponent("ResponsiveLayout");
+            Assert.IsNotNull(layout, "ResponsiveLayout");
+            layout.GetType().GetMethod("SetDockOpen").Invoke(layout, new object[] { true });
+            yield return Frames(5);
+
+            Type rcType = layout.GetType().Assembly.GetType("RaymarchController");
+            GameObject page = FindPath("Canvas/Page Area/Page 3 - 3D Fractals GPU");
+            Assert.IsNotNull(page, "3D page");
+            Component active = null, inactive = null;
+            foreach (Component c in page.GetComponentsInChildren(rcType, true)) {
+                if (((Behaviour)c).isActiveAndEnabled) active = c; else inactive = c;
+            }
+            Assert.IsNotNull(active, "active RaymarchController");
+            Assert.IsNotNull(inactive, "inactive RaymarchController (iOS camera); without it this test proves little");
+            Component shortcuts = active.GetComponent("Fractal3D");
+            Assert.IsNotNull(shortcuts, "Fractal3D on the active camera");
+            Assert.AreSame(active, Field(shortcuts, "raymarching"), "the shortcuts change the active controller");
+
+            float inactiveFog = (float)Field(inactive, "fogDensity");
+            bool inactiveShadows = (bool)Field(inactive, "softShadows");
+            float inactiveEpsilon = (float)Field(inactive, "epsilonScale");
+
+            // Rows -> active controller.
+            TMP_Dropdown fog = PanelRow("Dropdown Fog").GetComponentInChildren<TMP_Dropdown>(true);
+            fog.value = 2;                                       // Dense
+            Toggle shadows = PanelRow("Toggle Soft shadows").GetComponentInChildren<Toggle>(true);
+            bool shadowsBefore = (bool)Field(active, "softShadows");
+            shadows.isOn = !shadowsBefore;
+            Slider epsilon = PanelRow("Slider Surface epsilon").GetComponentInChildren<Slider>(true);
+            epsilon.value = 2f;
+            yield return null;
+            Assert.AreEqual(0.15f, (float)Field(active, "fogDensity"), 1e-6f, "Fog row -> active fogDensity");
+            Assert.AreEqual(!shadowsBefore, (bool)Field(active, "softShadows"), "Soft shadows row -> active controller");
+            Assert.AreEqual(2f, (float)Field(active, "epsilonScale"), 1e-4f, "Surface epsilon row -> active controller");
+            Assert.AreEqual(inactiveFog, (float)Field(inactive, "fogDensity"), "inactive controller fog unchanged");
+            Assert.AreEqual(inactiveShadows, (bool)Field(inactive, "softShadows"), "inactive controller shadows unchanged");
+            Assert.AreEqual(inactiveEpsilon, (float)Field(inactive, "epsilonScale"), "inactive controller epsilon unchanged");
+
+            // Shortcut path (what H and F write on Fractal3D.raymarching) -> rows.
+            SetField(active, "softShadows", shadowsBefore);
+            SetField(active, "fogDensity", 0.04f);
+            yield return new WaitForSecondsRealtime(0.4f);
+            Assert.AreEqual(shadowsBefore, shadows.isOn, "Soft shadows row follows the H shortcut");
+            Assert.AreEqual(1, fog.value, "Fog row follows the F shortcut");
+        }
     }
 }

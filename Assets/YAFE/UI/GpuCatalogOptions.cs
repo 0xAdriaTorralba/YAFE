@@ -90,34 +90,48 @@ namespace YAFE.UI {
         // Same levels as the F shortcut in Fractal3D.
         static readonly float[] FogLevels = { 0f, 0.04f, 0.15f };
 
+        // The 3D page has one RaymarchController per camera ("Mandelbulb Camera" and the inactive
+        // "Mandelbulb Camera iOS"). The rows act on the one that renders now, the same one whose Fractal3D
+        // handles the H/O/F/C/V/[ ]/, . shortcuts, so they are resolved at every read and write.
+        public static RaymarchController ActiveRaymarch(Transform root) {
+            RaymarchController fallback = null;
+            var all = root != null ? root.GetComponentsInChildren<RaymarchController>(true)
+                                   : UnityEngine.Object.FindObjectsOfType<RaymarchController>(true);
+            foreach (var c in all) {
+                if (c == null) continue;
+                if (c.isActiveAndEnabled) return c;
+                if (fallback == null) fallback = c;
+            }
+            return fallback;
+        }
+
         static OptionDescriptor Make3D(GpuOption o, Transform root) {
-            var r = root != null ? root.GetComponentInChildren<RaymarchController>(true) : null;
-            if (r == null) r = UnityEngine.Object.FindObjectOfType<RaymarchController>(true);
-            if (r == null) return null;
+            if (ActiveRaymarch(root) == null) return null;
+            Func<RaymarchController> R = () => ActiveRaymarch(root);
             string label = ShortLabel(o.Label);
             switch (o.Name) {
                 case "softShadows":
-                    return Options.Toggle(Id(o), label, () => r.softShadows, v => r.softShadows = v);
+                    return Options.Toggle(Id(o), label, () => R().softShadows, v => R().softShadows = v);
                 case "ambientOcclusion":
-                    return Options.Toggle(Id(o), label, () => r.ambientOcclusion, v => r.ambientOcclusion = v);
+                    return Options.Toggle(Id(o), label, () => R().ambientOcclusion, v => R().ambientOcclusion = v);
                 case "adaptiveQuality":
-                    return Options.Toggle(Id(o), "Adaptive quality", () => r.adaptiveQuality, v => r.adaptiveQuality = v);
+                    return Options.Toggle(Id(o), "Adaptive quality", () => R().adaptiveQuality, v => R().adaptiveQuality = v);
                 case "fog":
                     return Options.Dropdown(Id(o), label, () => new[] { "Off", "Light", "Dense" },
-                        () => NearestFog(r.fogDensity), i => r.fogDensity = FogLevels[Mathf.Clamp(i, 0, FogLevels.Length - 1)]);
+                        () => NearestFog(R().fogDensity), i => R().fogDensity = FogLevels[Mathf.Clamp(i, 0, FogLevels.Length - 1)]);
                 case "palette3D":
                     return Options.Dropdown(Id(o), "Colour", Palette3DNames,
-                        () => Mathf.Clamp(r.colorMode, 0, FractalCatalog.Palettes.Length), i => r.colorMode = i);
+                        () => Mathf.Clamp(R().colorMode, 0, FractalCatalog.Palettes.Length), i => R().colorMode = i);
                 case "epsilonScale": {
-                    var opt = Options.Slider(Id(o), "Surface epsilon", o.Min, o.Max, false, () => r.epsilonScale,
-                        v => r.epsilonScale = Mathf.Clamp(v, o.Min, o.Max));
+                    var opt = Options.Slider(Id(o), "Surface epsilon", o.Min, o.Max, false, () => R().epsilonScale,
+                        v => R().epsilonScale = Mathf.Clamp(v, o.Min, o.Max));
                     opt.format = "0.000";
                     return opt;
                 }
                 case "fractalParameter":
                     return Options.Slider(Id(o), "Fractal parameter", o.Min, o.Max, false,
-                        () => GetFractalParameter(r), v => SetFractalParameter(r, v),
-                        null, () => HasFractalParameter(r));
+                        () => GetFractalParameter(R()), v => SetFractalParameter(R(), v),
+                        null, () => HasFractalParameter(R()));
                 default:
                     Debug.LogWarning("[GpuCatalogOptions] no panel row for 3D option " + o.Name);
                     return null;
