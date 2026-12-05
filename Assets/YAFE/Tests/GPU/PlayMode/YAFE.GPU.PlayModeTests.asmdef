@@ -4,6 +4,7 @@
     "references": [
         "UnityEngine.TestRunner",
         "UnityEngine.UI",
+        "Unity.TextMeshPro",
         "YAFE.GPU"
     ],
     "includePlatforms": [],
