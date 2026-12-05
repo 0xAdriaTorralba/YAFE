@@ -44,6 +44,9 @@ namespace YAFE.EditorTools {
             if (tabBar == null || pageArea == null) { Fail("Tab Area / Page Area not found"); return; }
             if (tabBar.parent != safe) tabBar.SetParent(safe, true);
             if (pageArea.parent != safe) pageArea.SetParent(safe, true);
+            // Reparenting under the canvas scale leaves float noise (0.99999994); both areas are unscaled.
+            tabBar.localScale = Vector3.one;
+            pageArea.localScale = Vector3.one;
             pageArea.SetSiblingIndex(0);
             tabBar.SetSiblingIndex(1);
 

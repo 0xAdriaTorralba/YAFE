@@ -4944,6 +4944,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   doubleTapZoom: 2
   wheelCommitDelay: 0.25
+  tapSlop: 20
+  doubleTapDistance: 50
+  minPinchDistance: 8
+  renderStartTimeout: 1
+  renderFinishTimeout: 20
 --- !u!1 &211661718
 GameObject:
   m_ObjectHideFlags: 0
@@ -5010,7 +5015,7 @@ RectTransform:
   m_GameObject: {fileID: 212571772}
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 0.99999994, y: 0.99999994, z: 0.99999994}
+  m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 882757156}
@@ -36681,6 +36686,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   doubleTapZoom: 2
   wheelCommitDelay: 0.25
+  tapSlop: 20
+  doubleTapDistance: 50
+  minPinchDistance: 8
+  renderStartTimeout: 1
+  renderFinishTimeout: 20
 --- !u!1 &1492344769
 GameObject:
   m_ObjectHideFlags: 0
@@ -38273,7 +38283,7 @@ RectTransform:
   m_GameObject: {fileID: 1553633560}
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 0.99999994, y: 0.99999994, z: 0.99999994}
+  m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 283179840}
@@ -40876,6 +40886,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   doubleTapZoom: 2
   wheelCommitDelay: 0.25
+  tapSlop: 20
+  doubleTapDistance: 50
+  minPinchDistance: 8
+  renderStartTimeout: 1
+  renderFinishTimeout: 20
 --- !u!1 &1638302587
 GameObject:
   m_ObjectHideFlags: 0
@@ -50191,6 +50206,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   doubleTapZoom: 2
   wheelCommitDelay: 0.25
+  tapSlop: 20
+  doubleTapDistance: 50
+  minPinchDistance: 8
+  renderStartTimeout: 1
+  renderFinishTimeout: 20
 --- !u!1 &2001571065
 GameObject:
   m_ObjectHideFlags: 0
