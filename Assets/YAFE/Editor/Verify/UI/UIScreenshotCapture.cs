@@ -12,7 +12,8 @@ namespace YAFE.Verify {
     // Renders the UI of FractalsUIScene to PNG files for every main tab at a set of screen sizes.
     // Run WITHOUT -nographics:
     //   Unity -batchmode -projectPath <p> -executeMethod YAFE.Verify.UIScreenshotCapture.CaptureAll -logFile <log>
-    // Env: YAFE_SHOT_DIR (output folder), YAFE_SHOT_LABEL (file prefix), YAFE_SHOT_SIZES ("390x844,1920x1080", optional).
+    // Env: YAFE_SHOT_DIR (output folder), YAFE_SHOT_LABEL (file prefix), YAFE_SHOT_SIZES ("390x844,1920x1080", optional),
+    //      YAFE_SHOT_VIEW ("julia": portrait 2D pages show the Julia view).
     // The canvas camera renders into a RenderTexture of the target size. When the responsive components are present,
     // touch, DPI and safe-area insets are simulated for the phone and tablet sizes; otherwise the CanvasScaler formula
     // of master (reference 1920x1200, match height) is applied directly.
@@ -59,6 +60,12 @@ namespace YAFE.Verify {
             SessionState.SetBool(ActiveKey, true);
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             PlayerPrefs.DeleteAll();
+            // YAFE_SHOT_VIEW=julia: portrait 2D pages show the Julia view (default: Mandelbrot).
+            if (string.Equals(Environment.GetEnvironmentVariable("YAFE_SHOT_VIEW"), "julia", StringComparison.OrdinalIgnoreCase)) {
+                PlayerPrefs.SetInt("yafe.cpu2d.view", 1);
+                PlayerPrefs.SetInt("yafe.gpu2d.view", 1);
+            }
+            PlayerPrefs.Save();
             EditorApplication.playModeStateChanged += OnPlayModeChanged;
             EditorApplication.isPlaying = true;
         }
