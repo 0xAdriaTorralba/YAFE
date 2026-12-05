@@ -1,0 +1,118 @@
+using System;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Build.Reporting;
+using UnityEngine;
+
+// Batch build entry points for YAFE.
+//   Unity -batchmode -quit -projectPath <p> -buildTarget OSXUniversal -executeMethod YAFE.Build.YAFEBuild.BuildMacOS -yafeOut <dir> -logFile <log>
+//   Unity -batchmode -quit -projectPath <p> -buildTarget WebGL -executeMethod YAFE.Build.YAFEBuild.BuildWebGL -yafeOut <dir> -logFile <log>
+// Optional: -yafeDevelopment (development build). Exit code 0 on success, 1 on failure.
+// The scenes come from the enabled entries in EditorBuildSettings.
+namespace YAFE.Build {
+
+    public static class YAFEBuild {
+
+        public static void BuildMacOS() {
+            Build(BuildTarget.StandaloneOSX, BuildTargetGroup.Standalone, "macos", "YAFE.app");
+        }
+
+        public static void BuildWebGL() {
+            Build(BuildTarget.WebGL, BuildTargetGroup.WebGL, "webgl", "");
+        }
+
+        private static string Arg(string name, string fallback) {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int k = 0; k < args.Length - 1; k++) {
+                if (args[k] == name) return args[k + 1];
+            }
+            return fallback;
+        }
+
+        private static bool Flag(string name) {
+            return Environment.GetCommandLineArgs().Contains(name);
+        }
+
+        private static void Build(BuildTarget target, BuildTargetGroup group, string sub, string product) {
+            int code = 1;
+            try {
+                string root = Arg("-yafeOut", Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Builds")));
+                string dir = Path.Combine(root, sub);
+                Directory.CreateDirectory(dir);
+                string location = string.IsNullOrEmpty(product) ? dir : Path.Combine(dir, product);
+
+                string[] scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
+                if (scenes.Length == 0) throw new Exception("No enabled scenes in EditorBuildSettings.");
+
+                previousTarget = EditorUserBuildSettings.activeBuildTarget;
+                previousGroup = BuildPipeline.GetBuildTargetGroup(previousTarget);
+                if (previousTarget != target) {
+                    EditorUserBuildSettings.SwitchActiveBuildTarget(group, target);
+                    switchedTarget = true;
+                }
+
+                if (target == BuildTarget.WebGL) {
+                    // A Library copied from another checkout can hold stale plugin imports (for example after
+                    // .meta GUIDs changed), which drops .jslib files from the link. Re-import them all.
+                    foreach (string guid in AssetDatabase.FindAssets("", new[] { "Assets" })) {
+                        string path = AssetDatabase.GUIDToAssetPath(guid);
+                        if (path.EndsWith(".jslib", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".jspre", StringComparison.OrdinalIgnoreCase)) {
+                            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+                            PluginImporter plugin = AssetImporter.GetAtPath(path) as PluginImporter;
+                            Debug.Log("[YAFEBuild] re-imported " + path + " webgl=" + (plugin != null && plugin.GetCompatibleWithPlatform(BuildTarget.WebGL)));
+                        }
+                    }
+                }
+
+                BuildPlayerOptions options = new BuildPlayerOptions {
+                    scenes = scenes,
+                    locationPathName = location,
+                    target = target,
+                    targetGroup = group,
+                    options = Flag("-yafeDevelopment") ? BuildOptions.Development : BuildOptions.None
+                };
+                Debug.Log("[YAFEBuild] building " + target + " -> " + location + " scenes=" + string.Join(",", scenes));
+
+                // Linear colour space needs WebGL 2 only; "Auto Graphics API" adds WebGL 1 and the build fails
+                // with "Incompatible color space with graphics API". Force WebGL 2 for this build only and
+                // restore the project setting afterwards.
+                bool restoreWebGLApis = false;
+                if (target == BuildTarget.WebGL && PlayerSettings.colorSpace == ColorSpace.Linear &&
+                    PlayerSettings.GetUseDefaultGraphicsAPIs(BuildTarget.WebGL)) {
+                    PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.WebGL, false);
+                    PlayerSettings.SetGraphicsAPIs(BuildTarget.WebGL, new[] { UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3 });
+                    restoreWebGLApis = true;
+                    Debug.Log("[YAFEBuild] Linear colour space: building WebGL 2 only (Auto Graphics API restored after the build).");
+                }
+                BuildReport report;
+                try {
+                    report = BuildPipeline.BuildPlayer(options);
+                } finally {
+                    if (restoreWebGLApis) {
+                        PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.WebGL, true);
+                    }
+                }
+                BuildSummary summary = report.summary;
+                Debug.Log("[YAFEBuild] result=" + summary.result + " errors=" + summary.totalErrors + " warnings=" + summary.totalWarnings +
+                          " size=" + summary.totalSize + " time=" + summary.totalTime + " output=" + summary.outputPath);
+                code = summary.result == BuildResult.Succeeded ? 0 : 1;
+            } catch (Exception e) {
+                Debug.LogException(e);
+                code = 1;
+            } finally {
+                if (switchedTarget) {
+                    // Leave the project on the target it had before the build.
+                    EditorUserBuildSettings.SwitchActiveBuildTarget(previousGroup, previousTarget);
+                    Debug.Log("[YAFEBuild] restored active build target " + previousTarget);
+                    switchedTarget = false;
+                }
+            }
+            EditorApplication.Exit(code);
+        }
+
+        private static BuildTarget previousTarget;
+        private static BuildTargetGroup previousGroup;
+        private static bool switchedTarget;
+    }
+}
