@@ -218,7 +218,9 @@ namespace YAFE.UI {
         }
 
         void HandleKeys() {
-            if (UnityEngine.Input.GetKeyDown(KeyCode.H) || UnityEngine.Input.GetKeyDown(KeyCode.F1)) {
+            // H is the shadow toggle on the 3D page (GPU branch), so there only F1 and ? open the help.
+            bool hKey = ActivePage != YafePage.Gpu3D && UnityEngine.Input.GetKeyDown(KeyCode.H);
+            if (hKey || UnityEngine.Input.GetKeyDown(KeyCode.F1)) {
                 if (!InputFieldFocused()) ToggleHelp();
             }
         }

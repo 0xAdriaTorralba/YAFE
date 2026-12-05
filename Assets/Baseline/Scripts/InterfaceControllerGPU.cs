@@ -61,6 +61,8 @@ public class InterfaceControllerGPU : MonoBehaviour
 
         cameraMandelbrot = GameObject.FindGameObjectWithTag("Mandelbrot").GetComponent<CameraMovementController>();
         cameraJulia = GameObject.FindGameObjectWithTag("Julia").GetComponent<CameraMovementController>();
+        juliaSeed = YAFE.UI.FractalGpuBridge.SeedGetter(fractalJulia);
+        if (juliaSeed != null) lastSeenSeed = juliaSeed();
 
 
         clMandelbrot = GameObject.FindGameObjectWithTag("Mandelbrot").GetComponent<CoordinatesListener>();
@@ -213,12 +215,14 @@ public class InterfaceControllerGPU : MonoBehaviour
             allowEnterJulia = realPartJulia.isFocused || imaginaryPartJulia.isFocused;
         }
 
-        textPanXM.text = fractalMandelbrot.rp.panX.ToString(format);
-        textPanYM.text = fractalMandelbrot.rp.panY.ToString(format);
-        textZoomM.text = fractalMandelbrot.rp.xmax.ToString(format);
-        textPanXJ.text = fractalJulia.rp.panX.ToString(format);
-        textPanYJ.text = fractalJulia.rp.panY.ToString(format);
-        textZoomJ.text = fractalJulia.rp.xmax.ToString(format);
+        SyncJuliaSeedFields();
+
+        textPanXM.text = FormatValue(fractalMandelbrot.rp.panX, fractalMandelbrot.rp.xmax);
+        textPanYM.text = FormatValue(fractalMandelbrot.rp.panY, fractalMandelbrot.rp.xmax);
+        textZoomM.text = FormatZoom(fractalMandelbrot.rp.xmax);
+        textPanXJ.text = FormatValue(fractalJulia.rp.panX, fractalJulia.rp.xmax);
+        textPanYJ.text = FormatValue(fractalJulia.rp.panY, fractalJulia.rp.xmax);
+        textZoomJ.text = FormatZoom(fractalJulia.rp.xmax);
 
 
          // Input Fields management through Tab and LShifh + Tabs :)
@@ -295,20 +299,46 @@ public class InterfaceControllerGPU : MonoBehaviour
     }
 
 
+    // Values are parsed as double; the camera controllers keep double precision and pass it on to the
+    // fractal (double API on the GPU branch, float on master). The camera pushes the view every frame.
     private void UpdateMandelbrotRenderingValues(){
-        cameraMandelbrot.SetZoom((float)Double.Parse(inputFields[0].text));
-        cameraMandelbrot.SetPosition((float)Double.Parse(inputFields[1].text), (float)Double.Parse(inputFields[2].text));
-
-        fractalMandelbrot.UpdateZoom((float)Double.Parse(inputFields[0].text));
-        fractalMandelbrot.UpdatePosition((float)Double.Parse(inputFields[1].text), (float)Double.Parse(inputFields[2].text));
-
+        cameraMandelbrot.SetZoom(Double.Parse(inputFields[0].text));
+        cameraMandelbrot.SetPosition(Double.Parse(inputFields[1].text), Double.Parse(inputFields[2].text));
     }
 
     private void UpdateJuliaRenderingValues(){
-        cameraJulia.SetZoom(float.Parse(inputFields[3].text));
-        cameraJulia.SetPosition(float.Parse(inputFields[4].text), float.Parse(inputFields[5].text));
-        fractalJulia.UpdateZoom(float.Parse(inputFields[3].text));
-        fractalJulia.UpdatePosition(float.Parse(inputFields[4].text), float.Parse(inputFields[5].text));
+        cameraJulia.SetZoom(Double.Parse(inputFields[3].text));
+        cameraJulia.SetPosition(Double.Parse(inputFields[4].text), Double.Parse(inputFields[5].text));
+    }
+
+    // Enough decimals to show the position at the current zoom (F7 hides everything below 1e-7).
+    private static string FormatValue(double value, double zoom){
+        double z = Math.Abs(zoom);
+        if (z <= 0.0 || z >= 1e-4) return value.ToString(format);
+        int decimals = Math.Min(16, (int)Math.Ceiling(-Math.Log10(z)) + 4);
+        return value.ToString("F" + decimals);
+    }
+
+    private static string FormatZoom(double zoom){
+        double z = Math.Abs(zoom);
+        return z > 0.0 && z < 1e-4 ? zoom.ToString("E6") : zoom.ToString(format);
+    }
+
+    // The Julia constant can also change outside this controller (the GPU branch sets a default seed
+    // per fractal family). Keep c, Re(c) and Im(c) in step with the fractal.
+    private Func<Vector2> juliaSeed;
+    private Vector2 lastSeenSeed;
+
+    private void SyncJuliaSeedFields(){
+        if (juliaSeed == null) return;
+        Vector2 seed = juliaSeed();
+        if (seed == lastSeenSeed) return;
+        lastSeenSeed = seed;
+        if (Math.Abs(seed.x - rezM) < 1e-6 && Math.Abs(seed.y - imzM) < 1e-6) return;
+        rezM = seed.x;
+        imzM = seed.y;
+        realPartJulia.text = rezM.ToString(format);
+        imaginaryPartJulia.text = imzM.ToString(format);
     }
 
     IEnumerator ListenerFractal(FractalGPU fractal, CoordinatesListener coordinatesListener, TextMeshProUGUI text){

@@ -77,7 +77,7 @@ namespace YAFE.UI {
             var sb = new System.Text.StringBuilder();
             sb.AppendFormat(h, "YAFE help");
             sb.Append("Toolbar: <b>sliders</b> show or hide the options panel, <b>eye</b> hides all controls so the fractal uses the full page, ");
-            sb.Append("<b>circular arrow</b> resets the view, <b>corners</b> switch full screen, <b>?</b> or the <b>H</b> key shows this help.\n\n");
+            sb.Append("<b>circular arrow</b> resets the view, <b>corners</b> switch full screen, <b>?</b>, <b>F1</b> or (on the 2D pages) <b>H</b> shows this help.\n\n");
             switch (page) {
                 case YafePage.Cpu2D:
                     sb.AppendFormat(h, "2D Fractals CPU");
@@ -89,11 +89,15 @@ namespace YAFE.UI {
                     sb.AppendFormat(h, "2D Fractals GPU");
                     sb.Append("Mouse: hold the left button on the Mandelbrot set to move the Julia constant c. Mouse wheel zooms. Middle button drag pans.\n");
                     sb.Append("Keyboard (pointer over a view): W A S D or the arrow keys pan, + and - zoom, R resets.\n");
+                    sb.Append("Rendering keys: Z deep zoom mode, [ and ] palette offset, , and . palette density, C colour cycling, ");
+                    sb.Append("I inside colouring, T orbit trap angle, O and P Phoenix parameter p (when these options are available).\n");
                     break;
                 case YafePage.Gpu3D:
                     sb.AppendFormat(h, "3D Fractals GPU");
                     sb.Append("Mouse: hold the right button and move to look around. The wheel changes the movement speed.\n");
                     sb.Append("Keyboard: W A S D move, Q E move down / up, Left Shift moves faster, R resets the camera. Escape quits the app.\n");
+                    sb.Append("Rendering keys: H shadows, O ambient occlusion, F fog, C colouring, V adaptive quality, [ and ] surface precision (epsilon), ");
+                    sb.Append(", and . fractal parameter (when these options are available). F1 shows this help.\n");
                     break;
                 default:
                     sb.AppendFormat(h, "Welcome");

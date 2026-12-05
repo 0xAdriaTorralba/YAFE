@@ -37,13 +37,12 @@ namespace YAFE.Input {
             this.camera = camera; this.controller = controller; this.fractal = fractal;
         }
         public ViewWindow GetWindow() {
-            Vector2 p = camera.GetPosition();
-            float z = camera.GetZoom();
-            return new ViewWindow(-p.x, -p.y, z, z);
+            double z = camera.GetZoom();
+            return new ViewWindow(-camera.GetPositionX(), -camera.GetPositionY(), z, z);
         }
         public void SetWindow(ViewWindow w, bool final) {
-            camera.SetZoom((float)w.hx);
-            camera.SetPosition((float)-w.cx, (float)-w.cy);
+            camera.SetZoom(w.hx);
+            camera.SetPosition(-w.cx, -w.cy);
             if (!final) camera.SnapToTarget();
         }
         public bool LiveUpdates { get { return true; } }
