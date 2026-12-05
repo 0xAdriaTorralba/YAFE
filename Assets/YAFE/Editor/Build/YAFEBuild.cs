@@ -45,8 +45,11 @@ namespace YAFE.Build {
                 string[] scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
                 if (scenes.Length == 0) throw new Exception("No enabled scenes in EditorBuildSettings.");
 
-                if (EditorUserBuildSettings.activeBuildTarget != target) {
+                previousTarget = EditorUserBuildSettings.activeBuildTarget;
+                previousGroup = BuildPipeline.GetBuildTargetGroup(previousTarget);
+                if (previousTarget != target) {
                     EditorUserBuildSettings.SwitchActiveBuildTarget(group, target);
+                    switchedTarget = true;
                 }
 
                 if (target == BuildTarget.WebGL) {
@@ -97,8 +100,19 @@ namespace YAFE.Build {
             } catch (Exception e) {
                 Debug.LogException(e);
                 code = 1;
+            } finally {
+                if (switchedTarget) {
+                    // Leave the project on the target it had before the build.
+                    EditorUserBuildSettings.SwitchActiveBuildTarget(previousGroup, previousTarget);
+                    Debug.Log("[YAFEBuild] restored active build target " + previousTarget);
+                    switchedTarget = false;
+                }
             }
             EditorApplication.Exit(code);
         }
+
+        private static BuildTarget previousTarget;
+        private static BuildTargetGroup previousGroup;
+        private static bool switchedTarget;
     }
 }
