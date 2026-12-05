@@ -27,6 +27,9 @@ public abstract class FractalCPU : Fractal
     /// <summary>Frame budget of the single-thread coroutine, in milliseconds.</summary>
     public float singleThreadFrameBudgetMs = 25f;
 
+    /// <summary>A Web Worker job that makes no progress for this long is cancelled and rendered on one thread.</summary>
+    public float webWorkerStallSeconds = 10f;
+
     /// <summary>Last finished render: wall time in milliseconds and backend description (benchmarks, logs).</summary>
     public double LastRenderMs { get; private set; }
     public string LastRenderBackend { get; private set; }
@@ -37,7 +40,6 @@ public abstract class FractalCPU : Fractal
     private ParallelRenderJob parallelJob;
     private int webJob;
     private bool interrupted;
-    private bool henriksenFamilyWarned;
 
     protected abstract string FractalName { get; }
     protected abstract bool IsJulia { get; }
@@ -169,12 +171,19 @@ public abstract class FractalCPU : Fractal
 
     private IEnumerator RenderRoutine(KernelParams p){
         LogsController.UpdateLogs(new string[] {FractalName + " drawing corroutine started."}, "#ffffffff");
-        if (p.Algorithm == FractalAlgorithm.Henriksen && !FractalKernel.SupportsHenriksen(p.Family) && !henriksenFamilyWarned){
-            henriksenFamilyWarned = true;
-            Debug.Log("[YAFE] Henriksen Algorithm needs the Polynomial family; " + fp.family + " uses the Escape Algorithm.");
+        if (p.Algorithm == FractalAlgorithm.Henriksen && !FractalKernel.SupportsHenriksen(p.Family)){
+            string note = "Henriksen Algorithm needs the Polynomial family; " + fp.family + " uses the Escape Algorithm.";
+            Debug.Log("[YAFE] " + note);
+            LogsController.UpdateLogs(new string[] {note}, "#FFA600");
         }
         System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
         EnsureTexture(p.Width, p.Height);
+        // A cancelled ParallelRenderJob can still finish its current row. Whatever backend runs now,
+        // give it its own buffer so that late row cannot land in the new image.
+        if (parallelJob != null && !parallelJob.IsCompleted){
+            pixels = new Color32[p.Width * p.Height];
+        }
+        parallelJob = null;
         rp.count = 0;
         UpdateProgress();
 
@@ -182,9 +191,21 @@ public abstract class FractalCPU : Fractal
         if (rp.parallel && WebWorkerRenderer.IsAvailable){
             int job = WebWorkerRenderer.Start(p);
             webJob = job;
-            WebWorkerRenderer.JobState state = WebWorkerRenderer.State(job);
+            WebWorkerRenderer.JobState state = job != 0 ? WebWorkerRenderer.State(job) : WebWorkerRenderer.JobState.Failed;
+            float lastProgress = -1f;
+            float lastChange = Time.realtimeSinceStartup;
             while (state == WebWorkerRenderer.JobState.Running){
-                SetRowsDone(p, Mathf.RoundToInt(Mathf.Max(0f, WebWorkerRenderer.Progress(job)) * p.Height));
+                float progress = WebWorkerRenderer.Progress(job);
+                if (progress != lastProgress){
+                    lastProgress = progress;
+                    lastChange = Time.realtimeSinceStartup;
+                }else if (Time.realtimeSinceStartup - lastChange > webWorkerStallSeconds){
+                    // Watchdog: no band came back for too long (worker died without an error event, ...).
+                    Debug.LogWarning("[YAFE] Web Worker job #" + job + " made no progress for " + webWorkerStallSeconds + " s.");
+                    state = WebWorkerRenderer.JobState.Failed;
+                    break;
+                }
+                SetRowsDone(p, Mathf.RoundToInt(Mathf.Max(0f, progress) * p.Height));
                 yield return null;
                 state = WebWorkerRenderer.State(job);
             }
@@ -200,16 +221,16 @@ public abstract class FractalCPU : Fractal
                 }
             }
             if (backend == null){
-                if (state == WebWorkerRenderer.JobState.Cancelled){
+                // Unknown: the JS side released the job, which only happens on Cancel (StopRender also
+                // stops this coroutine, so this is a safety net). Failed/stalled jobs fall back to one thread.
+                if (state == WebWorkerRenderer.JobState.Unknown || state == WebWorkerRenderer.JobState.Cancelled){
                     yield break;
                 }
+                WebWorkerRenderer.Cancel(job);   // releases the JS buffer of a failed or stalled job
                 Debug.LogWarning("[YAFE] Web Worker render failed (state " + state + "); falling back to the single-thread renderer.");
+                LogsController.UpdateLogs(new string[] {FractalName + ": Web Worker render failed, using one thread."}, "#FFA600");
             }
         }else if (rp.parallel && ManagedThreadsAvailable){
-            // A cancelled job can still finish its current row; give the new job its own buffer then.
-            if (parallelJob != null && !parallelJob.IsCompleted){
-                pixels = new Color32[p.Width * p.Height];
-            }
             ParallelRenderJob job = new ParallelRenderJob(p, pixels).Start();
             parallelJob = job;
             while (!job.IsCompleted){
