@@ -462,11 +462,14 @@ namespace YAFE.UI {
         }
 
         // Hides a card without deactivating it: the renderer, its listeners and coroutines stay alive.
-        // Zero scale (not alpha) because the fractal shaders do not read the UI vertex alpha.
+        // Zero scale (not alpha) because the fractal shaders do not read the UI vertex alpha. The card also stops
+        // taking pointer hits and keyboard focus (uGUI navigation, the Tab cycle of the text fields).
         void CollapseCard(RectTransform page, string headerName, string viewName, string footerName) {
             foreach (var name in new[] { headerName, viewName, footerName }) {
                 var t = page.Find(name) as RectTransform;
-                if (t != null) t.localScale = Vector3.zero;
+                if (t == null) continue;
+                t.localScale = Vector3.zero;
+                UIFactory.SetHidden(t.gameObject, true);
             }
         }
 
@@ -510,10 +513,10 @@ namespace YAFE.UI {
                 UIFactory.SetHidden(header.gameObject, !chrome);
             }
             original.Save(view);
-            var gesture = view.GetComponent<FractalGestureInput>();
-            if (gesture == null || !gesture.IsPreviewing) {
-                UIFactory.Place(view, fit.view, new Vector2(viewDesign, viewDesign));
-            }
+            // Always placed, also while a gesture preview is held: the preview is a child of the view and
+            // follows it, and a view collapsed by the portrait switch must come back at once.
+            UIFactory.Place(view, fit.view, new Vector2(viewDesign, viewDesign));
+            UIFactory.SetHidden(view.gameObject, false);
             if (footer != null) {
                 original.Save(footer);
                 UIFactory.Place(footer, fit.footer.height > 0f ? fit.footer : new Rect(fit.view.xMin, fit.view.yMin - fd.y * fit.chromeScale, 750f * fit.chromeScale, fd.y * fit.chromeScale), fd);

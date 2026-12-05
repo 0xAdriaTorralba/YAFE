@@ -183,7 +183,12 @@ namespace YAFE.UI {
             var t = FindDeep(root, name);
             var tg = t != null ? t.GetComponent<Toggle>() : null;
             if (tg == null) { Debug.LogWarning("[OptionsPanelBindings] toggle not found: " + name); return null; }
-            return Options.Toggle("toggle:" + name, label, () => tg.isOn, v => tg.isOn = v, VisibleIfActive(tg));
+            var opt = Options.Toggle("toggle:" + name, label, () => tg.isOn, v => { if (tg.interactable) tg.isOn = v; },
+                                     VisibleIfActive(tg));
+            // The toggle's own flag, not IsInteractable(): the hidden original strip has a non-interactable
+            // CanvasGroup on purpose. A disabled source (Multi-thread without a parallel backend) stays unchangeable.
+            opt.interactable = () => tg.interactable;
+            return opt;
         }
 
         public static ButtonOption Button(Transform root, string name, string label) {

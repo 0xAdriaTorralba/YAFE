@@ -32,6 +32,8 @@ namespace YAFE.UI {
     public sealed class ToggleOption : OptionDescriptor {
         public Func<bool> get;
         public Action<bool> set;
+        // Optional: false greys the row out and ignores input (the original toggle is disabled).
+        public Func<bool> interactable;
     }
 
     public sealed class DropdownOption : OptionDescriptor {
@@ -404,6 +406,8 @@ namespace YAFE.UI {
             public override void Sync(bool force) {
                 base.Sync(force);
                 if (!root.gameObject.activeSelf) return;
+                bool enabled = SafeGet(opt.interactable, true);
+                if (toggle.interactable != enabled) toggle.interactable = enabled;
                 bool v = SafeGet(opt.get, toggle.isOn);
                 if (force || v != toggle.isOn) toggle.SetIsOnWithoutNotify(v);
             }
@@ -426,7 +430,14 @@ namespace YAFE.UI {
             var checkImg = UIFactory.AddImage(check, UIStyle.Teal, style.checkmarkSprite, false);
             row.toggle.targetGraphic = boxImg;
             row.toggle.graphic = checkImg;
-            row.toggle.onValueChanged.AddListener(v => SafeCall(() => d.set?.Invoke(v)));
+            row.toggle.onValueChanged.AddListener(v => {
+                if (!SafeGet(d.interactable, true)) {
+                    // Disabled at the source: keep the shown value of the source.
+                    row.toggle.SetIsOnWithoutNotify(SafeGet(d.get, !v));
+                    return;
+                }
+                SafeCall(() => d.set?.Invoke(v));
+            });
             return row;
         }
 

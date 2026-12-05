@@ -100,9 +100,9 @@ namespace YAFE.Input {
         public float tapSlop = 20f;
         public float doubleTapDistance = 50f;
         public float minPinchDistance = GestureMath.MinPinchDistance;
-        // Preview hold after a commit: give up if the render never starts / never finishes.
+        // Preview hold after a commit: released when the render that started has finished, or after this time
+        // when no render starts (an unchanged view does not redraw).
         public float renderStartTimeout = 1f;
-        public float renderFinishTimeout = 20f;
 
         public bool IsPreviewing { get { return previewRoot != null && previewRoot.gameObject.activeSelf; } }
 
@@ -139,6 +139,7 @@ namespace YAFE.Input {
         private Texture2D previewTexture;
         private Graphic viewGraphic;
         private ViewWindow previewWindow;     // window the preview image was rendered for
+        private ViewWindow shownWindow;       // window the preview image is placed for now
         private ViewWindow renderedWindow;    // window of the last finished CPU render
         private bool hasRenderedWindow;
         private bool holdingPreview;          // committed; waiting for the new render
@@ -222,11 +223,24 @@ namespace YAFE.Input {
             return top == transform || top.IsChildOf(transform);
         }
 
+        // True while the layout has collapsed this view (portrait shows one view; the other has zero scale).
+        public bool IsCollapsed {
+            get {
+                Vector3 s = transform.lossyScale;
+                return Mathf.Abs(s.x) < 1e-6f || Mathf.Abs(s.y) < 1e-6f;
+            }
+        }
+
         void Update() {
             if (target == null) return;
             TrackRender();
+            if (IsCollapsed) {
+                // A collapsed view takes no input: a zero-scale rect has no valid view coordinates.
+                CancelInput();
+                return;
+            }
             UpdatePendingTap();
-            if (UnityEngine.Input.touchCount > 0 || fingers.Count > 0) {
+            if (Src.TouchCount > 0 || fingers.Count > 0) {
                 HandleTouches();
                 return;
             }
@@ -240,13 +254,28 @@ namespace YAFE.Input {
         private HashSet<int> seenLastFrame = new HashSet<int>();
         private HashSet<int> seenThisFrame = new HashSet<int>();
 
+        static GestureInputSource Src { get { return GestureInputSource.Current; } }
+
+        // Drops every gesture in progress without a commit (the pending single tap is cancelled too).
+        void CancelInput() {
+            if (gestureActive) EndGesture(false);
+            tapPending = false;
+            lastTapTime = -1f;
+            fingers.Clear();
+            lastPos.Clear();
+            seenLastFrame.Clear();
+            pointerInside = false;
+            middleDragging = false;
+            wheelIdleTime = 0f;
+        }
+
         void HandleTouches() {
-            int count = UnityEngine.Input.touchCount;
+            int count = Src.TouchCount;
             var current = new Dictionary<int, Vector2>();
             seenThisFrame.Clear();
             Vector2? quickTap = null;
             for (int i = 0; i < count; i++) {
-                var t = UnityEngine.Input.GetTouch(i);
+                var t = Src.GetTouch(i);
                 seenThisFrame.Add(t.fingerId);
                 // A touch that began and ended between two frames can arrive as Ended only.
                 if (t.phase == TouchPhase.Ended && !fingers.Contains(t.fingerId) && !seenLastFrame.Contains(t.fingerId)
@@ -369,11 +398,12 @@ namespace YAFE.Input {
         // ---- mouse / trackpad ----
 
         void HandleMouse() {
-            if (!UnityEngine.Input.mousePresent) return;
-            Vector2 mouse = UnityEngine.Input.mousePosition;
+            var src = Src;
+            if (!src.MousePresent) return;
+            Vector2 mouse = src.MousePosition;
 
             // Middle button drag pans (left and right buttons keep their original meaning).
-            if (UnityEngine.Input.GetMouseButtonDown(2) && pointerInside) {
+            if (src.GetMouseButtonDown(2) && pointerInside) {
                 // Commit a pending wheel zoom first, so it is not lost.
                 if (gestureActive) EndGesture(true);
                 middleDragging = true;
@@ -381,7 +411,7 @@ namespace YAFE.Input {
                 BeginGesture();
             }
             if (middleDragging) {
-                if (UnityEngine.Input.GetMouseButton(2)) {
+                if (src.GetMouseButton(2)) {
                     Vector2 d = ToUV(mouse) - ToUV(lastMouse);
                     lastMouse = mouse;
                     currentWindow = target.ClampWindow(GestureMath.PanBy(currentWindow, d.x, d.y));
@@ -395,7 +425,7 @@ namespace YAFE.Input {
 
             // Wheel / two-finger trackpad scroll: CPU views only (GPU views zoom in CameraMovementController).
             if (!target.LiveUpdates) {
-                float scroll = UnityEngine.Input.mouseScrollDelta.y;
+                float scroll = src.MouseScrollDelta.y;
                 if (pointerInside && Mathf.Abs(scroll) > 0.01f) {
                     if (!gestureActive) BeginGesture();
                     Vector2 uv = ToUV(mouse);
@@ -451,7 +481,10 @@ namespace YAFE.Input {
             if (!holdingPreview) return;
             if (!finished) sawRenderBusy = true;
             float held = Time.unscaledTime - holdStart;
-            if ((sawRenderBusy && finished) || (!sawRenderBusy && held > renderStartTimeout) || held > renderFinishTimeout) {
+            // Once the render has started, only its end releases the preview (a slow render keeps it).
+            // The time limit is only for a commit that started no render.
+            bool release = sawRenderBusy ? finished : held > renderStartTimeout;
+            if (release) {
                 if (finished) {
                     renderedWindow = target.GetWindow();
                     hasRenderedWindow = true;
@@ -479,12 +512,18 @@ namespace YAFE.Input {
 
         void PlacePreview(ViewWindow w) {
             if (!IsPreviewing) return;
+            shownWindow = w;
             GestureMath.PreviewTransform(previewWindow, w, out float k, out Vector2 offset);
             k = Mathf.Clamp(k, 0.02f, 64f);
             Vector2 size = rt.rect.size;
             var img = previewImage.rectTransform;
             img.sizeDelta = size * k;
             img.anchoredPosition = new Vector2(offset.x * size.x, offset.y * size.y);
+        }
+
+        // The layout can resize the view while a preview is held (rotation): keep the preview matched to it.
+        void OnRectTransformDimensionsChange() {
+            if (rt != null && IsPreviewing) PlacePreview(shownWindow);
         }
 
         void HoldPreviewForRender() {

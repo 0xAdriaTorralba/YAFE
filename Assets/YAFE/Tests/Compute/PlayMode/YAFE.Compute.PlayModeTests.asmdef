@@ -4,7 +4,9 @@
     "references": [
         "YAFE.Compute",
         "YAFE.UI.Core",
-        "UnityEngine.TestRunner"
+        "UnityEngine.TestRunner",
+        "YAFE.Input.Core",
+        "UnityEngine.UI"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

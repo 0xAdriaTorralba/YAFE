@@ -632,13 +632,8 @@ public class InterfaceController : MonoBehaviour
                 if (allowEnter){
                     for (int i = 5; i >= 0; i--){
                         if(inputFields[i].isFocused){
-                            if (i != 0){
-                                inputFields[i].text = previousValues[i];
-                                inputFields[(i-1) % 6].Select();
-                            }else{
-                                inputFields[0].text = previousValues[0];
-                                inputFields[5].Select();
-                            }
+                            inputFields[i].text = previousValues[i];
+                            SelectNextField(inputFields, i, -1);
                             break;
                         }
                     }
@@ -659,7 +654,7 @@ public class InterfaceController : MonoBehaviour
                 if (allowEnter){
                     for (int i = 0; i < 6; i++){
                         if(inputFields[i].isFocused){
-                            inputFields[(i+1) % 6].Select();
+                            SelectNextField(inputFields, i, 1);
                             break;
                         }
                     }
@@ -676,6 +671,22 @@ public class InterfaceController : MonoBehaviour
 
         }
  
+    }
+
+    // Selects the next field of the Tab cycle that can take focus: the fields of a card collapsed by the
+    // portrait view switch are not interactable and are skipped.
+    private static void SelectNextField(List<TMP_InputField> fields, int from, int step){
+        TMP_InputField next = NextSelectableField(fields, from, step);
+        if (next != null) next.Select();
+    }
+
+    private static TMP_InputField NextSelectableField(List<TMP_InputField> fields, int from, int step){
+        int n = fields.Count;
+        for (int k = 1; k <= n; k++){
+            TMP_InputField f = fields[((from + step * k) % n + n) % n];
+            if (f != null && f.gameObject.activeInHierarchy && f.IsInteractable()) return f;
+        }
+        return null;
     }
 
     private IEnumerator OnSubmitJulia(){
