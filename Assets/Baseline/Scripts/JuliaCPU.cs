@@ -39,20 +39,10 @@ public class JuliaCPU : FractalCPU
         originalImage = (Color32[]) pixels.Clone();
     }
 
-    private void DrawLine(Texture2D tex, Vector2 p1, Vector2 p2, Color col)
+    /// <summary>Draws a segment clipped to the texture (bounded work for any length; see LineRaster).</summary>
+    private static void DrawLine(Texture2D tex, double x0, double y0, double x1, double y1, Color col)
     {
-        Vector2 t = p1;
-        float frac = 1/Mathf.Sqrt (Mathf.Pow (p2.x - p1.x, 2) + Mathf.Pow (p2.y - p1.y, 2));
-        float ctr = 0;
-
-        while ((int)t.x != (int)p2.x || (int)t.y != (int)p2.y) {
-            t = Vector2.Lerp(p1, p2, ctr);
-            ctr += frac;
-            if ((int)t.x > tex.width || (int) t.x < 0 || (int) t.y > tex.height || (int) t.y < 0){
-                continue;
-            }
-            tex.SetPixel((int)t.x, (int)t.y, col);
-        }
+        LineRaster.Draw(x0, y0, x1, y1, tex.width, tex.height, (x, y) => tex.SetPixel(x, y, col));
     }
 
     /// <summary>Draws the orbit of the point (reZ, imZ) under the current family, starting at pixel (x, y).</summary>
@@ -62,12 +52,15 @@ public class JuliaCPU : FractalCPU
         }
         FractalFamily family = FractalKernel.FamilyFromName(fp.family);
         double zx = reZ, zy = imZ;
-        int oldX = x, oldY = y;
+        double oldX = x, oldY = y;
         for (int k = 0; k < numImages; k++){
             FractalKernel.Step(family, fp.degree, ref zx, ref zy, this.reZ, this.imZ);
-            int cImageReZ = (int)((zx - rp.panX - rp.xmin) * (rp.pwidth / rp.viewPortWidth));
-            int cImageImZ = (int)((zy - rp.panY - rp.ymin) * (rp.pheight / rp.viewPortHeight));
-            DrawLine(rp.tex2D, new Vector2(oldX, oldY), new Vector2(cImageReZ, cImageImZ), Color.white);
+            if (double.IsNaN(zx) || double.IsNaN(zy) || double.IsInfinity(zx) || double.IsInfinity(zy)){
+                break;
+            }
+            double cImageReZ = (zx - rp.panX - rp.xmin) * (rp.pwidth / rp.viewPortWidth);
+            double cImageImZ = (zy - rp.panY - rp.ymin) * (rp.pheight / rp.viewPortHeight);
+            DrawLine(rp.tex2D, oldX, oldY, cImageReZ, cImageImZ, Color.white);
             oldX = cImageReZ;
             oldY = cImageImZ;
             if (zx * zx + zy * zy > 4.0){
