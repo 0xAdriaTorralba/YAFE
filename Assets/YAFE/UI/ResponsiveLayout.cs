@@ -81,6 +81,8 @@ namespace YAFE.UI {
             help = HelpOverlay.Create(dockParent, style);
 
             if (pageArea != null && pageArea.GetComponent<RectMask2D>() == null) pageArea.gameObject.AddComponent<RectMask2D>();
+            // 2D GPU export cameras: keep them framed at any canvas scale.
+            AuxiliaryCameraFit.AttachAll(gpuPage);
             OptionsPanelRegistry.Changed += page => builtPanels.Remove(page);
             YAFE.Input.FractalGestureInput.SeedPicked += OnSeedPicked;
             started = true;
