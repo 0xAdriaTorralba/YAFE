@@ -1,0 +1,200 @@
+using System;
+using System.Collections;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using YAFE.Compute;
+using YAFE.GPU.TestShared;
+using YAFE.UI;
+
+namespace YAFE.Tests.UI.PlayMode {
+
+    // Opens the app scene with a shared-view link in the (in-memory) URL hash and checks that the link selects its
+    // tab and sets the options and views; then checks that the hash follows the view and that a pasted link applies.
+    // The scene classes live in Assembly-CSharp, so they are reached by name and reflection.
+    public class ViewLinkPlayModeTests {
+
+        const string SceneName = "FractalsUIScene";
+        const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+        [SetUp]
+        public void SetUp() {
+            YafePrefs.DeleteAll();
+            ViewLinkBridge.SetStartupHash(null);
+            LogAssert.ignoreFailingMessages = true;
+        }
+
+        [TearDown]
+        public void TearDown() {
+            YafePrefs.DeleteAll();
+            ViewLinkBridge.SetStartupHash(null);
+        }
+
+        // ---- helpers ----
+
+        static IEnumerator OpenWithLink(string hash, Action<Component> done) {
+            ViewLinkBridge.SetStartupHash(hash);
+            SceneManager.LoadScene(SceneName);
+            yield return null;
+            Component controller = null;
+            float start = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - start < 30f) {
+                var go = GameObject.Find("YAFE View Link");
+                controller = go != null ? go.GetComponent("ViewLinkController") : null;
+                if (controller != null && Get<int>(controller, "AppliedCount") >= 1) break;
+                yield return null;
+            }
+            Assert.IsNotNull(controller, "ViewLinkController was not created");
+            Assert.GreaterOrEqual(Get<int>(controller, "AppliedCount"), 1, "the link was not applied within 30 s");
+            done(controller);
+        }
+
+        static T Get<T>(object target, string name) {
+            var type = target.GetType();
+            var p = type.GetProperty(name, Any);
+            if (p != null) return (T)p.GetValue(target);
+            var f = type.GetField(name, Any);
+            Assert.IsNotNull(f, type.Name + "." + name + " not found");
+            return (T)f.GetValue(target);
+        }
+
+        static object Call(object target, string name, params object[] args) {
+            foreach (var m in target.GetType().GetMethods(Any)) {
+                if (m.Name == name && m.GetParameters().Length == args.Length) return m.Invoke(target, args);
+            }
+            Assert.Fail(target.GetType().Name + "." + name + " not found");
+            return null;
+        }
+
+        static Component Find(string typeName) {
+            var type = Type.GetType(typeName + ", Assembly-CSharp");
+            Assert.IsNotNull(type, typeName + " type not found");
+            var found = UnityEngine.Object.FindObjectsOfType(type, true);
+            Assert.IsNotEmpty(found, typeName + " not found in the scene");
+            return (Component)found[0];
+        }
+
+        static string ActivePage() {
+            var layout = Find("YAFE.UI.ResponsiveLayout");
+            return Get<object>(layout, "ActivePage").ToString();
+        }
+
+        static IEnumerator WaitForHash(Func<string, bool> condition, float timeout) {
+            float start = Time.realtimeSinceStartup;
+            while (!condition(ViewLinkBridge.GetHash()) && Time.realtimeSinceStartup - start < timeout) yield return null;
+        }
+
+        // ---- tests ----
+
+        [UnityTest]
+        public IEnumerator CpuLinkSelectsTheTabAndSetsOptionsAndViews() {
+            string colormap = Colormaps.Names[2];
+            string hash = "v=1&t=cpu2d&mx=-0.75&my=0.1&mz=0.05&cr=-0.8&ci=0.156&jx=0.25&jz=1.5&it=250&cm="
+                          + Uri.EscapeDataString(colormap);
+            Component controller = null;
+            yield return OpenWithLink(hash, c => controller = c);
+
+            Assert.AreEqual("Cpu2D", ActivePage());
+            var m = Find("MandelbrotCPU");
+            var j = Find("JuliaCPU");
+            var mrp = Get<object>(m, "rp");
+            var jrp = Get<object>(j, "rp");
+            var fp = Get<object>(m, "fp");
+            Assert.AreEqual(-0.75, Get<double>(mrp, "panX"), 1e-12);
+            Assert.AreEqual(0.1, Get<double>(mrp, "panY"), 1e-12);
+            Assert.AreEqual(0.05, Get<double>(mrp, "xmax"), 1e-12);
+            Assert.AreEqual(-0.8, Get<double>(j, "reZ"), 1e-12);
+            Assert.AreEqual(0.156, Get<double>(j, "imZ"), 1e-12);
+            Assert.AreEqual(0.25, Get<double>(jrp, "panX"), 1e-12);
+            Assert.AreEqual(1.5, Get<double>(jrp, "xmax"), 1e-12);
+            Assert.AreEqual(250, Get<int>(fp, "maxIters"));
+            Assert.AreEqual(colormap, Get<string>(fp, "colorMap"));
+            Assert.AreEqual(colormap, Get<string>(Get<object>(j, "fp"), "colorMap"));
+
+            // The hash now holds the normalised link of the visible view.
+            string applied = ViewLinkBridge.GetHash();
+            StringAssert.StartsWith("v=1&t=cpu2d", applied);
+            StringAssert.Contains("mx=-0.75", applied);
+            StringAssert.Contains("it=250", applied);
+
+            // The hash follows the view.
+            var ic = Find("InterfaceController");
+            Call(ic, "SetViewWindow", m, 0.3, -0.4, 0.125, 0.125);
+            yield return WaitForHash(h => h.Contains("mx=0.3&"), 3f);
+            StringAssert.Contains("mx=0.3&my=-0.4&mz=0.125", ViewLinkBridge.GetHash());
+
+            // A pasted link is applied at once.
+            Call(controller, "OnHashChanged", "v=1&t=cpu2d&mx=-1.25&my=0&mz=0.5&it=120");
+            int before = Get<int>(controller, "AppliedCount");
+            float start = Time.realtimeSinceStartup;
+            while (Get<int>(controller, "AppliedCount") == before && Time.realtimeSinceStartup - start < 10f) yield return null;
+            Assert.AreEqual(-1.25, Get<double>(mrp, "panX"), 1e-12);
+            Assert.AreEqual(0.5, Get<double>(mrp, "xmax"), 1e-12);
+            Assert.AreEqual(120, Get<int>(fp, "maxIters"));
+        }
+
+        [UnityTest]
+        public IEnumerator LinkWinsOverTheSavedTabAndColormap() {
+            PlayerPrefs.SetInt("yafe.tab", 2);
+            PlayerPrefs.SetString("yafe.cpu2d.colormap.name", Colormaps.Names[1]);
+            PlayerPrefs.Save();
+            string colormap = Colormaps.Names[3];
+            yield return OpenWithLink("v=1&t=cpu2d&cm=" + Uri.EscapeDataString(colormap), c => { });
+            // RememberSettings restores the saved options once the page is ready; give it time to interfere.
+            for (int k = 0; k < 30; k++) yield return null;
+            Assert.AreEqual("Cpu2D", ActivePage());
+            Assert.AreEqual(colormap, Get<string>(Get<object>(Find("MandelbrotCPU"), "fp"), "colorMap"));
+        }
+
+        [UnityTest]
+        public IEnumerator GpuLinkSetsCamerasAndSeed() {
+            GpuTestGuard.RequireGraphicsDevice();
+            yield return OpenWithLink("v=1&t=gpu2d&mx=0.3&my=-0.2&mz=0.01&cr=0.285&ci=0.01&jz=0.75&it=300", c => { });
+
+            Assert.AreEqual("Gpu2D", ActivePage());
+            var m = Find("MandelbrotGPU");
+            var j = Find("JuliaGPU");
+            var camM = m.GetComponent("CameraMovementController");
+            var camJ = j.GetComponent("CameraMovementController");
+            Assert.AreEqual(-0.3, (double)Call(camM, "GetPositionX"), 1e-12, "the shader subtracts the position");
+            Assert.AreEqual(0.2, (double)Call(camM, "GetPositionY"), 1e-12);
+            Assert.AreEqual(0.01, (double)Call(camM, "GetZoom"), 1e-12);
+            Assert.AreEqual(0.75, (double)Call(camJ, "GetZoom"), 1e-12);
+            var seed = (Vector2)Call(j, "GetSeed");
+            Assert.AreEqual(0.285f, seed.x, 1e-6f);
+            Assert.AreEqual(0.01f, seed.y, 1e-6f);
+            StringAssert.Contains("mx=0.3&my=-0.2&mz=0.01", ViewLinkBridge.GetHash());
+        }
+
+        [UnityTest]
+        public IEnumerator ThreeDimensionalLinkSetsTheCamera() {
+            GpuTestGuard.RequireGraphicsDevice();
+            yield return OpenWithLink("v=1&t=gpu3d&pos=0.5,0.25,-2.5&rot=0,0.258819,0,0.9659258", c => { });
+
+            Assert.AreEqual("Gpu3D", ActivePage());
+            // The camera that renders: the one whose RaymarchController is active and enabled (as in the app).
+            Component cam = null;
+            string cameras = "";
+            foreach (var c in UnityEngine.Object.FindObjectsOfType(Type.GetType("SimpleCameraController, Assembly-CSharp"), true)) {
+                var comp = (Component)c;
+                var rm = comp.GetComponent("RaymarchController") as Behaviour;
+                bool renders = rm != null && rm.isActiveAndEnabled;
+                cameras += comp.name + "(active=" + comp.gameObject.activeInHierarchy + " renders=" + renders
+                           + " auto=" + Call(comp, "GetAutomaticRotation") + " pos=" + comp.transform.position + ") ";
+                if (renders && cam == null) cam = comp;
+            }
+            Assert.IsNotNull(cam, "no rendering 3D camera: " + cameras);
+            var raymarch = cam.GetComponent("RaymarchController");
+            Assert.IsFalse((bool)Call(cam, "GetAutomaticRotation"), "automatic rotation must stop for a shared camera: " + cameras);
+            var p = cam.transform.position;
+            Assert.AreEqual(0.5f, p.x, 1e-3f);
+            Assert.AreEqual(0.25f, p.y, 1e-3f);
+            Assert.AreEqual(-2.5f, p.z, 1e-3f);
+            Assert.AreEqual(30f, cam.transform.eulerAngles.y, 0.1f);
+            Assert.IsNotNull(raymarch);
+            StringAssert.StartsWith("v=1&t=gpu3d", ViewLinkBridge.GetHash());
+        }
+    }
+}
