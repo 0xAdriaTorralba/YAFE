@@ -64,12 +64,26 @@ Clone this repository and open the folder with Unity 2021.3.17f1 (the version in
 
 The old `YAFE.unitypackage` export from 2023 is no longer in the repository. It is still in the Git history (commit `73880e3` and earlier).
 
-## Continuous integration
+## Checks and release
 
-`.github/workflows/ci.yml` runs on every push and pull request with [GameCI](https://game.ci):
+`.github/workflows/ci.yml` runs on every push and pull request. It needs no Unity license. It runs `Scripts/check_repo.py`, which checks that:
 
-1. EditMode and PlayMode tests (GPU-only tests are skipped when the runner has no graphics device).
-2. A WebGL build with `YAFE.Build.YAFEBuild.BuildWebGL`.
-3. On a push to `master`, the WebGL build is published to the `gh-pages` branch (GitHub Pages).
+- no Unity-generated folder (`Library/`, `Temp/`, `Logs/`, ...) is tracked;
+- no tracked file is larger than 10 MB;
+- every asset has its `.meta` file, and no `.meta` file is orphan or shares a GUID;
+- the WebGL JavaScript plugins (`.jslib`) parse.
 
-The workflow needs three repository secrets for a Unity Personal license: `UNITY_LICENSE` (contents of the `.ulf` file), `UNITY_EMAIL` and `UNITY_PASSWORD`. See the [GameCI activation guide](https://game.ci/docs/github/activation).
+A Unity Personal license only works on the machine that activated it. The Unity steps therefore run locally with `Scripts/release-webgl.sh`:
+
+1. Run the repository checks.
+2. Run the EditMode and PlayMode tests.
+3. Check the build scenes for missing scripts.
+4. Build WebGL.
+5. Publish the build to the `gh-pages` branch, then wait until GitHub Pages serves it.
+
+```bash
+Scripts/release-webgl.sh --no-deploy   # steps 1-4 on any branch
+Scripts/release-webgl.sh               # all steps; clean master that matches origin/master
+```
+
+Close the project in the Unity editor before you run the script. Logs, test results and the build go to `~/yafe-release/<commit>-<time>/`.

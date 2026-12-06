@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Local release of the YAFE WebGL build to GitHub Pages.
+#
+# A Unity Personal license only works on the machine that activated it, so the
+# Unity steps run here and not in GitHub Actions.
+#
+# Steps:
+#   1. Repository checks (Scripts/check_repo.py).
+#   2. EditMode and PlayMode tests, with graphics.
+#   3. Missing-script check on the build scenes.
+#   4. WebGL build (YAFE.Build.YAFEBuild.BuildWebGL).
+#   5. Commit the build to the gh-pages branch and push it (GitHub Pages serves it).
+#
+# Usage:
+#   Scripts/release-webgl.sh               all steps; needs a clean tree on master
+#   Scripts/release-webgl.sh --no-deploy   steps 1-4 only, any branch, dirty tree allowed
+#   Scripts/release-webgl.sh --skip-tests  skip step 2 (use only for a re-deploy)
+#
+# Environment:
+#   UNITY      Unity editor binary (default: Unity Hub path for ProjectSettings/ProjectVersion.txt)
+#   YAFE_OUT   output folder for logs, test results and the build (default: ~/yafe-release)
+#   PAGES_URL  site to check after the deploy (default: https://www.0xadriatorralba.me/YAFE/)
+#
+# Close the project in the Unity editor first; batch mode cannot open a project that is open.
+set -euo pipefail
+
+DEPLOY=1
+TESTS=1
+for arg in "$@"; do
+  case "$arg" in
+    --no-deploy) DEPLOY=0 ;;
+    --skip-tests) TESTS=0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    *) echo "Unknown argument: $arg" >&2; exit 2 ;;
+  esac
+done
+
+PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$PROJECT"
+VERSION="$(sed -n 's/^m_EditorVersion: //p' ProjectSettings/ProjectVersion.txt)"
+UNITY="${UNITY:-/Applications/Unity/Hub/Editor/$VERSION/Unity.app/Contents/MacOS/Unity}"
+SHA="$(git rev-parse --short HEAD)"
+OUT="${YAFE_OUT:-$HOME/yafe-release}/$SHA-$(date +%Y%m%d-%H%M%S)"
+PAGES_URL="${PAGES_URL:-https://www.0xadriatorralba.me/YAFE/}"
+mkdir -p "$OUT"
+
+step() { printf '\n== %s\n' "$*"; }
+die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+[ -x "$UNITY" ] || die "Unity $VERSION not found at $UNITY (set UNITY=...)"
+if pgrep -f "Unity.app/Contents/MacOS/Unity.*-[pP]roject[pP]ath[ =]*$PROJECT" >/dev/null 2>&1; then
+  die "the project is open in Unity; close the editor first"
+fi
+
+if [ "$DEPLOY" = 1 ]; then
+  BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+  [ "$BRANCH" = master ] || die "deploy only from master (current: $BRANCH); use --no-deploy for a test build"
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || die "the working tree has changes; commit them first"
+  git fetch -q origin master gh-pages
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] || die "master is not the same as origin/master; push or pull first"
+fi
+
+echo "YAFE release $SHA  Unity $VERSION  output $OUT"
+
+step "1/5 Repository checks"
+python3 -I Scripts/check_repo.py
+
+run_tests() {
+  local platform="$1" xml="$OUT/$1-results.xml" code=0
+  "$UNITY" -batchmode -projectPath "$PROJECT" -runTests -testPlatform "$platform" \
+    -testResults "$xml" -logFile "$OUT/$platform.log" || code=$?
+  [ -f "$xml" ] || die "$platform: no results file (exit $code); see $OUT/$platform.log"
+  local summary
+  summary="$(grep -m1 -o '<test-run [^>]*>' "$xml")"
+  local total passed failed skipped
+  total="$(sed -n 's/.* total="\([0-9]*\)".*/\1/p' <<<"$summary")"
+  passed="$(sed -n 's/.* passed="\([0-9]*\)".*/\1/p' <<<"$summary")"
+  failed="$(sed -n 's/.* failed="\([0-9]*\)".*/\1/p' <<<"$summary")"
+  skipped="$(sed -n 's/.* skipped="\([0-9]*\)".*/\1/p' <<<"$summary")"
+  echo "$platform: total=$total passed=$passed failed=$failed skipped=$skipped (exit $code)"
+  [ "$code" = 0 ] && [ "${failed:-1}" = 0 ] || die "$platform tests failed; see $xml"
+}
+
+if [ "$TESTS" = 1 ]; then
+  step "2/5 EditMode and PlayMode tests"
+  run_tests EditMode
+  run_tests PlayMode
+else
+  step "2/5 Tests skipped (--skip-tests)"
+fi
+
+step "3/5 Missing-script check"
+"$UNITY" -batchmode -quit -projectPath "$PROJECT" -executeMethod YAFE.Verify.MissingScriptCheck.Run \
+  -logFile "$OUT/missing-scripts.log" || die "missing scripts in the build scenes; see $OUT/missing-scripts.log"
+echo "no missing scripts"
+
+step "4/5 WebGL build"
+"$UNITY" -batchmode -quit -projectPath "$PROJECT" -buildTarget WebGL -executeMethod YAFE.Build.YAFEBuild.BuildWebGL \
+  -yafeOut "$OUT/build" -logFile "$OUT/webgl.log" || die "WebGL build failed; see $OUT/webgl.log"
+SITE="$OUT/build/webgl"
+[ -f "$SITE/index.html" ] && ls "$SITE/Build" | grep -q '\.wasm' || die "the build has no index.html or .wasm in $SITE"
+echo "build: $SITE ($(du -sh "$SITE" | cut -f1))"
+
+if [ "$DEPLOY" = 0 ]; then
+  step "5/5 Deploy skipped (--no-deploy)"
+  echo "RESULT PASS (no deploy)  output: $OUT"
+  exit 0
+fi
+
+step "5/5 Deploy to gh-pages"
+PAGES="$(mktemp -d "${TMPDIR:-/tmp}/yafe-gh-pages.XXXXXX")"
+cleanup() { git worktree remove --force "$PAGES" >/dev/null 2>&1 || true; rm -rf "$PAGES"; }
+trap cleanup EXIT
+git worktree add -q --detach "$PAGES" origin/gh-pages
+find "$PAGES" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+cp -R "$SITE"/. "$PAGES"/
+touch "$PAGES/.nojekyll"
+printf '%s\n' "$(git rev-parse HEAD)" > "$PAGES/version.txt"
+git -C "$PAGES" add -A
+if git -C "$PAGES" diff --cached --quiet; then
+  echo "gh-pages already has this build; nothing to push"
+else
+  git -C "$PAGES" commit -q -m "Deploy YAFE WebGL build of master $SHA"
+  git -C "$PAGES" push -q origin HEAD:gh-pages
+  echo "pushed gh-pages $(git -C "$PAGES" rev-parse --short HEAD)"
+fi
+
+echo "waiting for GitHub Pages to serve $SHA ($PAGES_URL)"
+FULL="$(git rev-parse HEAD)"
+for _ in $(seq 1 30); do
+  served="$(curl -fsS -H 'Cache-Control: no-cache' "${PAGES_URL}version.txt?t=$(date +%s)" 2>/dev/null || true)"
+  if [ "$served" = "$FULL" ] && curl -fsSI "${PAGES_URL}index.html" >/dev/null 2>&1; then
+    echo "RESULT PASS  $PAGES_URL serves the build of $SHA  (output: $OUT)"
+    exit 0
+  fi
+  sleep 10
+done
+die "Pages did not serve $SHA within 5 minutes; check https://github.com/0xAdriaTorralba/YAFE/deployments"
