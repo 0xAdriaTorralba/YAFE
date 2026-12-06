@@ -56,7 +56,12 @@ sysinfo.txt
 
 # Builds
 *.apk
-# *.unitypackage
+*.unitypackage
+/UnityPlayer.so
+
+# GameCI local runs
+/[Aa]rtifacts/
+/CodeCoverage/
 
 # Crashlytics generated file
 crashlytics-build.properties

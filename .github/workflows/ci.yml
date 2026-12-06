@@ -1,0 +1,40 @@
+name: CI
+
+# Checks that do not need Unity. A Unity Personal license only works on the machine
+# that activated it, so tests, the WebGL build and the Pages deploy run locally with
+# Scripts/release-webgl.sh.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-checks:
+    name: Repository checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Generated folders, file sizes, .meta pairs, GUIDs, JavaScript plugins
+        run: python3 -I Scripts/check_repo.py
+
+      - name: Shell script syntax
+        run: |
+          for script in Scripts/*.sh; do
+            bash -n "$script"
+            echo "ok   $script"
+          done

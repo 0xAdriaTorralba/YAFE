@@ -60,6 +60,30 @@ Unity claimed that they would be adding support for multithreading on WebGL comp
 
 ## Development setup
 
-The simplest way to setup the project is to download `YAFE.unitypackage`, create an empty 3D project on Unity and import the downloaded file there.
+Clone this repository and open the folder with Unity 2021.3.17f1 (the version in `ProjectSettings/ProjectVersion.txt`). Unity creates the `Library/` folder on the first import; it is not part of the repository.
 
-Additionally, it should work aswell if you clone this repository and recompile and reimport the assets on your local editor.
+The old `YAFE.unitypackage` export from 2023 is no longer in the repository. It is still in the Git history (commit `73880e3` and earlier).
+
+## Checks and release
+
+`.github/workflows/ci.yml` runs on every push and pull request. It needs no Unity license. It runs `Scripts/check_repo.py`, which checks that:
+
+- no Unity-generated folder (`Library/`, `Temp/`, `Logs/`, ...) is tracked;
+- no tracked file is larger than 10 MB;
+- every asset has its `.meta` file, and no `.meta` file is orphan or shares a GUID;
+- the WebGL JavaScript plugins (`.jslib`) parse.
+
+A Unity Personal license only works on the machine that activated it. The Unity steps therefore run locally with `Scripts/release-webgl.sh`:
+
+1. Run the repository checks.
+2. Run the EditMode and PlayMode tests.
+3. Check the build scenes for missing scripts.
+4. Build WebGL.
+5. Publish the build to the `gh-pages` branch, then wait until GitHub Pages serves it.
+
+```bash
+Scripts/release-webgl.sh --no-deploy   # steps 1-4 on any branch
+Scripts/release-webgl.sh               # all steps; clean master that matches origin/master
+```
+
+Close the project in the Unity editor before you run the script. Logs, test results and the build go to `~/yafe-release/<commit>-<time>/`.
