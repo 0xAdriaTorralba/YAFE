@@ -6,6 +6,13 @@
     <meta name="theme-color" content="#1c2b5a">
     <title>{{{ PRODUCT_NAME }}} | Yet Another Fractal Explorer</title>
     <link rel="shortcut icon" href="TemplateData/favicon.ico">
+    <!-- Installable web app (PWA): manifest, home-screen icons, service worker (sw.js) for offline starts. -->
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="apple-touch-icon" href="TemplateData/icons/icon-180.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="YAFE">
     <link rel="stylesheet" href="TemplateData/style.css">
   </head>
   <body>
@@ -84,6 +91,13 @@
         });
       };
       document.body.appendChild(script);
+
+      // Offline starts after the first visit. Pages served over plain HTTP (other than localhost) have no service worker.
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", function () {
+          navigator.serviceWorker.register("sw.js").catch(function (e) { console.warn("[YAFE] service worker: " + e); });
+        });
+      }
     </script>
   </body>
 </html>

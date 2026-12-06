@@ -9,8 +9,11 @@ Checks:
   2. No tracked file larger than MAX_MB.
   3. Every asset under Assets/ has a tracked .meta, and every .meta has its asset.
   4. No GUID is used by two .meta files.
-  5. Every .jslib/.jspre plugin is valid JavaScript syntax (needs node; skipped without it).
+  5. Every .jslib/.jspre plugin and every WebGL template .js file is valid JavaScript (needs node; skipped without it).
+  6. Every web app manifest in a WebGL template is valid JSON, has the fields an installable app needs, and its
+     icons exist.
 """
+import json
 import os
 import re
 import shutil
@@ -99,7 +102,8 @@ else:
     print(f"ok   {len(owners)} unique GUIDs")
 
 # 5. JavaScript plugins
-plugins = [f for f in files if f.lower().endswith((".jslib", ".jspre"))]
+plugins = [f for f in files if f.lower().endswith((".jslib", ".jspre"))
+           or (f.startswith("Assets/WebGLTemplates/") and f.lower().endswith(".js"))]
 node = shutil.which("node")
 if not node:
     print(f"skip node not found; {len(plugins)} JavaScript plugins not checked")
@@ -117,7 +121,34 @@ else:
     if bad:
         fail("JavaScript plugins with syntax errors", bad)
     else:
-        print(f"ok   {len(plugins)} JavaScript plugins parse")
+        print(f"ok   {len(plugins)} JavaScript files parse")
+
+# 6. Web app manifests
+manifests = [f for f in files if f.startswith("Assets/WebGLTemplates/") and f.endswith(".webmanifest")]
+problems = []
+for m in manifests:
+    try:
+        with open(m, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as e:
+        problems.append(f"{m}: not valid JSON ({e})")
+        continue
+    for key in ("name", "short_name", "start_url", "display", "icons"):
+        if not data.get(key):
+            problems.append(f"{m}: missing {key}")
+    sizes = set()
+    for icon in data.get("icons", []):
+        path = os.path.normpath(os.path.join(os.path.dirname(m), icon.get("src", "")))
+        if path not in files:
+            problems.append(f"{m}: icon {icon.get('src')} is not a tracked file")
+        sizes.update(icon.get("sizes", "").split())
+    for size in ("192x192", "512x512"):
+        if size not in sizes:
+            problems.append(f"{m}: no {size} icon")
+if problems:
+    fail("web app manifest problems", problems)
+else:
+    print(f"ok   {len(manifests)} web app manifests are complete")
 
 print("RESULT " + ("FAIL" if failures else "PASS"))
 sys.exit(1 if failures else 0)
