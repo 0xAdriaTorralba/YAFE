@@ -116,6 +116,9 @@ find "$PAGES" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 cp -R "$SITE"/. "$PAGES"/
 touch "$PAGES/.nojekyll"
 printf '%s\n' "$(git rev-parse HEAD)" > "$PAGES/version.txt"
+# macOS checkouts ignore letter case: without this, a renamed file (WebGL.loader.js -> webgl.loader.js) keeps its
+# old name in the commit and the case-sensitive Pages server answers 404.
+git -C "$PAGES" rm -r -q --cached .
 git -C "$PAGES" add -A
 if git -C "$PAGES" diff --cached --quiet; then
   echo "gh-pages already has this build; nothing to push"
@@ -129,7 +132,13 @@ echo "waiting for GitHub Pages to serve $SHA ($PAGES_URL)"
 FULL="$(git rev-parse HEAD)"
 for _ in $(seq 1 30); do
   served="$(curl -fsS -H 'Cache-Control: no-cache' "${PAGES_URL}version.txt?t=$(date +%s)" 2>/dev/null || true)"
-  if [ "$served" = "$FULL" ] && curl -fsSI "${PAGES_URL}index.html" >/dev/null 2>&1; then
+  if [ "$served" = "$FULL" ]; then
+    # Every file of the build must be served under its exact name.
+    missing=""
+    for f in index.html $(cd "$SITE" && ls Build/*); do
+      curl -fsSI "${PAGES_URL}${f}?t=$(date +%s)" >/dev/null 2>&1 || missing="$missing $f"
+    done
+    [ -z "$missing" ] || die "Pages serves version $SHA but not:$missing"
     echo "RESULT PASS  $PAGES_URL serves the build of $SHA  (output: $OUT)"
     exit 0
   fi
