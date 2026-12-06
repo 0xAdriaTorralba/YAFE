@@ -1,0 +1,17 @@
+{
+  "name": "YAFE: Yet Another Fractal Explorer",
+  "short_name": "YAFE",
+  "description": "Explore Mandelbrot, Julia and 3D fractals on the CPU and the GPU.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1c2b5a",
+  "theme_color": "#1c2b5a",
+  "icons": [
+    { "src": "TemplateData/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "TemplateData/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "TemplateData/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
