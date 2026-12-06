@@ -31,7 +31,8 @@ namespace YAFE.UI {
             // TabGroupMain shows the welcome page in its Start; select the saved tab after that.
             yield return null;
             yield return null;
-            int tab = PlayerPrefs.GetInt(PrefTab, 0);
+            // A shared link in the URL selects its own tab (ViewLinkController).
+            int tab = ViewLinkController.StartupLink != null ? 0 : PlayerPrefs.GetInt(PrefTab, 0);
             var group = FindObjectOfType<TabGroupMain>();
             if (group != null && tab >= 1 && tab <= 3 && group.tabButtons != null) {
                 var buttons = group.tabButtons.OrderBy(b => b.transform.GetSiblingIndex()).ToList();
@@ -58,6 +59,8 @@ namespace YAFE.UI {
 
         void RestoreAndTrack(YafePage page, Transform root) {
             bool is3D = page == YafePage.Gpu3D;
+            // The options of a shared link win over the saved ones; the controls are still tracked and saved.
+            bool restoreSaved = !ViewLinkController.OverridesSavedOptions(page);
             var colormap = Find<TMP_Dropdown>(root, is3D ? null : "Colormap Dropdown");
             var iterations = Find<Slider>(root, is3D ? "Max Iters Slider" : "Max Iterations Slider");
 
@@ -66,7 +69,7 @@ namespace YAFE.UI {
                 string key = Key(page, "colormap.name");
                 string saved = PlayerPrefs.GetString(key, "");
                 int v = string.IsNullOrEmpty(saved) ? -1 : colormap.options.FindIndex(o => o.text == saved);
-                if (v >= 0 && v != colormap.value) colormap.value = v;
+                if (restoreSaved && v >= 0 && v != colormap.value) colormap.value = v;
                 colormap.onValueChanged.AddListener(i => {
                     if (i < 0 || i >= colormap.options.Count) return;
                     PlayerPrefs.SetString(key, colormap.options[i].text);
@@ -75,7 +78,7 @@ namespace YAFE.UI {
             }
             if (iterations != null) {
                 string key = Key(page, "iterations");
-                if (PlayerPrefs.HasKey(key)) {
+                if (restoreSaved && PlayerPrefs.HasKey(key)) {
                     float v = Mathf.Clamp(PlayerPrefs.GetFloat(key), iterations.minValue, iterations.maxValue);
                     if (!Mathf.Approximately(v, iterations.value)) {
                         iterations.value = v;
