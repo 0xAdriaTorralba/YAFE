@@ -60,6 +60,16 @@ Unity claimed that they would be adding support for multithreading on WebGL comp
 
 ## Development setup
 
-The simplest way to setup the project is to download `YAFE.unitypackage`, create an empty 3D project on Unity and import the downloaded file there.
+Clone this repository and open the folder with Unity 2021.3.17f1 (the version in `ProjectSettings/ProjectVersion.txt`). Unity creates the `Library/` folder on the first import; it is not part of the repository.
 
-Additionally, it should work aswell if you clone this repository and recompile and reimport the assets on your local editor.
+The old `YAFE.unitypackage` export from 2023 is no longer in the repository. It is still in the Git history (commit `73880e3` and earlier).
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request with [GameCI](https://game.ci):
+
+1. EditMode and PlayMode tests (GPU-only tests are skipped when the runner has no graphics device).
+2. A WebGL build with `YAFE.Build.YAFEBuild.BuildWebGL`.
+3. On a push to `master`, the WebGL build is published to the `gh-pages` branch (GitHub Pages).
+
+The workflow needs three repository secrets for a Unity Personal license: `UNITY_LICENSE` (contents of the `.ulf` file), `UNITY_EMAIL` and `UNITY_PASSWORD`. See the [GameCI activation guide](https://game.ci/docs/github/activation).
