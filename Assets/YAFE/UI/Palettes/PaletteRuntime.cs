@@ -160,9 +160,15 @@ namespace YAFE.UI {
         ///  - A link that names a colormap this device does not have, without usable stops (a cut link, or a full
         ///    palette list): the colormap of the page does not change, and the page log says so.
         ///  - Built-in colormaps: nothing changes here.
-        /// Returns a note for the page log, or null.
+        /// Returns a note for the page log (also written to the console), or null.
         /// </summary>
         public static string PrepareLink(ViewLinkState link) {
+            string note = PrepareLinkPalette(link);
+            if (note != null) Debug.Log("[Palettes] " + note);
+            return note;
+        }
+
+        static string PrepareLinkPalette(ViewLinkState link) {
             if (link == null || !link.Is2D || string.IsNullOrEmpty(link.colormap)) return null;
             if (IsBuiltInName(link.colormap)) return null;
             var store = Store;
@@ -235,13 +241,10 @@ namespace YAFE.UI {
             Debug.Log(sb.ToString());
         }
 
-        // Logs the place of named, active scene objects in CSS pixels of the canvas (origin top-left), so the
-        // check can click them: "name,name,...".
+        // Logs the place of named, active scene objects as parts (0..1) of the canvas, origin top-left, so the
+        // check can click them at any device pixel ratio: "name,name,...".
         public void DebugRects(string names) {
-            float ratio = 1f;
-#if UNITY_WEBGL && !UNITY_EDITOR
-            ratio = Mathf.Max(0.0001f, DevicePixelRatio());
-#endif
+            float sw = Mathf.Max(1f, Screen.width), sh = Mathf.Max(1f, Screen.height);
             foreach (string raw in (names ?? "").Split(',')) {
                 string name = raw.Trim();
                 if (name.Length == 0) continue;
@@ -254,16 +257,11 @@ namespace YAFE.UI {
                 rt.GetWorldCorners(corners);
                 Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
                 Vector2 b = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);
-                float x = Mathf.Min(a.x, b.x) / ratio, w = Mathf.Abs(b.x - a.x) / ratio;
-                float y = (Screen.height - Mathf.Max(a.y, b.y)) / ratio, h = Mathf.Abs(b.y - a.y) / ratio;
-                Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Palettes] rect {0} x={1:F1} y={2:F1} w={3:F1} h={4:F1}", name, x, y, w, h));
+                float x = Mathf.Min(a.x, b.x) / sw, w = Mathf.Abs(b.x - a.x) / sw;
+                float y = (sh - Mathf.Max(a.y, b.y)) / sh, h = Mathf.Abs(b.y - a.y) / sh;
+                Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Palettes] rect {0} x={1:F5} y={2:F5} w={3:F5} h={4:F5}", name, x, y, w, h));
             }
         }
-
-#if UNITY_WEBGL && !UNITY_EDITOR
-        [System.Runtime.InteropServices.DllImport("__Internal")] private static extern float YAFE_Palette_PixelRatio();
-        static float DevicePixelRatio() { return YAFE_Palette_PixelRatio(); }
-#endif
 
         // Renders small images with the palette two times, with the C# kernel and with the Web Workers, and logs the
         // number of pixels that are different. In the WebGL build this compares the two kernels the CPU page uses.
