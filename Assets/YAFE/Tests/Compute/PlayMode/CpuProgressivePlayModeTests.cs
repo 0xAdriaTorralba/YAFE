@@ -448,8 +448,10 @@ namespace YAFE.Compute.Tests {
         // Measurement for the report: time from the start of a render to its first image, one-pass render against
         // progressive render, on both desktop backends. It checks only that the first image of a slow render comes
         // well before its end. With the environment variable YAFE_MEASURE=1 it measures the full list of views,
-        // five times each (some minutes).
+        // five times each (some minutes; much longer when other programs use the processor, so the limit of
+        // the test is one hour and not the 3 minutes of the test framework).
         [UnityTest]
+        [Timeout(3600000)]
         public IEnumerator Progressive_TimeToFirstImage_Measured() {
             yield return Guarded(MeasureBody);
         }
