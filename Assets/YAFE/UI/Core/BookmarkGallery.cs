@@ -84,8 +84,8 @@ namespace YAFE.UI {
                 id = "mandelbulb", name = "Mandelbulb", is3D = true,
                 description = "3D: the power-8 Mandelbulb, seen from above its side.",
                 type3D = "Mandelbulb", degree = 8,
-                // The camera looks at the origin from a distance of 2.4.
-                position = new[] { 1.35f, 1f, -1.72f },
+                // The camera looks at the origin from a distance of 3.1: the whole bulb is in a 16:9 view.
+                position = new[] { 1.7415f, 1.29f, -2.2188f },
                 rotation = new[] { 0.20116f, -0.31914f, 0.06952f, 0.9235f }
             }
         };
