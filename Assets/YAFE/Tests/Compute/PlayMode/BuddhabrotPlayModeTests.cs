@@ -915,6 +915,8 @@ namespace YAFE.Compute.Tests {
                 StringAssert.Contains("is above the 3840x2160 limit of orbit exports", Prop<string>(fallback, "Description"));
                 Assert.IsTrue(decoded.LoadImage(files[2].Value), "the 8K file decodes");
                 Assert.AreEqual(Texture(mandelbrot).width, decoded.width, "the 8K export has the size of the screen image");
+                StringAssert.Contains("_" + decoded.width + "x" + decoded.height + "_", files[2].Key,
+                                      "the file name gives the real image size, not the requested 8K");
                 Assert.AreEqual(0, Differing(Pixels(mandelbrot), decoded.GetPixels32()), "the 8K export is the orbit image of the screen");
                 Assert.IsTrue(allLogs.Exists(l => l.Contains("[YAFE-Export]") && l.Contains("7680x4320 is above the 3840x2160 limit")),
                               "log line of the 8K export");
