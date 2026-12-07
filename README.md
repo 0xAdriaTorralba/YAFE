@@ -2,22 +2,34 @@
 
 This is my Final Degree Project made at Universitat de Barcelona for the Double degree in Mathematics and Computer Science!
 
-This is an application that allows you to explore the fractals from Mandelbrot (and Multibrot) sets and Julia sets as well as some 3D fractals such as the Mandelbulb or some IFS fractals directly on a [website!](https://0xAdriaTorralba.github.io/YetAnotherFractalExplorer/)
+YAFE lets you explore 2D and 3D fractals in the browser: **[www.0xadriatorralba.me/YAFE](https://www.0xadriatorralba.me/YAFE/)**.
+You can install the website as an app on a phone or a computer. After the first visit, it also starts offline.
 
-In addition, you can find on [releases](https://github.com/0xAdriaTorralba/YetAnotherFractalExplorer/releases/latest) the binaries for MacOS (both compiled for Intel and Apple Silicon), Windows and Linux.
+Find the Final Degree Project memory [here](http://diposit.ub.edu/dspace/handle/2445/178855).
 
-Might consider building and adapting this app to a mobile version (iOS and Android) if there are interest on something like that.
+## Features
 
-Find the Final Degree Project memory [here](http://diposit.ub.edu/dspace/handle/2445/178855)
+### 2D fractals on the CPU
+- Mandelbrot (Multibrot of any degree) and Julia sets, side by side. Click or tap the Mandelbrot set to pick the Julia seed.
+- Families: Polynomial, Burning Ship, Tricorn (Mandelbar) and Celtic.
+- Algorithms: escape time, the Henriksen algorithm (periodic orbits), and the Buddhabrot, Anti-Buddhabrot and Nebulabrot (orbit accumulation, with exposure and gamma).
+- Multithreaded on desktop (threads) and on the web (Web Workers).
+- Progressive render: a coarse image shows at once and becomes sharp in a few passes. The final image is the same as a one-pass render.
 
+### 2D fractals on the GPU
+- Polynomial, Burning Ship, Tricorn, Celtic, Phoenix and Newton, drawn by shaders.
+- Deep zoom with double-single precision.
+- Smooth colour modes, orbit traps, and palette offset, density and cycling.
 
-### Differences between WebGL (Website) version and Desktop version
+### 3D fractals on the GPU
+- Mandelbulb, Sierpinski, Menger Sponge, Mandelbox, Quaternion Julia and Kaleidoscopic IFS, drawn by ray marching.
+- Soft shadows, ambient occlusion, fog and colour modes. The quality goes down while the camera moves and comes back when it stops.
 
-When I built this project (back in 2019), there was no support for threading on the CPU using WebGL, so the website version have the multithreading rendering on the CPU tab disabled, whereas the compiled desktop binaries have this feature enabled by default.
-
-Unity claimed that they would be adding support for multithreading on WebGL compilations. Further research is needed.
-
-
+### Tools
+- **Share a view:** the address bar always holds a link to the current view. "Copy link to this view" copies it, or opens the share sheet on a phone.
+- **Bookmarks:** save views with a picture, then rename, delete or open them. A gallery of famous places opens in one tap.
+- **Palette editor:** make your own colour gradients. They apply on the CPU and the GPU pages. Import and export JSON, Fractint `.map` and Ultra Fractal gradients.
+- **Export images:** Screen, 1080p, 4K and 8K (16K on desktop), rendered in tiles. PNG or JPG.
 
 ## Screenshots of the application
 
@@ -71,7 +83,8 @@ The old `YAFE.unitypackage` export from 2023 is no longer in the repository. It 
 - no Unity-generated folder (`Library/`, `Temp/`, `Logs/`, ...) is tracked;
 - no tracked file is larger than 10 MB;
 - every asset has its `.meta` file, and no `.meta` file is orphan or shares a GUID;
-- the WebGL JavaScript plugins (`.jslib`) parse.
+- the WebGL JavaScript plugins (`.jslib`) and the WebGL template scripts parse;
+- the web app manifest is complete and its icons exist.
 
 A Unity Personal license only works on the machine that activated it. The Unity steps therefore run locally with `Scripts/release-webgl.sh`:
 
