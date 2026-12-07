@@ -10,18 +10,36 @@ namespace YAFE.Export {
     /// 2D CPU export: renders the image in full-width bands with the pure kernel (YAFE.Compute), through its public
     /// API only. Backend per band, as the CPU page uses them: Web Workers on WebGL (WebWorkerRenderer), managed
     /// threads on desktop (ParallelRenderJob), else one thread within a frame budget.
+    /// A view that shows an orbit image (Buddhabrot, Anti-Buddhabrot, Nebulabrot) exports that orbit image instead:
+    /// the public constructor asks OrbitExport, and this object then forwards to the orbit renderer (Orbit).
     public sealed class CpuFractalTiles : ITiledRenderer {
 
-        public int Width { get; }
-        public int Height { get; }
-        public float Progress { get; private set; }
-        public string Error { get; private set; }
+        public int Width { get { return Orbit != null ? Orbit.Width : width; } }
+        public int Height { get { return Orbit != null ? Orbit.Height : height; } }
+        public float Progress { get { return Orbit != null ? Orbit.Progress : progress; } }
+        public string Error { get { return Orbit != null ? Orbit.Error : error; } }
+
+        /// The orbit image export of the view (OrbitExportTiles at the export size, OrbitScreenTiles above the size
+        /// limit); null when the view shows an escape-time image.
+        public ITiledRenderer Orbit { get; }
 
         /// Kernel parameters of the whole export image.
         public KernelParams Full { get; }
         public IReadOnlyList<PixelRect> Bands { get { return bands; } }
-        /// Backend of the last band ("Web Workers", "threads", "single thread").
-        public string Backend { get; private set; }
+        /// Backend of the last band ("Web Workers", "threads", "single thread"), or of the orbit accumulation.
+        public string Backend {
+            get {
+                if (Orbit is OrbitExportTiles orbit) return orbit.Backend;
+                if (Orbit != null) return "screen image";
+                return backend;
+            }
+        }
+
+        readonly int width;
+        readonly int height;
+        float progress;
+        string error;
+        string backend;
 
         public bool AllowWorkers = true;
         public bool AllowThreads = true;
@@ -35,14 +53,15 @@ namespace YAFE.Export {
         /// screen: kernel parameters of the on-screen render (FractalCPU.BuildParams). bandRows 0 = automatic.
         public CpuFractalTiles(KernelParams screen, int width, int height, int bandRows = 0)
             : this(ExportGeometry.CpuExportParams(screen, width, height), bandRows, true) {
+            Orbit = OrbitExport.CreateRenderer(in screen, width, height);
         }
 
         CpuFractalTiles(KernelParams full, int bandRows, bool unused) {
             Full = full;
-            Width = full.Width;
-            Height = full.Height;
-            int rows = bandRows > 0 ? Math.Min(bandRows, Height) : ExportGeometry.CpuBandRows(Width, Height);
-            bands = ExportGeometry.Bands(Width, Height, rows);
+            width = full.Width;
+            height = full.Height;
+            int rows = bandRows > 0 ? Math.Min(bandRows, height) : ExportGeometry.CpuBandRows(width, height);
+            bands = ExportGeometry.Bands(width, height, rows);
         }
 
         /// Renders the given whole-image parameters as they are (tests compare it with a one-pass render).
@@ -51,7 +70,10 @@ namespace YAFE.Export {
         }
 
         public string Description {
-            get { return "CPU, " + bands.Count + (bands.Count == 1 ? " band" : " bands") + " of up to " + bands[0].Height + " rows"; }
+            get {
+                if (Orbit != null) return Orbit.Description;
+                return "CPU, " + bands.Count + (bands.Count == 1 ? " band" : " bands") + " of up to " + bands[0].Height + " rows";
+            }
         }
 
         static bool ManagedThreadsAvailable {
@@ -65,8 +87,12 @@ namespace YAFE.Export {
         }
 
         public IEnumerator Render(byte[] rgb) {
-            if (rgb == null || rgb.LongLength < ExportGeometry.RgbBytes(Width, Height)) {
-                Error = "image buffer too small";
+            return Orbit != null ? Orbit.Render(rgb) : RenderBands(rgb);
+        }
+
+        IEnumerator RenderBands(byte[] rgb) {
+            if (rgb == null || rgb.LongLength < ExportGeometry.RgbBytes(width, height)) {
+                error = "image buffer too small";
                 yield break;
             }
             int maxRows = 0;
@@ -96,11 +122,11 @@ namespace YAFE.Export {
                     }
                     if (state == WebWorkerRenderer.JobState.Done) {
                         int bytes = p.Width * p.Height * 4;
-                        if (raw == null) raw = new byte[Width * maxRows * 4];
+                        if (raw == null) raw = new byte[width * maxRows * 4];
                         if (bytes <= raw.Length && WebWorkerRenderer.CopyResult(job, raw)) {
-                            TileStitcher.CopyRgba(raw, p.Width * 4, band, rgb, Width);
+                            TileStitcher.CopyRgba(raw, p.Width * 4, band, rgb, width);
                             done = true;
-                            Backend = "Web Workers";
+                            backend = "Web Workers";
                         }
                     }
                     if (!done) WebWorkerRenderer.Cancel(job);
@@ -108,7 +134,7 @@ namespace YAFE.Export {
                 }
 
                 if (!done && AllowThreads && ManagedThreadsAvailable) {
-                    if (pixels == null) pixels = new Color32[Width * maxRows];
+                    if (pixels == null) pixels = new Color32[width * maxRows];
                     var job = new ParallelRenderJob(p, pixels).Start();
                     parallelJob = job;
                     while (!job.IsCompleted) {
@@ -117,13 +143,13 @@ namespace YAFE.Export {
                     }
                     parallelJob = null;
                     if (job.Error != null) {
-                        Error = "CPU render failed: " + job.Error.GetBaseException().Message;
+                        error = "CPU render failed: " + job.Error.GetBaseException().Message;
                         yield break;
                     }
                     if (job.Succeeded) {
-                        TileStitcher.CopyColor32(pixels, band, rgb, Width);
+                        TileStitcher.CopyColor32(pixels, band, rgb, width);
                         done = true;
-                        Backend = "threads";
+                        backend = "threads";
                     } else {
                         // A cancelled job can still finish its current row: never reuse its buffer.
                         pixels = null;
@@ -131,7 +157,7 @@ namespace YAFE.Export {
                 }
 
                 if (!done) {
-                    if (pixels == null) pixels = new Color32[Width * maxRows];
+                    if (pixels == null) pixels = new Color32[width * maxRows];
                     int row = 0;
                     var watch = Stopwatch.StartNew();
                     while (row < p.Height) {
@@ -144,8 +170,8 @@ namespace YAFE.Export {
                             watch.Start();
                         }
                     }
-                    TileStitcher.CopyColor32(pixels, band, rgb, Width);
-                    Backend = "single thread";
+                    TileStitcher.CopyColor32(pixels, band, rgb, width);
+                    backend = "single thread";
                 }
 
                 rowsDone += band.Height;
@@ -154,10 +180,11 @@ namespace YAFE.Export {
         }
 
         void SetProgress(int rowsDone, float bandRows) {
-            Progress = Mathf.Clamp01((rowsDone + bandRows) / Height);
+            progress = Mathf.Clamp01((rowsDone + bandRows) / height);
         }
 
         public void Dispose() {
+            if (Orbit != null) Orbit.Dispose();
             if (parallelJob != null) {
                 parallelJob.Cancel();
                 parallelJob = null;
