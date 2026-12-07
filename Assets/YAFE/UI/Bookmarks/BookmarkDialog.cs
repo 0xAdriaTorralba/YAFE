@@ -44,6 +44,8 @@ namespace YAFE.UI {
         public bool IsOpen { get { return request != null; } }
         public BookmarkDialogRequest Request { get { return request; } }
         public string Text { get { return field != null ? field.text : ""; } }
+        // The name field takes the keys now.
+        public bool FieldFocused { get { return field != null && field.isActiveAndEnabled && field.isFocused; } }
         // The frame in which the dialog closed (the Escape key of that frame is used up).
         public int ClosedFrame { get; private set; } = -1;
         public RectTransform Card { get { return card; } }
@@ -60,9 +62,11 @@ namespace YAFE.UI {
         BookmarkDialogRequest request;
         int shownFrame = -1;
         bool focusPending;
+        bool proposed;      // the field shows a text of the app, not one the user typed
+        bool settingText;
         Vector2 area = new Vector2(1920f, 1200f);
         float font = 24f, touch;
-        bool touchDevice;
+        bool screenKeyboard;
 
         public static BookmarkDialog Create(Transform parent, UIStyle style) {
             var rt = UIFactory.CreateRect("Dialog", parent);
@@ -166,6 +170,7 @@ namespace YAFE.UI {
             // A control character (a line break in pasted text) is not added.
             field.onValidateInput = (text, index, added) => char.IsControl(added) ? '\0' : BookmarkText.DisplayChar(added);
             field.onSubmit.AddListener(_ => OnFieldSubmit());
+            field.onValueChanged.AddListener(_ => { if (!settingText) proposed = false; });
             var nav = field.navigation;
             nav.mode = Navigation.Mode.None;
             field.navigation = nav;
@@ -227,11 +232,19 @@ namespace YAFE.UI {
 
         // ---- show and hide ----
 
-        public void SetMetrics(Vector2 area, float font, float touch, bool touchDevice) {
+        // A device that shows its keyboard on the screen: a phone, or a tablet without a mouse.
+        // The touch flag of the page (ResponsiveCanvas.IsTouch) is not used for this: in the browser check
+        // of the browser build it was also on in headless desktop Chromium, which reports no touch screen.
+        // Tests set ResponsiveCanvas.SimulatedTouch for such a device.
+        public static bool DeviceHasScreenKeyboard() {
+            if (ResponsiveCanvas.SimulatedTouch.HasValue) return ResponsiveCanvas.SimulatedTouch.Value;
+            return Application.isMobilePlatform || BookmarkBridge.CoarsePointer;
+        }
+
+        public void SetMetrics(Vector2 area, float font, float touch) {
             this.area = area;
             this.font = font;
             this.touch = touch;
-            this.touchDevice = touchDevice;
             if (IsOpen) Relayout();
         }
 
@@ -263,6 +276,8 @@ namespace YAFE.UI {
                 promptCatcher.gameObject.SetActive(prompt);
                 field.readOnly = prompt;
                 field.SetTextWithoutNotify(r.text ?? "");
+                field.onFocusSelectAll = true;
+                proposed = true;
             }
 
             bool hasCancel = r.cancelLabel != null;
@@ -277,19 +292,33 @@ namespace YAFE.UI {
             // The button that opened the dialog must not get the Enter or Space key.
             var es = EventSystem.current;
             if (es != null) es.SetSelectedGameObject(null);
-            // With a keyboard the name field gets the focus (see LateUpdate). A touch screen shows its
-            // keyboard only after a tap on the field.
-            focusPending = r.input && Prompt == null && !touchDevice;
+            // With a keyboard the name field gets the focus (see LateUpdate). A device with a keyboard on
+            // the screen shows that keyboard only after a tap on the field.
+            screenKeyboard = DeviceHasScreenKeyboard();
+            focusPending = r.input && Prompt == null && !screenKeyboard;
         }
 
+        // With a keyboard, the name field has the focus while its dialog is open: at the start, and again
+        // after a click on another part of the dialog took the focus away. Keys that go to no text field are
+        // shortcuts of the page (H opens the help), so a name must never be typed without the focus.
         // The focus is given at the end of the frame, and only to a dialog that is still open: the field
         // keeps a request for the focus while it is not active, and would take it in a later dialog.
         void LateUpdate() {
-            if (!focusPending) return;
+            bool first = focusPending;
             focusPending = false;
-            if (request == null || !request.input || Prompt != null || !field.isActiveAndEnabled) return;
+            if (request == null || !request.input || Prompt != null || screenKeyboard || !field.isActiveAndEnabled) return;
+            if (!first) {
+                var es = EventSystem.current;
+                bool pressing = UnityEngine.Input.GetMouseButton(0) || UnityEngine.Input.GetMouseButton(1)
+                                || UnityEngine.Input.GetMouseButton(2) || UnityEngine.Input.touchCount > 0;
+                if (es == null || es.currentSelectedGameObject != null || pressing || field.isFocused) return;
+            }
+            // A text of the app is selected, so the first key replaces it. A text the user typed keeps its
+            // caret at the end.
+            field.onFocusSelectAll = proposed;
             field.Select();
             field.ActivateInputField();
+            if (!proposed) field.MoveTextEnd(false);
         }
 
         // Closes the dialog without an action.
@@ -343,7 +372,10 @@ namespace YAFE.UI {
         public void SetText(string text) {
             if (request == null || !request.input) return;
             // One line first (a line break is a space), then the characters of the UI font.
-            field.text = BookmarkText.ForDisplay(BookmarkText.Sanitize(text));
+            settingText = true;
+            try { field.text = BookmarkText.ForDisplay(BookmarkText.Sanitize(text)); }
+            finally { settingText = false; }
+            proposed = true;
         }
 
         public void SetPicture(Texture texture) {

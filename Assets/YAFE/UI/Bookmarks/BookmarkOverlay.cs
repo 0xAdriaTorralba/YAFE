@@ -380,7 +380,7 @@ namespace YAFE.UI {
             Vector2 area = SafeAreaFitter.SafeRectUnits(rc).size;
             float font = layout != null && layout.Current.font > 0f ? layout.Current.font : 24f;
             float touch = layout != null && layout.Current.font > 0f ? layout.Current.touch : rc.MinTouchUnits;
-            Dialog.SetMetrics(area, font, touch, rc.IsTouch);
+            Dialog.SetMetrics(area, font, touch);
             if (!ListOpen) return;
 
             bool wide = rc.Mode == LayoutMode.Landscape;

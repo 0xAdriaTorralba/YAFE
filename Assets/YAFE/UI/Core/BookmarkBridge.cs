@@ -10,12 +10,25 @@ namespace YAFE.UI {
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] static extern void YAFEStorageFlush(string target, string method);
         [DllImport("__Internal")] static extern string YAFEStoragePrompt(string message, string value);
+        [DllImport("__Internal")] static extern int YAFEStorageCoarsePointer();
 #endif
 
         public static bool InBrowser {
             get {
 #if UNITY_WEBGL && !UNITY_EDITOR
                 return true;
+#else
+                return false;
+#endif
+            }
+        }
+
+        // True when the main pointer of the browser is a finger: a phone, or a tablet without a mouse.
+        // False outside the browser build.
+        public static bool CoarsePointer {
+            get {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                return YAFEStorageCoarsePointer() != 0;
 #else
                 return false;
 #endif

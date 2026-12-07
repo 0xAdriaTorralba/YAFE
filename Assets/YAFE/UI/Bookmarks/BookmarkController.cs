@@ -45,6 +45,8 @@ namespace YAFE.UI {
         public bool DialogOpen { get { return Overlay != null && Overlay.Dialog.IsOpen; } }
         public string DialogTitle { get { return DialogOpen ? Overlay.Dialog.Request.title : ""; } }
         public string DialogText { get { return DialogOpen ? Overlay.Dialog.Text : ""; } }
+        // The name field of the open dialog takes the keys.
+        public bool DialogFieldFocused { get { return DialogOpen && Overlay.Dialog.FieldFocused; } }
         public string CurrentTab { get { return Overlay != null ? Overlay.CurrentTab.ToString() : ""; } }
 
         // The directory of the list file. It is fixed when the controller starts, so a later change of
@@ -154,11 +156,11 @@ namespace YAFE.UI {
             return true;
         }
 
-        // On phones in the browser the name comes from the dialog of the browser. The app does not depend on an
-        // on-screen keyboard for its own text fields there (see YAFEStorage.jslib).
+        // On phones and tablets in the browser the name comes from the dialog of the browser. The app does not
+        // depend on an on-screen keyboard for its own text fields there (see YAFEStorage.jslib).
         static Func<string, string, string> TextPromptForPlatform() {
             if (TextPrompt != null) return TextPrompt;
-            if (BookmarkBridge.InBrowser && Application.isMobilePlatform) return BookmarkBridge.Prompt;
+            if (BookmarkBridge.InBrowser && (Application.isMobilePlatform || BookmarkBridge.CoarsePointer)) return BookmarkBridge.Prompt;
             return null;
         }
 
@@ -638,7 +640,7 @@ namespace YAFE.UI {
         [Serializable]
         class StateDump {
             public int count, saved, rows;
-            public bool overlay, list, dialog, pending;
+            public bool overlay, list, dialog, pending, focused, prompt, touch, mobile, screenKeyboard;
             public string page, tab, dialogTitle, dialogText, storage, message, directory;
             public string[] ids, names, subtitles, hashes;
             public bool[] pictures;
@@ -650,6 +652,9 @@ namespace YAFE.UI {
             var d = new StateDump {
                 count = Store.Count, saved = SavedCount, rows = Overlay != null ? Overlay.RowCount : 0,
                 overlay = OverlayOpen, list = ListOpen, dialog = DialogOpen, pending = ThumbnailPending,
+                focused = DialogFieldFocused, prompt = TextPromptForPlatform() != null,
+                touch = ResponsiveCanvas.Instance != null && ResponsiveCanvas.Instance.IsTouch,
+                mobile = Application.isMobilePlatform, screenKeyboard = BookmarkDialog.DeviceHasScreenKeyboard(),
                 page = layout != null ? layout.ActivePage.ToString() : "", tab = CurrentTab,
                 dialogTitle = DialogTitle, dialogText = DialogText, storage = LastStorageResult, message = LastMessage,
                 directory = Directory == Application.persistentDataPath ? "persistent" : "other",

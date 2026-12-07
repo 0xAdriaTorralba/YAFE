@@ -6,6 +6,7 @@ using System.Reflection;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
@@ -599,6 +600,43 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.IsTrue(Flag("ListOpen"), "the list is open again after a save from the list");
             Assert.AreEqual("Third", TextOf("Bookmark Row 0/Name"));
             Assert.AreEqual("My bookmarks (3)", TextOf("Card/Tabs/Mine Tab/Label"));
+        }
+
+        [UnityTest]
+        public IEnumerator TheNameFieldHasTheKeyboardFocus() {
+            yield return Open("v=1&t=cpu2d&mx=-0.75&my=0.1&mz=0.05&it=60");
+
+            // With a keyboard: the field takes the keys when the dialog opens. Keys that go to no text field
+            // are shortcuts of the page (H opens the help).
+            Call(bookmarks, "SaveCurrentView");
+            yield return Frames(3);
+            Assert.IsTrue(Flag("DialogFieldFocused"), "the name field has the focus when the save dialog opens");
+
+            // A click on another part of the dialog takes the focus away. The field takes it back.
+            EventSystem.current.SetSelectedGameObject(null);
+            Assert.IsFalse(Flag("DialogFieldFocused"), "the test took the focus away");
+            yield return Frames(3);
+            Assert.IsTrue(Flag("DialogFieldFocused"), "the name field takes the focus back");
+            ClickUi("Dialog/Card/Cancel");
+            yield return Frames(2);
+
+            // A dialog without a text field has no focus to give.
+            SaveAs("Quick");
+            Call(bookmarks, "DeleteBookmarkAt", 0);
+            yield return Frames(3);
+            Assert.AreEqual("Delete bookmark?", Text("DialogTitle"));
+            Assert.IsFalse(Flag("DialogFieldFocused"));
+            ClickUi("Dialog/Card/Cancel");
+
+            // A device with a keyboard on the screen (a phone): no focus until the user taps the field.
+            // The save and close in one frame (SaveAs above) left no request for the focus.
+            SetStatic(canvasType, "SimulatedTouch", (bool?)true);
+            yield return Frames(3);
+            Call(bookmarks, "SaveCurrentView");
+            yield return Frames(4);
+            Assert.IsTrue(Flag("DialogOpen"));
+            Assert.IsFalse(Flag("DialogFieldFocused"), "a phone does not open its keyboard when the dialog opens");
+            ClickUi("Dialog/Card/Cancel");
         }
 
         [UnityTest]

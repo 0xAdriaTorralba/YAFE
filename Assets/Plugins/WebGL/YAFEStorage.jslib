@@ -4,6 +4,7 @@
 // Unity starts that copy on its own after a file is closed, but it does not say when the data is stored.
 // YAFEStorageFlush runs the copy and reports the result, so the app knows that the bookmarks survive a reload.
 // YAFEStoragePrompt asks for one line of text (bookmark names on phones).
+// YAFEStorageCoarsePointer says if the main pointer is a finger (a phone, or a tablet without a mouse).
 var YAFEStorageLib = {
 
   $YAFEStorage: {
@@ -48,6 +49,15 @@ var YAFEStorageLib = {
   YAFEStorageFlush: function (targetPtr, methodPtr) {
     YAFEStorage.waiting.push([UTF8ToString(targetPtr), UTF8ToString(methodPtr)]);
     YAFEStorage.run();
+  },
+
+  // 1 when the main pointer of the device is a finger (CSS media query "pointer: coarse"), else 0.
+  YAFEStorageCoarsePointer: function () {
+    try {
+      return window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 1 : 0;
+    } catch (e) {
+      return 0;
+    }
   },
 
   // Text entry with the dialog of the browser, for phones. The Unity 2021.3 manual says that the browser
