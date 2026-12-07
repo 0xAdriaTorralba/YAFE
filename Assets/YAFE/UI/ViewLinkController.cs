@@ -398,8 +398,10 @@ namespace YAFE.UI {
             }
         }
 
-        // The log line of the page; skipped when the page has no log view yet.
+        // The log line of the page. A page without a log line (the 3D page) shows the message in its readout chip.
         static void Log(string message, string color) {
+            var layout = ResponsiveLayout.Instance;
+            if (layout != null && layout.Notify(message, color)) return;
             try { LogsController.UpdateLogs(new[] { message }, color); }
             catch (Exception) { Debug.Log("[ViewLink] " + message + " (this page has no log line)"); }
         }
