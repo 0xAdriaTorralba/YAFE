@@ -39,6 +39,45 @@ namespace YAFE.UI {
             return string.IsNullOrEmpty(name) ? "" : name.Replace('<', '(').Replace('>', ')');
         }
 
+        // Text for the UI font, which has the printable ASCII characters and the ellipsis only: accented Latin
+        // letters lose the accent, typographic quotes and dashes become plain, any other character becomes '?'.
+        public static string ForDisplay(string text) {
+            if (string.IsNullOrEmpty(text)) return "";
+            StringBuilder sb = null;
+            for (int i = 0; i < text.Length; i++) {
+                char c = text[i];
+                // One '?' for a character made of two code units.
+                bool pair = char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]);
+                char d = DisplayChar(c);
+                if (sb == null && (d != c || pair)) sb = new StringBuilder(text, 0, i, text.Length);
+                if (sb != null) sb.Append(d);
+                if (pair) i++;
+            }
+            return sb != null ? sb.ToString() : text;
+        }
+
+        // U+00C0..U+00FF and U+0100..U+017F without their accents.
+        const string Latin1 = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+        const string LatinA = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlL"
+                            + "lLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+
+        public static char DisplayChar(char c) {
+            if (c >= ' ' && c <= '~') return c;
+            if (c == '\u2026') return c;                                        // the ellipsis is in the font
+            if (c >= '\u00C0' && c <= '\u00FF') return Latin1[c - 0xC0];
+            if (c >= '\u0100' && c <= '\u017F') return LatinA[c - 0x100];
+            switch (c) {
+                case '\u00A0': return ' ';                                      // no-break space
+                case '\u00A1': return '!';
+                case '\u00BF': return '?';
+                case '\u00B7': return '.';                                      // middle dot
+                case '\u00AB': case '\u00BB': case '\u201C': case '\u201D': case '\u201E': return '"';
+                case '\u00B4': case '\u2018': case '\u2019': case '\u201A': return '\'';
+                case '\u2010': case '\u2011': case '\u2012': case '\u2013': case '\u2014': case '\u2212': return '-';
+                default: return '?';
+            }
+        }
+
         // Name for a view the user did not name, for example "Mandelbrot -0.7453 + 0.1127i",
         // "Julia c = -0.1226 + 0.7449i" or "Mandelbulb view".
         public static string DefaultName(ViewLinkState s) {

@@ -3,6 +3,7 @@
 // In the browser build the files live in memory (Emscripten IDBFS) and FS.syncfs copies them to IndexedDB.
 // Unity starts that copy on its own after a file is closed, but it does not say when the data is stored.
 // YAFEStorageFlush runs the copy and reports the result, so the app knows that the bookmarks survive a reload.
+// YAFEStoragePrompt asks for one line of text (bookmark names on phones).
 var YAFEStorageLib = {
 
   $YAFEStorage: {
@@ -47,6 +48,24 @@ var YAFEStorageLib = {
   YAFEStorageFlush: function (targetPtr, methodPtr) {
     YAFEStorage.waiting.push([UTF8ToString(targetPtr), UTF8ToString(methodPtr)]);
     YAFEStorage.run();
+  },
+
+  // Text entry with the dialog of the browser, for phones. The Unity 2021.3 manual says that the browser
+  // build does not officially support mobile devices, and its pages on input and on browser compatibility
+  // describe no on-screen keyboard for the text fields of the app there. So the app does not depend on one.
+  // Returns 0 when the user cancels.
+  YAFEStoragePrompt: function (messagePtr, valuePtr) {
+    var text = null;
+    try {
+      text = window.prompt(UTF8ToString(messagePtr), UTF8ToString(valuePtr));
+    } catch (e) {
+      text = null;
+    }
+    if (text === null || text === undefined) return 0;
+    var size = lengthBytesUTF8(text) + 1;
+    var buffer = _malloc(size);
+    stringToUTF8(text, buffer, size);
+    return buffer;
   }
 };
 

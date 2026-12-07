@@ -35,6 +35,7 @@ namespace YAFE.UI {
         public const int MaxIdLength = 40;
         // Base64 characters: 64 * 1024 characters hold 48 KB of image data. A 160 px JPG needs about 10 KB.
         public const int MaxThumbChars = 64 * 1024;
+        public const int MaxThumbPixels = 512;
 
         [Serializable]
         sealed class FileData {
@@ -188,19 +189,53 @@ namespace YAFE.UI {
             return true;
         }
 
-        // A thumbnail is base64 of a JPG or PNG file, at most MaxThumbChars characters.
+        // A thumbnail is base64 of a JPG or PNG file: at most MaxThumbChars characters and MaxThumbPixels per side.
         public static bool IsValidThumb(string thumb) {
             if (string.IsNullOrEmpty(thumb) || thumb.Length > MaxThumbChars) return false;
             byte[] bytes;
             try { bytes = Convert.FromBase64String(thumb); } catch (FormatException) { return false; }
-            return IsImage(bytes);
+            return IsSmallImage(bytes);
         }
 
-        public static bool IsImage(byte[] bytes) {
-            if (bytes == null || bytes.Length < 16) return false;
-            bool jpg = bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
-            bool png = bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
-            return jpg || png;
+        // True for a JPG or PNG file whose header gives a size of at most MaxThumbPixels per side.
+        // The size is read before the file is decoded, so a file cannot ask for a very large texture.
+        public static bool IsSmallImage(byte[] bytes) {
+            return TryReadImageSize(bytes, out int w, out int h) && w <= MaxThumbPixels && h <= MaxThumbPixels;
+        }
+
+        // Reads the pixel size from the header of a PNG (IHDR) or JPG (start-of-frame segment) file.
+        public static bool TryReadImageSize(byte[] bytes, out int width, out int height) {
+            width = 0;
+            height = 0;
+            if (bytes == null || bytes.Length < 4) return false;
+            if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47) {
+                if (bytes.Length < 24 || bytes[12] != 'I' || bytes[13] != 'H' || bytes[14] != 'D' || bytes[15] != 'R') return false;
+                // A size with the top byte set is above 16 million pixels per side: not a picture for this app.
+                if (bytes[16] != 0 || bytes[20] != 0) return false;
+                width = (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
+                height = (bytes[21] << 16) | (bytes[22] << 8) | bytes[23];
+                return width > 0 && height > 0;
+            }
+            if (bytes[0] != 0xFF || bytes[1] != 0xD8) return false;
+            int i = 2;
+            while (i + 4 <= bytes.Length) {
+                if (bytes[i] != 0xFF) return false;
+                int marker = bytes[i + 1];
+                if (marker == 0xFF) { i++; continue; }                          // fill byte
+                if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { i += 2; continue; } // no data
+                if (marker == 0xD9 || marker == 0xDA) return false;             // end of image, or image data before a frame
+                int length = (bytes[i + 2] << 8) | bytes[i + 3];
+                if (length < 2) return false;
+                bool frame = marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
+                if (frame) {
+                    if (i + 9 > bytes.Length) return false;
+                    height = (bytes[i + 5] << 8) | bytes[i + 6];
+                    width = (bytes[i + 7] << 8) | bytes[i + 8];
+                    return width > 0 && height > 0;
+                }
+                i += 2 + length;
+            }
+            return false;
         }
 
         string NewId() {

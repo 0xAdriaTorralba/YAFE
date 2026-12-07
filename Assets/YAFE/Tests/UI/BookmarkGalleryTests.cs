@@ -230,7 +230,9 @@ namespace YAFE.Tests.UI {
                 string path = Path.Combine(folder, p.id + ".bytes");
                 Assert.IsTrue(File.Exists(path), "no thumbnail file for " + p.id + ": " + path);
                 byte[] bytes = File.ReadAllBytes(path);
-                Assert.IsTrue(BookmarkStore.IsImage(bytes), p.id + ": not a JPG or PNG");
+                Assert.IsTrue(BookmarkStore.TryReadImageSize(bytes, out int w, out int h), p.id + ": not a JPG or PNG");
+                Assert.AreEqual(w, h, p.id + ": square");
+                Assert.That(w, Is.InRange(128, BookmarkStore.MaxThumbPixels), p.id);
                 Assert.Less(bytes.Length, 60 * 1024, p.id + ": a thumbnail is small");
                 var asset = Resources.Load<TextAsset>("YAFEBookmarks/" + p.id);
                 Assert.IsNotNull(asset, p.id + ": not loadable from Resources");

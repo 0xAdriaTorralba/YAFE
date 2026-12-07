@@ -4,15 +4,26 @@ using System.Runtime.InteropServices;
 
 namespace YAFE.UI {
 
-    // Browser storage for the files of Application.persistentDataPath (Assets/Plugins/WebGL/YAFEStorage.jslib).
+    // Browser functions for the bookmarks (Assets/Plugins/WebGL/YAFEStorage.jslib).
     public static class BookmarkBridge {
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] static extern void YAFEStorageFlush(string target, string method);
+        [DllImport("__Internal")] static extern string YAFEStoragePrompt(string message, string value);
 #endif
 
-        // Stores the files in IndexedDB, so they are there after a reload. The browser calls
-        // target.method("ok") or target.method("error: ...") when the data is stored.
+        public static bool InBrowser {
+            get {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                return true;
+#else
+                return false;
+#endif
+            }
+        }
+
+        // Stores the files of Application.persistentDataPath in IndexedDB, so they are there after a reload.
+        // The browser calls target.method("ok") or target.method("error: ...") when the data is stored.
         // Returns false outside the browser build: there the files are on disk already and no call comes.
         public static bool Flush(string target, string method) {
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -20,6 +31,15 @@ namespace YAFE.UI {
             return true;
 #else
             return false;
+#endif
+        }
+
+        // One line of text from the dialog of the browser. Null when the user cancels, and outside the browser build.
+        public static string Prompt(string message, string value) {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return YAFEStoragePrompt(message ?? "", value ?? "");
+#else
+            return null;
 #endif
         }
     }

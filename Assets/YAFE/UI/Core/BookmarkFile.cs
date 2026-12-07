@@ -22,8 +22,14 @@ namespace YAFE.UI {
             string json;
             try {
                 if (!File.Exists(path)) {
-                    report = new BookmarkLoadReport { missing = true };
-                    return new BookmarkStore();
+                    // A save that stopped between its two last steps left only the temporary file.
+                    // That file is the complete new list.
+                    string temp = Path.Combine(directory ?? "", TempName);
+                    if (!File.Exists(temp)) {
+                        report = new BookmarkLoadReport { missing = true };
+                        return new BookmarkStore();
+                    }
+                    path = temp;
                 }
                 json = File.ReadAllText(path, Encoding.UTF8);
             } catch (Exception) {
@@ -44,6 +50,7 @@ namespace YAFE.UI {
         }
 
         // Writes a temporary file and then replaces the list file, so a failed write keeps the old list.
+        // Load reads the temporary file when the list file is not there.
         public static bool Save(string directory, BookmarkStore store, out string error) {
             error = null;
             if (store == null) { error = "no bookmark list"; return false; }

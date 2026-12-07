@@ -12,9 +12,27 @@ namespace YAFE.Tests.UI {
     // The bookmark list: add, rename, delete, the limit, its JSON format and the checks on a file.
     public class BookmarkTests {
 
-        // The first bytes of a JPG file, enough for the thumbnail check.
-        static readonly string Jpg = Convert.ToBase64String(new byte[] {
-            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01 });
+        // The header of a JPG file (JFIF segment, then a frame segment with the size): enough for the thumbnail check.
+        static byte[] JpgHeader(int width, int height) {
+            return new byte[] {
+                0xFF, 0xD8,
+                0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+                0xFF, 0xC0, 0x00, 0x11, 0x08, (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width,
+                0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+                0xFF, 0xD9
+            };
+        }
+
+        static byte[] PngHeader(int width, int height) {
+            return new byte[] {
+                0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+                (byte)(width >> 24), (byte)(width >> 16), (byte)(width >> 8), (byte)width,
+                (byte)(height >> 24), (byte)(height >> 16), (byte)(height >> 8), (byte)height,
+                8, 2, 0, 0, 0
+            };
+        }
+
+        static readonly string Jpg = Convert.ToBase64String(JpgHeader(160, 160));
 
         static ViewLinkState Seahorse() {
             return new ViewLinkState {
@@ -143,11 +161,41 @@ namespace YAFE.Tests.UI {
 
         [Test]
         public void PngThumbnailsAreAccepted() {
-            string png = Convert.ToBase64String(new byte[] {
-                0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0 });
-            Assert.IsTrue(BookmarkStore.IsValidThumb(png));
+            Assert.IsTrue(BookmarkStore.IsValidThumb(Convert.ToBase64String(PngHeader(160, 160))));
             Assert.IsFalse(BookmarkStore.IsValidThumb(""));
             Assert.IsFalse(BookmarkStore.IsValidThumb(null));
+        }
+
+        [Test]
+        public void TheImageSizeComesFromTheFileHeader() {
+            Assert.IsTrue(BookmarkStore.TryReadImageSize(JpgHeader(160, 120), out int w, out int h));
+            Assert.AreEqual(160, w);
+            Assert.AreEqual(120, h);
+            Assert.IsTrue(BookmarkStore.TryReadImageSize(PngHeader(256, 300), out w, out h));
+            Assert.AreEqual(256, w);
+            Assert.AreEqual(300, h);
+
+            Assert.IsFalse(BookmarkStore.TryReadImageSize(null, out w, out h));
+            Assert.IsFalse(BookmarkStore.TryReadImageSize(new byte[0], out w, out h));
+            Assert.IsFalse(BookmarkStore.TryReadImageSize(new byte[64], out w, out h), "not an image");
+            Assert.IsFalse(BookmarkStore.TryReadImageSize(new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 }, out w, out h), "JPG without a frame");
+            Assert.IsFalse(BookmarkStore.TryReadImageSize(JpgHeader(160, 160).Take(26).ToArray(), out w, out h), "cut in the frame");
+            Assert.IsFalse(BookmarkStore.TryReadImageSize(PngHeader(160, 160).Take(20).ToArray(), out w, out h), "cut in the header");
+            Assert.IsFalse(BookmarkStore.TryReadImageSize(JpgHeader(0, 160), out w, out h), "no width");
+        }
+
+        [Test]
+        public void AThumbnailThatAsksForALargeTextureIsRefused() {
+            int max = BookmarkStore.MaxThumbPixels;
+            Assert.IsTrue(BookmarkStore.IsSmallImage(JpgHeader(max, max)));
+            Assert.IsFalse(BookmarkStore.IsSmallImage(JpgHeader(max + 1, 100)));
+            Assert.IsFalse(BookmarkStore.IsSmallImage(JpgHeader(100, 20000)));
+            Assert.IsFalse(BookmarkStore.IsSmallImage(PngHeader(100000, 100000)));
+            Assert.IsFalse(BookmarkStore.IsSmallImage(PngHeader(0x7FFFFFFF, 16)));
+            Assert.IsFalse(BookmarkStore.IsValidThumb(Convert.ToBase64String(JpgHeader(8000, 8000))));
+            var store = new BookmarkStore();
+            var b = store.Add("a", Hash(), Convert.ToBase64String(PngHeader(4096, 4096)), 1);
+            Assert.AreEqual("", b.thumb, "the bookmark is kept without the picture");
         }
 
         // ---- JSON ----
@@ -297,6 +345,24 @@ namespace YAFE.Tests.UI {
             Assert.IsTrue(report.missing);
             Assert.IsFalse(report.unreadable);
             Assert.IsFalse(File.Exists(Path.Combine(dir, BookmarkFile.BackupName)));
+        }
+
+        [Test]
+        public void AListThatIsOnlyInTheTemporaryFileIsRead() {
+            // The state after a save that stopped between "delete the old file" and "rename the new file".
+            var store = new BookmarkStore();
+            store.Add("One", Hash(-0.5), null, 10);
+            File.WriteAllText(Path.Combine(dir, BookmarkFile.TempName), store.ToJson());
+            var back = BookmarkFile.Load(dir, out var report);
+            Assert.AreEqual(1, back.Count);
+            Assert.AreEqual("One", back.Items[0].name);
+            Assert.IsFalse(report.missing);
+            Assert.IsFalse(report.unreadable);
+            // The next save makes the list file again.
+            Assert.IsTrue(BookmarkFile.Save(dir, back, out string error), error);
+            Assert.IsTrue(File.Exists(BookmarkFile.PathIn(dir)));
+            Assert.IsFalse(File.Exists(Path.Combine(dir, BookmarkFile.TempName)));
+            Assert.AreEqual(1, BookmarkFile.Load(dir, out _).Count);
         }
 
         [Test]
@@ -459,6 +525,27 @@ namespace YAFE.Tests.UI {
             string next = BookmarkText.UniqueName(full, new[] { full });
             Assert.AreEqual(BookmarkStore.MaxNameLength, next.Length);
             StringAssert.EndsWith(" (2)", next);
+        }
+
+        [Test]
+        public void TextForTheUiFontIsAscii() {
+            Assert.AreEqual("Seahorse Valley 1-2 (a) 'b'", BookmarkText.ForDisplay("Seahorse Valley 1-2 (a) 'b'"));
+            Assert.AreEqual("Conjunt de Julia . dendrita", BookmarkText.ForDisplay("Conjunt de Julia \u00B7 dendrita"));
+            Assert.AreEqual("Espiral a l'area", BookmarkText.ForDisplay("Espiral a l\u2019\u00E0rea"));
+            Assert.AreEqual("Nino canon", BookmarkText.ForDisplay("Ni\u00F1o ca\u00F1\u00F3n"));
+            Assert.AreEqual("Lodz \"x\" - y", BookmarkText.ForDisplay("\u0141\u00F3d\u017A \u201Cx\u201D \u2013 y"));
+            Assert.AreEqual("a ? b", BookmarkText.ForDisplay("a \uD83D\uDE00 b"), "one mark for a character of two code units");
+            Assert.AreEqual("??", BookmarkText.ForDisplay("\u4E2D\u2603"));
+            Assert.AreEqual("more\u2026", BookmarkText.ForDisplay("more\u2026"), "the ellipsis is in the font");
+            Assert.AreEqual("", BookmarkText.ForDisplay(null));
+            Assert.AreEqual("", BookmarkText.ForDisplay(""));
+            for (int c = 0; c <= 0xFFFF; c++) {
+                char d = BookmarkText.DisplayChar((char)c);
+                Assert.IsTrue((d >= ' ' && d <= '~') || d == '\u2026', "character " + c + " gives " + (int)d);
+            }
+            // Text without other characters is the same object: no copy.
+            string plain = "Mandelbrot -0.75 + 0.1i";
+            Assert.AreSame(plain, BookmarkText.ForDisplay(plain));
         }
     }
 }
