@@ -119,6 +119,14 @@ namespace YAFE.Compute {
             get { return Volatile.Read(ref pixelsDone); }
         }
 
+        /// <summary>
+        /// Evaluated pixels counted in pixel rows (Height at the end). In a one-pass job this is the number of
+        /// rows that are complete. Callers that render one pass and show a row count use it (the tiled export).
+        /// </summary>
+        public int RowsDone {
+            get { return Params.Width > 0 ? PixelsDone / Params.Width : 0; }
+        }
+
         /// <summary>Passes that are complete. From 1 on, <see cref="Pixels"/> holds a complete image.</summary>
         public int PassesDone {
             get { return Volatile.Read(ref passesDone); }

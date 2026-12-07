@@ -359,11 +359,13 @@ namespace YAFE.Compute.Tests {
                 ParallelRenderJob job = new ParallelRenderJob(p, null, rowsPerBand, plan);
                 Assert.AreEqual(0, job.PassesDone);
                 Assert.AreEqual(0, job.Block);
+                Assert.AreEqual(0, job.RowsDone);
                 job.RunBlocking();
                 string what = "plan " + string.Join("/", plan) + " rows per band " + rowsPerBand;
                 Assert.IsTrue(job.Succeeded, what);
                 Assert.IsTrue(job.IsCompleted, what);
                 Assert.AreEqual(p.Width * p.Height, job.PixelsDone, what);
+                Assert.AreEqual(p.Height, job.RowsDone, what);
                 Assert.AreEqual(plan.Length, job.PassesDone, what);
                 Assert.AreEqual(1, job.Block, what);
                 Assert.AreEqual(1.0f, job.Progress, what);
@@ -381,6 +383,29 @@ namespace YAFE.Compute.Tests {
             job.RunBlocking();
             Assert.AreEqual(1, job.PassesDone);
             AssertSameImage(FractalKernel.Render(in p), job.Pixels, p.Width, "default job");
+        }
+
+        [Test]
+        public void ParallelJob_OnePass_RowsDoneCountsCompleteRows() {
+            // The tiled export renders one pass and shows this row count while the job runs.
+            KernelParams p = Make(width: 300, height: 200, maxIters: 3000);
+            ParallelRenderJob job = new ParallelRenderJob(p, null, 1).Start();
+            int last = 0;
+            System.Diagnostics.Stopwatch w = System.Diagnostics.Stopwatch.StartNew();
+            while (!job.IsCompleted && w.ElapsedMilliseconds < 120000) {
+                int pixels = job.PixelsDone;
+                int rows = job.RowsDone;
+                Assert.AreEqual(0, pixels % p.Width, "a one-pass job counts complete rows only");
+                Assert.GreaterOrEqual(rows, last, "the row count went down");
+                Assert.GreaterOrEqual(rows, pixels / p.Width);
+                Assert.LessOrEqual(rows, p.Height);
+                last = rows;
+                System.Threading.Thread.Sleep(0);
+            }
+            Assert.IsTrue(job.Succeeded);
+            Assert.IsNull(job.Error);
+            Assert.AreEqual(p.Height, job.RowsDone);
+            Assert.AreEqual(p.Width * p.Height, job.PixelsDone);
         }
 
         [Test]

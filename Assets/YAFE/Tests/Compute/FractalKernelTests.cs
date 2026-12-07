@@ -277,7 +277,7 @@ namespace YAFE.Compute.Tests {
             ParallelRenderJob job = new ParallelRenderJob(p, null, rowsPerBand);
             job.RunBlocking();
             Assert.IsTrue(job.Succeeded);
-            Assert.AreEqual(p.Width * p.Height, job.PixelsDone);
+            Assert.AreEqual(p.Height, job.RowsDone);
             Assert.AreEqual(1.0f, job.Progress);
             Assert.AreEqual(single.Length, job.Pixels.Length);
             for (int k = 0; k < single.Length; k++) {
@@ -299,7 +299,7 @@ namespace YAFE.Compute.Tests {
             Assert.IsTrue(job.IsCompleted, "job did not stop after Cancel()");
             Assert.IsTrue(job.IsCancelled);
             Assert.IsFalse(job.Succeeded);
-            Assert.Less(job.PixelsDone, p.Width * p.Height);
+            Assert.Less(job.RowsDone, p.Height);
         }
     }
 }
