@@ -8,6 +8,13 @@
 // No SharedArrayBuffer is used, so no COOP/COEP headers are needed (GitHub Pages works).
 // The workers are created from a Blob URL, so the build needs no extra hosted file.
 //
+// Progressive render: a job is a list of passes with block sizes such as 8, 4, 2, 1 (the steps of
+// Assets/YAFE/Compute/ProgressivePlan.cs). The pass with step s evaluates the pixels whose x and y are
+// multiples of s, minus the pixels an earlier pass evaluated; a worker returns only those colours and
+// this file paints each one as a block of s x s pixels centred on its pixel. Every pixel is evaluated one
+// time at its own coordinate, so the image after the last pass (step 1) equals a one-pass render.
+// C# copies the coarse image as soon as the first pass is complete (YAFE_Workers_CopyImage).
+//
 // The worker kernel below is a JS port of Assets/YAFE/Compute/FractalKernel.cs and Colormaps.cs.
 // Keep the two in sync. Packed parameter layout: KernelParams.ToArray().
 
@@ -292,15 +299,55 @@ var YAFEFractalWorkersLib = {
                 }
             }
 
+            // Progressive pass (port of FractalKernel.RenderPassRow): evaluates the pixels (i * step, j * step)
+            // of the sample rows j in [row0, row1) that the pass with step prev did not evaluate (prev 0 = no
+            // earlier pass). Returns their colours in that order, 4 bytes each; the main thread paints the blocks.
+            // The pixel coordinate uses the same expression as renderRows, so the colour is the same.
+            function renderPass(P, step, prev, row0, row1) {
+                var cols = Math.ceil(P.width / step);
+                var oldCols = prev !== 0 ? Math.ceil(P.width / prev) : 0;
+                var n = 0, j;
+                for (j = row0; j < row1; j++) {
+                    n += (prev !== 0 && (j * step) % prev === 0) ? cols - oldCols : cols;
+                }
+                var out = new Uint8Array(n * 4);
+                var o = 0;
+                for (j = row0; j < row1; j++) {
+                    var py = j * step;
+                    var y = P.ymin + (py / P.height) * P.viewHeight + P.panY;
+                    var old = prev !== 0 && py % prev === 0;
+                    for (var i = 0; i < cols; i++) {
+                        var px = i * step;
+                        if (old && px % prev === 0) continue;
+                        var x = P.xmin + (px / P.width) * P.viewWidth + P.panX;
+                        evaluate(P, x, y);
+                        if (KIND === 0) shadeEscaped(P.colormap, ITER, MU, P.maxIters, out, o);
+                        else if (KIND === 3) put(out, o, 184, 28, 74);
+                        else put(out, o, 0, 0, 0);
+                        o += 4;
+                    }
+                }
+                return out;
+            }
+
+            // Message: { job, pass, step, prev, row0, row1, p }. Without step (or step 1 and no earlier pass)
+            // the rows are full image rows, returned complete.
             self.onmessage = function (e) {
                 var m = e.data;
+                var pass = m.pass | 0;
                 try {
                     var P = unpack(m.p);
-                    var out = new Uint8Array(P.width * (m.row1 - m.row0) * 4);
-                    renderRows(P, m.row0, m.row1, out);
-                    self.postMessage({ job: m.job, row0: m.row0, row1: m.row1, buf: out.buffer }, [out.buffer]);
+                    var step = m.step | 0, prev = m.prev | 0;
+                    var out;
+                    if (step <= 1 && prev === 0) {
+                        out = new Uint8Array(P.width * (m.row1 - m.row0) * 4);
+                        renderRows(P, m.row0, m.row1, out);
+                    } else {
+                        out = renderPass(P, step, prev, m.row0, m.row1);
+                    }
+                    self.postMessage({ job: m.job, pass: pass, row0: m.row0, row1: m.row1, buf: out.buffer }, [out.buffer]);
                 } catch (err) {
-                    self.postMessage({ job: m.job, row0: m.row0, row1: m.row1, error: String(err) });
+                    self.postMessage({ job: m.job, pass: pass, row0: m.row0, row1: m.row1, error: String(err) });
                 }
             };
             self.postMessage({ yafeReady: true });
@@ -384,7 +431,84 @@ var YAFEFractalWorkersLib = {
             }
         },
 
-        // Gives the worker the next band of the oldest running job that still has rows to hand out.
+        // True when the steps are whole numbers, each one divides the step before it, and the last one is 1.
+        validSteps: function (steps) {
+            if (!steps.length || steps[steps.length - 1] !== 1) return false;
+            for (var k = 0; k < steps.length; k++) {
+                if (!(steps[k] >= 1) || steps[k] !== Math.floor(steps[k])) return false;
+                if (k > 0 && (steps[k] >= steps[k - 1] || steps[k - 1] % steps[k] !== 0)) return false;
+            }
+            return true;
+        },
+
+        // One entry per pass: its sample rows (pixel row = row * step) and how many go into one band.
+        // The last pass keeps the band size of the one-pass render. A coarse pass is a small share of the
+        // work, so it gets fewer bands (fewer messages), still several per worker to balance uneven rows.
+        makePasses: function (steps, height, workers) {
+            var passes = [];
+            for (var k = 0; k < steps.length; k++) {
+                var step = steps[k];
+                var rows = Math.ceil(height / step);
+                var perBand = step === 1 ? Math.max(1, Math.min(16, Math.ceil(rows / (workers * 6))))
+                                         : Math.max(1, Math.ceil(rows / (workers * 3)));
+                passes.push({ index: k, step: step, prev: k > 0 ? steps[k - 1] : 0, rows: rows, perBand: perBand, nextRow: 0, rowsDone: 0 });
+            }
+            return passes;
+        },
+
+        // Writes the colours a worker returned for the sample rows [row0, row1) of a pass into the image, each
+        // one as a block of step x step pixels centred on its pixel; the first block starts at the image edge
+        // and the last one ends there (port of ProgressivePlan.BlockStart / BlockEnd). Blocks of one pass do
+        // not overlap, and the block of a sample never holds the pixel of a sample of an earlier pass.
+        //
+        // Results do not arrive in pass order: a slow band of a coarse pass can come back after bands of a
+        // finer pass for the same rows. job.level keeps, for every pixel, the pass that painted it (pass
+        // index + 1, 0 = none), and a block is written only over pixels of an earlier (coarser) pass. So the
+        // image never gets coarser again, and every pixel ends with its own colour in any arrival order.
+        // Returns the number of samples.
+        paint: function (job, ps, row0, row1, buf) {
+            var W = job.width, H = job.height, step = ps.step, prev = ps.prev;
+            if (step === 1 && prev === 0) {
+                job.out.set(new Uint8Array(buf), row0 * W * 4);
+                return (row1 - row0) * W;
+            }
+            var src = new Uint32Array(buf), out = job.out32, level = job.level, mark = ps.index + 1;
+            var cols = Math.ceil(W / step), half = step >> 1, k = 0;
+            for (var j = row0; j < row1; j++) {
+                var py = j * step;
+                var old = prev !== 0 && py % prev === 0;
+                var y0 = j === 0 ? 0 : py - half;
+                var y1 = j === ps.rows - 1 ? H : py - half + step;
+                for (var i = 0; i < cols; i++) {
+                    var px = i * step;
+                    if (old && px % prev === 0) continue;
+                    var c = src[k++];
+                    if (step === 1) {
+                        // The pixel of the sample itself.
+                        out[py * W + px] = c;
+                        level[py * W + px] = mark;
+                        continue;
+                    }
+                    var x0 = i === 0 ? 0 : px - half;
+                    var x1 = i === cols - 1 ? W : px - half + step;
+                    for (var yy = y0; yy < y1; yy++) {
+                        var o = yy * W;
+                        for (var xx = x0; xx < x1; xx++) {
+                            if (level[o + xx] < mark) {
+                                out[o + xx] = c;
+                                level[o + xx] = mark;
+                            }
+                        }
+                    }
+                }
+            }
+            return k;
+        },
+
+        // Gives the worker the next band. Among the running jobs with bands left, the job in the earliest
+        // pass goes first (the oldest job on a tie): every view gets its coarse image before any view starts
+        // a finer pass. Bands of one job go out in pass order; no pass waits for the pass before it, so
+        // the results can arrive in any order (see paint).
         dispatch: function (w) {
             if (w.yafeDead) return;   // a dead worker never takes another band
             var job = null;
@@ -393,19 +517,23 @@ var YAFEFractalWorkersLib = {
                 var j = YAFEW.jobs[YAFEW.order[k]];
                 if (!j || j.state !== 1) continue;   // copied, cancelled or failed: drop from the queue
                 keep.push(j.id);
-                if (job === null && j.nextRow < j.height) job = j;
+                if (j.pass < j.passes.length && (job === null || j.pass < job.pass)) job = j;
             }
             YAFEW.order = keep;
             if (job === null) {
                 w.yafeBusy = false;
                 return;
             }
-            var r0 = job.nextRow;
-            var r1 = Math.min(r0 + job.rowsPerBand, job.height);
-            job.nextRow = r1;
+            var index = job.pass;
+            var ps = job.passes[index];
+            var r0 = ps.nextRow;
+            var r1 = Math.min(r0 + ps.perBand, ps.rows);
+            ps.nextRow = r1;
+            if (r1 >= ps.rows) job.pass++;
+            job.bands++;
             w.yafeBusy = true;
             w.yafeJob = job.id;
-            w.postMessage({ job: job.id, row0: r0, row1: r1, p: job.p });
+            w.postMessage({ job: job.id, pass: index, step: ps.step, prev: ps.prev, row0: r0, row1: r1, p: job.p });
         },
 
         onMessage: function (w, m) {
@@ -426,14 +554,22 @@ var YAFEFractalWorkersLib = {
                     job.state = 4;
                     console.error('[YAFE] Web Worker job #' + m.job + ' failed: ' + m.error);
                 } else {
-                    job.out.set(new Uint8Array(m.buf), m.row0 * job.width * 4);
-                    job.rowsDone += m.row1 - m.row0;
-                    if (job.rowsDone >= job.height) {
+                    var ps = job.passes[m.pass | 0];
+                    job.pixelsDone += YAFEW.paint(job, ps, m.row0, m.row1, m.buf);
+                    ps.rowsDone += m.row1 - m.row0;
+                    while (job.passesDone < job.passes.length &&
+                           job.passes[job.passesDone].rowsDone >= job.passes[job.passesDone].rows) {
+                        job.passesDone++;
+                    }
+                    job.version++;
+                    if (job.passesDone > 0 && job.tFirst === 0) job.tFirst = performance.now();
+                    if (job.passesDone >= job.passes.length) {
                         job.state = 2;
                         job.t1 = performance.now();
                         console.log('[YAFE] Web Worker job #' + job.id + ' ' + job.width + 'x' + job.height +
                             ' done in ' + (job.t1 - job.t0).toFixed(1) + ' ms (' + YAFEW.pool.length +
-                            ' workers, ' + job.bands + ' bands of ' + job.rowsPerBand + ' rows).');
+                            ' workers, ' + job.bands + ' bands, passes ' + job.steps.join('/') +
+                            ', first pass after ' + (job.tFirst - job.t0).toFixed(1) + ' ms).');
                     }
                 }
             }
@@ -456,18 +592,30 @@ var YAFEFractalWorkersLib = {
         return (YAFEW.init() && YAFEW.pool) ? YAFEW.pool.length : 0;
     },
 
-    YAFE_Workers_Start: function (packedPtr, length) {
+    // stepsPtr / stepCount: the pass block sizes (int32), for example 8, 4, 2, 1. Missing or invalid steps
+    // give one full-resolution pass.
+    YAFE_Workers_Start: function (packedPtr, length, stepsPtr, stepCount) {
         if (!YAFEW.init() || !YAFEW.pool || YAFEW.pool.length === 0) return 0;
         var p = [];
         for (var k = 0; k < length; k++) p.push(HEAPF64[(packedPtr >> 3) + k]);
+        var steps = [];
+        if (stepsPtr && stepCount > 0) {
+            for (var s = 0; s < stepCount; s++) steps.push(HEAP32[(stepsPtr >> 2) + s]);
+        }
+        if (!YAFEW.validSteps(steps)) steps = [1];
         var width = p[0] | 0, height = p[1] | 0;
         var n = YAFEW.pool.length;
-        var rowsPerBand = Math.max(1, Math.min(16, Math.ceil(height / (n * 6))));
         var job = {
-            id: YAFEW.nextJob++, p: p, width: width, height: height, rowsPerBand: rowsPerBand,
-            bands: Math.ceil(height / rowsPerBand), nextRow: 0, rowsDone: 0,
-            out: new Uint8Array(width * height * 4), state: 1, t0: performance.now(), t1: 0
+            id: YAFEW.nextJob++, p: p, width: width, height: height, steps: steps,
+            passes: YAFEW.makePasses(steps, height, n),
+            pass: 0,          // index of the first pass that still has bands to hand out
+            passesDone: 0,    // passes whose results are all painted; from 1 on the image is complete
+            pixelsDone: 0, pixels: width * height, version: 0, bands: 0,
+            out: new Uint8Array(width * height * 4), out32: null, level: null,
+            state: 1, t0: performance.now(), t1: 0, tFirst: 0
         };
+        job.out32 = new Uint32Array(job.out.buffer);
+        if (steps.length > 1) job.level = new Uint8Array(width * height);   // see paint
         YAFEW.jobs[job.id] = job;
         YAFEW.order.push(job.id);
         for (var w = 0; w < n; w++) {
@@ -476,10 +624,32 @@ var YAFEFractalWorkersLib = {
         return job.id;
     },
 
+    // Fraction of the pixels evaluated so far (every pixel is evaluated one time).
     YAFE_Workers_Progress: function (jobId) {
         var job = YAFEW.jobs[jobId];
         if (!job) return -1;
-        return job.rowsDone / job.height;
+        return job.pixelsDone / job.pixels;
+    },
+
+    // Passes that are complete. From 1 on, the job has a complete (coarse) image.
+    YAFE_Workers_PassesDone: function (jobId) {
+        var job = YAFEW.jobs[jobId];
+        return job ? job.passesDone : 0;
+    },
+
+    // Changes every time a band result changes the image of the job.
+    YAFE_Workers_ImageVersion: function (jobId) {
+        var job = YAFEW.jobs[jobId];
+        return job ? job.version : 0;
+    },
+
+    // Copies the current image of a job that has its first pass complete; the job goes on.
+    // Returns the block size of the last complete pass, or 0 when nothing was copied.
+    YAFE_Workers_CopyImage: function (jobId, dstPtr, length) {
+        var job = YAFEW.jobs[jobId];
+        if (!job || job.passesDone < 1 || length < job.out.length) return 0;
+        HEAPU8.set(job.out, dstPtr);
+        return job.passes[job.passesDone - 1].step;
     },
 
     // 0 unknown, 1 running, 2 done, 3 cancelled, 4 failed

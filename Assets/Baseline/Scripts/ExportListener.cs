@@ -1,307 +1,104 @@
-﻿using System.IO;
-using System.Text;
-using System.Runtime.InteropServices;
-using UnityEngine;
-using UnityEngine.UI;
-using UnityEngine.EventSystems;
-using SFB;
-using TMPro;
-using System;
+﻿using System;
 using System.Collections;
-using System.Collections.Generic;
-using System.Numerics;
-using System.Threading.Tasks;
+using System.IO;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using SFB;
+using YAFE.Export;
 
-
+/// Export button of the 2D pages ("Save Mandelbrot Button" / "Save Julia Button", on the CPU and the GPU page).
+/// The "Export resolution" row (YAFE.Export.ExportSelection) decides what is exported:
+///   Screen      the on-screen image (GPU: the auxiliary camera's render texture; CPU: the sprite texture);
+///   1080p .. 8K the current view rendered again at that size, in tiles (YAFE.Export), independent of the screen.
+/// The file format comes from the format dropdown of the same page (PNG or JPG).
+/// Browsers only allow downloads from a user gesture, so on WebGL the export starts on pointer-down.
 [RequireComponent(typeof(Button))]
 public class ExportListener : MonoBehaviour, IPointerDownHandler {
 
-
     public GameObject mandelbrotGPU, juliaGPU;
-    private byte[] _textureBytes;
-
-    private Button button;
 
     public GameObject GOfractal;
+
+    private Button button;
     private Fractal fractal;
+    private TMP_Dropdown formatDropdown;
     private int countMandelbrot = 0;
     private int countJulia = 0;
 
-    private TMP_Dropdown dropdownFormatMandelbrot, dropdownFormatJulia;
-
-    private string formatMandelbrot = ".png", formatJulia = ".png";
+    private bool IsMandelbrot { get { return fractal is MandelbrotCPU || fractal is MandelbrotGPU; } }
+    private string Prefix { get { return IsMandelbrot ? "MandelbrotImage_" : "JuliaImage_"; } }
+    private int Count { get { return IsMandelbrot ? countMandelbrot : countJulia; } }
 
     void Awake() {
         button = GetComponent<Button>();
         fractal = GOfractal.GetComponent<Fractal>();
-        if (fractal is MandelbrotCPU){
-            fractal = (MandelbrotCPU) fractal;
-        }
-        if (fractal is JuliaCPU){
-            fractal = (JuliaCPU) fractal;
-        }
-        if (fractal is MandelbrotGPU){
-            fractal = (MandelbrotGPU) fractal;
-        }
-        if (fractal is JuliaGPU){
-            fractal = (JuliaGPU) fractal;
-        }
-
-        dropdownFormatMandelbrot = GameObject.Find("Format Mandelbrot Dropdown").GetComponent<TMP_Dropdown>();
-        dropdownFormatJulia = GameObject.Find("Format Julia Dropdown").GetComponent<TMP_Dropdown>();
-
-
-
+        formatDropdown = FindNearestDropdown(IsMandelbrot ? "Format Mandelbrot Dropdown" : "Format Julia Dropdown");
     }
-
-
 
     void Update(){
-        if (fractal.GetFinished()){
-            button.interactable = true;
-        }else{
-            button.interactable = false;
-        }
+        button.interactable = fractal.GetFinished() && !ExportPipeline.Busy;
     }
 
-
-
-    private void DropdownValueChanged(TMP_Dropdown dropdown){
-        if (string.Equals(dropdown.name, "Format Mandelbrot Dropdown")){
-            formatMandelbrot = '.' + dropdown.captionText.text.ToString().ToLower();
+    /// The format dropdown of this button's page. Both 2D pages have dropdowns with the same names, so the search
+    /// starts at the button and goes up: the first ancestor that holds one is the page of the button.
+    private TMP_Dropdown FindNearestDropdown(string name){
+        for (Transform t = transform.parent; t != null; t = t.parent){
+            foreach (TMP_Dropdown d in t.GetComponentsInChildren<TMP_Dropdown>(true)){
+                if (d.name == name) return d;
+            }
         }
-        if (string.Equals(dropdown.name, "Format Julia Dropdown")){
-            formatJulia = '.' + dropdown.captionText.text.ToString().ToLower();
-        }
+        GameObject go = GameObject.Find(name);
+        return go != null ? go.GetComponent<TMP_Dropdown>() : null;
     }
 
+    private ExportFormat CurrentFormat(){
+        if (formatDropdown == null || formatDropdown.options.Count == 0) return ExportFormat.Png;
+        int i = Mathf.Clamp(formatDropdown.value, 0, formatDropdown.options.Count - 1);
+        return ExportEncoder.FromName(formatDropdown.options[i].text);
+    }
 
+    // The log line of the page. An export can end on a page without a log line (3D page, home page): then the
+    // message goes to the console only.
+    private static void Log(string message, string colour){
+        try { LogsController.UpdateLogs(new string[] {message}, colour); }
+        catch (Exception) { Debug.Log("[YAFE-Export] " + message + " (this page has no log line)"); }
+    }
+
+    private void CountExport(){
+        if (IsMandelbrot) countMandelbrot++; else countJulia++;
+    }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
-    //
-    // WebGL
-    //
-
-    void Start(){
-        dropdownFormatMandelbrot.onValueChanged.AddListener( delegate  { DropdownValueChanged(dropdownFormatMandelbrot); });
-        dropdownFormatJulia.onValueChanged.AddListener( delegate  { DropdownValueChanged(dropdownFormatJulia); });
-    }
-
-    [DllImport("__Internal")]
-    private static extern void DownloadFile(string gameObjectName, string methodName, string filename, byte[] byteArray, int byteArraySize);
-
-
-    private Texture2D TextureToTexture2D(Texture texture)
-    {
-        Texture2D texture2D = new Texture2D(texture.width, texture.height, TextureFormat.RGBA32, false);
-        RenderTexture currentRT = RenderTexture.active;
-        RenderTexture renderTexture = RenderTexture.GetTemporary(texture.width, texture.height, 32);
-        Graphics.Blit(texture, renderTexture);
-
-        RenderTexture.active = renderTexture;
-        texture2D.ReadPixels(new Rect(0, 0, renderTexture.width, renderTexture.height), 0, 0);
-        texture2D.Apply();
-
-        RenderTexture.active = currentRT;
-        RenderTexture.ReleaseTemporary(renderTexture);
-        return texture2D;
-    }
-
-    // Broser plugin should be called in OnPointerDown.
+    // Browser downloads need a user gesture: the export starts on pointer-down.
     public void OnPointerDown(PointerEventData eventData) {
-        StartCoroutine(ExportImage());
+        OnClick();
     }
-
-    private IEnumerator ExportImage(){
-        Texture2D texture = null;
-        if (fractal is FractalGPU){
-            if (fractal is MandelbrotGPU){
-                mandelbrotGPU.SetActive(true);
-            }
-            if (fractal is JuliaGPU){
-                juliaGPU.SetActive(true);
-            }
-            yield return new WaitForSeconds(0.1f);
-            texture = TextureToTexture2D(fractal.GetComponent<RawImage>().texture);
-        }
-        if (fractal is FractalCPU){
-            Sprite image = fractal.GetComponent<Image>().sprite;
-            texture = image.texture;
-        }
-        if (texture == null){
-            LogsController.UpdateLogs(new string[] {"Cannot save! The image is not completed (yet)."}, "#FFA600");
-            yield return null;
-        }
-        if (fractal is MandelbrotCPU || fractal is MandelbrotGPU){
-            switch(formatMandelbrot){
-                case ".png":
-                    _textureBytes = texture.EncodeToPNG();
-                    DownloadFile(gameObject.name, "OnFileDownload", "MandelbrotImage_"+countMandelbrot+formatMandelbrot, _textureBytes, _textureBytes.Length);
-                    break;
-                case ".jpg":
-                    _textureBytes = texture.EncodeToJPG();
-                    DownloadFile(gameObject.name, "OnFileDownload", "MandelbrotImage_"+countMandelbrot+formatMandelbrot, _textureBytes, _textureBytes.Length);
-                    break;
-                default:
-                    _textureBytes = texture.EncodeToPNG();
-                    DownloadFile(gameObject.name, "OnFileDownload", "MandelbrotImage_"+countMandelbrot+".png", _textureBytes, _textureBytes.Length);
-                    break;
-            }
-        }
-
-        if (fractal is JuliaCPU || fractal is JuliaGPU){
-            switch(formatMandelbrot){
-                case ".png":
-                    _textureBytes = texture.EncodeToPNG();
-                    DownloadFile(gameObject.name, "OnFileDownload", "JuliaImage_"+countJulia+formatJulia, _textureBytes, _textureBytes.Length);
-                    break;
-                case ".jpg":
-                    _textureBytes = texture.EncodeToJPG();
-                    DownloadFile(gameObject.name, "OnFileDownload", "JuliaImage_"+countJulia+formatJulia, _textureBytes, _textureBytes.Length);
-                    break;
-                default:
-                    _textureBytes = texture.EncodeToPNG();
-                    DownloadFile(gameObject.name, "OnFileDownload", "JuliaImage_"+countJulia+".png", _textureBytes, _textureBytes.Length);
-                    break;
-            }
-        }
-        if (fractal is MandelbrotGPU){
-            mandelbrotGPU.SetActive(false);
-        }
-        if (fractal is JuliaGPU){
-            juliaGPU.SetActive(false);
-        }
-    }
-
-    // Called from browser
-    public void OnFileDownload() {
-        if (fractal is MandelbrotCPU || fractal is MandelbrotGPU){
-            countMandelbrot++;
-        }
-        if (fractal is JuliaCPU || fractal is JuliaGPU){
-            countJulia++;
-        }
-        LogsController.UpdateLogs(new string[] {"Image exported successfully!"}, "#75FF00");
-
-    }
-
-#elif UNITY_ANDROID || UNITY_IOS
-
-    //
-    // Android and iOS platforms
-    //
-        public void OnPointerDown(PointerEventData eventData) { }
-
-    // // Listen OnClick event in standlone builds
-    void Start() {
-        dropdownFormatMandelbrot.onValueChanged.AddListener( delegate  { DropdownValueChanged(dropdownFormatMandelbrot); });
-        dropdownFormatJulia.onValueChanged.AddListener( delegate  { DropdownValueChanged(dropdownFormatJulia); });
-        button.onClick.AddListener(OnClick);
-    }
-
-    public void OnClick() {
-        StartCoroutine(ExportImage(fractal));
-    }
-
-    private Texture2D TextureToTexture2D(Texture texture)
-    {
-        Texture2D texture2D = new Texture2D(texture.width, texture.height, TextureFormat.RGBA32, false);
-        RenderTexture currentRT = RenderTexture.active;
-        RenderTexture renderTexture = RenderTexture.GetTemporary(texture.width, texture.height, 32);
-        Graphics.Blit(texture, renderTexture);
-
-        RenderTexture.active = renderTexture;
-        texture2D.ReadPixels(new Rect(0, 0, renderTexture.width, renderTexture.height), 0, 0);
-        texture2D.Apply();
-
-        RenderTexture.active = currentRT;
-        RenderTexture.ReleaseTemporary(renderTexture);
-        return texture2D;
-    }
-
-
-
-
-
-    private IEnumerator ExportImage(Fractal fractal){
-        Texture2D texture = null;
-        if (fractal is FractalGPU){
-            //texture = GetTextureFromSurfaceShader(fractal.GetComponent<Image>().material, fractal.rp.pwidth, fractal.rp.pheight, RenderTexture.main);
-            if (fractal is MandelbrotGPU){
-                mandelbrotGPU.SetActive(true);
-            }
-            if (fractal is JuliaGPU){
-                juliaGPU.SetActive(true);
-            }
-            yield return new WaitForSeconds(0.1f);
-            texture = TextureToTexture2D(fractal.GetComponent<RawImage>().texture);
-        }
-        if (fractal is FractalCPU){
-            Sprite image = fractal.GetComponent<Image>().sprite;
-            texture = image.texture;
-        }
-
-        if (texture == null){
-            LogsController.UpdateLogs(new string[] {"Cannot save! The image is not completed (yet)."}, "#FFA600");
-            yield return null;
-        }
-
-        if (fractal is MandelbrotCPU || fractal is MandelbrotGPU){
-            switch(formatMandelbrot){
-                case ".png":
-                    NativeGallery.SaveImageToGallery(texture.EncodeToPNG(), "Fractals Album", "MandelbrotImage_"+countMandelbrot+".png");
-                    break;
-                case ".jpg":
-                    NativeGallery.SaveImageToGallery(texture.EncodeToJPG(), "Fractals Album", "MandelbrotImage_"+countMandelbrot+".jpg");
-                    break;
-                default:
-                    NativeGallery.SaveImageToGallery(texture.EncodeToPNG(), "Fractals Album", "MandelbrotImage_"+countMandelbrot+".png");
-                    break;
-            }
-            countMandelbrot++;
-        }
-        if (fractal is JuliaCPU || fractal is JuliaGPU){
-            switch(formatJulia){
-                case ".png":
-                    NativeGallery.SaveImageToGallery(texture.EncodeToPNG(), "Fractals Album", "JuliaImage_"+countJulia+".png");
-                    break;
-                case ".jpg":
-                    NativeGallery.SaveImageToGallery(texture.EncodeToJPG(), "Fractals Album", "JuliaImage_"+countJulia+".jpg");
-                    break;
-                default:
-                    NativeGallery.SaveImageToGallery(texture.EncodeToPNG(), "Fractals Album", "JuliaImage_"+countJulia+".png");
-                    break;
-            }
-            countJulia++;
-        }
-        LogsController.UpdateLogs(new string[] {"Image exported successfully!"}, "#75FF00");
-        if (fractal is MandelbrotGPU){
-            mandelbrotGPU.SetActive(false);
-        }
-        if (fractal is JuliaGPU){
-            juliaGPU.SetActive(false);
-        }
-    }
-
-
 #else
-    //
-    // Standalone platforms & editor
-    //
     public void OnPointerDown(PointerEventData eventData) { }
 
-    // // Listen OnClick event in standlone builds
     void Start() {
-        dropdownFormatMandelbrot.onValueChanged.AddListener( delegate  { DropdownValueChanged(dropdownFormatMandelbrot); });
-        dropdownFormatJulia.onValueChanged.AddListener( delegate  { DropdownValueChanged(dropdownFormatJulia); });
         button.onClick.AddListener(OnClick);
     }
+#endif
 
     public void OnClick() {
-        StartCoroutine(ExportImage(fractal));
+        if (ExportPipeline.Busy){
+            Log("An export is already running.", ExportPipeline.ColorWarn);
+            return;
+        }
+        ExportPreset preset = ExportSelection.Selected;
+        if (preset.IsScreen){
+            StartCoroutine(ExportScreen());
+        }else{
+            ExportTiled(preset);
+        }
     }
 
-     private Texture2D TextureToTexture2D(Texture texture)
+    // ---------------------------------------------------------------- Screen: the on-screen image
+
+    private static Texture2D TextureToTexture2D(Texture texture)
     {
         Texture2D texture2D = new Texture2D(texture.width, texture.height, TextureFormat.RGBA32, false);
         RenderTexture currentRT = RenderTexture.active;
@@ -317,78 +114,104 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
         return texture2D;
     }
 
-    private IEnumerator ExportImage(Fractal fractal){
+    private IEnumerator ExportScreen(){
         Texture2D texture = null;
+        bool temporary = false;
         if (fractal is FractalGPU){
-            if (fractal is MandelbrotGPU){
-                mandelbrotGPU.SetActive(true);
-            }
-            if (fractal is JuliaGPU){
-                juliaGPU.SetActive(true);
-            }
+            // The auxiliary camera renders the fractal quad into the RawImage's render texture.
+            GameObject aux = fractal is MandelbrotGPU ? mandelbrotGPU : juliaGPU;
+            if (aux != null) aux.SetActive(true);
             yield return new WaitForSeconds(0.1f);
-            
-            texture = TextureToTexture2D(fractal.GetComponent<RawImage>().texture);
+            Texture source = fractal.GetComponent<RawImage>().texture;
+            if (source != null){
+                texture = TextureToTexture2D(source);
+                temporary = true;
+            }
+            if (aux != null) aux.SetActive(false);
         }
         if (fractal is FractalCPU){
-            Sprite image = fractal.GetComponent<Image>().sprite;
-            texture = image.texture;
+            Image image = fractal.GetComponent<Image>();
+            if (image != null && image.sprite != null) texture = image.sprite.texture;
         }
-
         if (texture == null){
-            LogsController.UpdateLogs(new string[] {"Cannot save! The image is not completed (yet)."}, "#FFA600");
-            yield return null;
+            Log("Cannot save! The image is not completed (yet).", ExportPipeline.ColorWarn);
+            yield break;
         }
-
-        if (fractal is MandelbrotCPU || fractal is MandelbrotGPU){
-            switch(formatMandelbrot){
-                case ".png":
-                    SaveImage(texture.EncodeToPNG(), "MandelbrotImage_", ".png", ref countMandelbrot);
-                    break;
-                case ".jpg":
-                    SaveImage(texture.EncodeToJPG(), "MandelbrotImage_", ".jpg", ref countMandelbrot);
-                    break;
-                default:
-                    SaveImage(texture.EncodeToPNG(), "MandelbrotImage_", ".png", ref countMandelbrot);
-                    break;
-            }
+        ExportFormat format = CurrentFormat();
+        byte[] data = format == ExportFormat.Jpg ? texture.EncodeToJPG() : texture.EncodeToPNG();
+        if (temporary) Destroy(texture);
+        string name = Prefix + Count + ExportEncoder.Extension(format);
+        if (ExportPipeline.TestSink != null){
+            ExportPipeline.TestSink(data, name);
+            CountExport();
+            yield break;
         }
-        if (fractal is JuliaCPU || fractal is JuliaGPU){
-            switch(formatJulia){
-                case ".png":
-                    SaveImage(texture.EncodeToPNG(), "JuliaImage_", ".png", ref countJulia);
-                    break;
-                case ".jpg":
-                    SaveImage(texture.EncodeToJPG(), "JuliaImage_", ".jpg", ref countJulia);
-                    break;
-                default:
-                    SaveImage(texture.EncodeToPNG(), "JuliaImage_", ".png", ref countJulia);
-                    break;
-            }
-        }
-    }
-
-    private void SaveImage(byte[] data, string fileName, string format, ref int count){
-        var path = StandaloneFileBrowser.SaveFilePanel("Save Image", "", fileName+count+format, "");
-        if (path.Length != 0){
-            if (data != null)
-                File.WriteAllBytes(path, data);
-                count++;
+        if (SaveScreenFile(data, name, format)){
+            CountExport();
+            Log("Image exported successfully!", ExportPipeline.ColorOk);
         }else{
-            LogsController.UpdateLogs(new string[] {"The image was not saved. (probably you closed the File Chooser)."}, "#FFA600");
-            return;
-
+            Log("The image was not saved. (probably you closed the File Chooser).", ExportPipeline.ColorWarn);
         }
-        LogsController.UpdateLogs(new string[] {"Image exported successfully!"}, "#75FF00");
-        if (fractal is MandelbrotGPU){
-            mandelbrotGPU.SetActive(false);
-        }
-        if (fractal is JuliaGPU){
-            juliaGPU.SetActive(false);
-        }
-
     }
 
-
+    private static bool SaveScreenFile(byte[] data, string name, ExportFormat format){
+#if UNITY_WEBGL && !UNITY_EDITOR
+        return WebDownload.Download(name, ExportEncoder.MimeType(format), data);
+#elif UNITY_ANDROID || UNITY_IOS
+        return NativeGallery.SaveImageToGallery(data, "Fractals Album", name) == NativeGallery.Permission.Granted;
+#else
+        string path = StandaloneFileBrowser.SaveFilePanel("Save Image", "", name, ExportEncoder.Extension(format).Substring(1));
+        if (string.IsNullOrEmpty(path)) return false;
+        File.WriteAllBytes(path, data);
+        return true;
 #endif
+    }
+
+    // ---------------------------------------------------------------- 1080p, 4K, 8K, 16K: tiled render
+
+    // The export runs on the pipeline's runner (ExportPipeline.Start), not on this button: the tab group deactivates
+    // this page when another page opens, and that would stop a coroutine of this button half-way.
+    private void ExportTiled(ExportPreset preset){
+        ExportFormat format = CurrentFormat();
+        // Create the renderer first: its size can differ from the preset (an orbit image above its size limit
+        // exports the screen image), and the file name must give the real size.
+        ITiledRenderer renderer = CreateRenderer(preset.Width, preset.Height);
+        if (renderer == null){
+            Log("This view cannot be exported at " + preset.Label + ".", ExportPipeline.ColorWarn);
+            return;
+        }
+        string name = Prefix + renderer.Width + "x" + renderer.Height + "_" + Count + ExportEncoder.Extension(format);
+        Func<byte[], string, bool> save = null;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        save = (data, n) => WebDownload.Download(n, ExportEncoder.MimeType(format), data);
+#elif UNITY_ANDROID || UNITY_IOS
+        save = (data, n) => NativeGallery.SaveImageToGallery(data, "Fractals Album", n) == NativeGallery.Permission.Granted;
+#else
+        if (ExportPipeline.TestSink == null){
+            // Ask for the file first: the render can take a while, and a closed dialog then costs nothing.
+            string path = StandaloneFileBrowser.SaveFilePanel("Save Image", "", name, ExportEncoder.Extension(format).Substring(1));
+            if (string.IsNullOrEmpty(path)){
+                renderer.Dispose();
+                Log("The image was not saved. (probably you closed the File Chooser).", ExportPipeline.ColorWarn);
+                return;
+            }
+            name = Path.GetFileName(path);
+            save = (data, n) => { File.WriteAllBytes(path, data); return true; };
+        }
+#endif
+        ExportPipeline.Start(new ExportRequest {
+            Renderer = renderer, Format = format, FileName = name, Save = save, Log = Log,
+            Done = result => { if (result.Succeeded) CountExport(); }
+        });
+    }
+
+    /// The tiled renderer of this button's fractal, from its current (on-screen) state. tileSize: GPU tile edge or
+    /// CPU band rows; 0 = automatic (tests pass small sizes to force many tiles).
+    public ITiledRenderer CreateRenderer(int width, int height, int tileSize = 0){
+        FractalGPU gpu = fractal as FractalGPU;
+        if (gpu != null) return new GpuFractalTiles(gpu.Settings, width, height, Time.timeSinceLevelLoad, tileSize);
+        FractalCPU cpu = fractal as FractalCPU;
+        if (cpu != null) return new CpuFractalTiles(cpu.BuildParams(), width, height, tileSize);
+        return null;
+    }
 }
