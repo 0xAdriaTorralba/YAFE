@@ -173,7 +173,14 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
     // this page when another page opens, and that would stop a coroutine of this button half-way.
     private void ExportTiled(ExportPreset preset){
         ExportFormat format = CurrentFormat();
-        string name = Prefix + preset.Width + "x" + preset.Height + "_" + Count + ExportEncoder.Extension(format);
+        // Create the renderer first: its size can differ from the preset (an orbit image above its size limit
+        // exports the screen image), and the file name must give the real size.
+        ITiledRenderer renderer = CreateRenderer(preset.Width, preset.Height);
+        if (renderer == null){
+            Log("This view cannot be exported at " + preset.Label + ".", ExportPipeline.ColorWarn);
+            return;
+        }
+        string name = Prefix + renderer.Width + "x" + renderer.Height + "_" + Count + ExportEncoder.Extension(format);
         Func<byte[], string, bool> save = null;
 #if UNITY_WEBGL && !UNITY_EDITOR
         save = (data, n) => WebDownload.Download(n, ExportEncoder.MimeType(format), data);
@@ -184,6 +191,7 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
             // Ask for the file first: the render can take a while, and a closed dialog then costs nothing.
             string path = StandaloneFileBrowser.SaveFilePanel("Save Image", "", name, ExportEncoder.Extension(format).Substring(1));
             if (string.IsNullOrEmpty(path)){
+                renderer.Dispose();
                 Log("The image was not saved. (probably you closed the File Chooser).", ExportPipeline.ColorWarn);
                 return;
             }
@@ -191,11 +199,6 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
             save = (data, n) => { File.WriteAllBytes(path, data); return true; };
         }
 #endif
-        ITiledRenderer renderer = CreateRenderer(preset.Width, preset.Height);
-        if (renderer == null){
-            Log("This view cannot be exported at " + preset.Label + ".", ExportPipeline.ColorWarn);
-            return;
-        }
         ExportPipeline.Start(new ExportRequest {
             Renderer = renderer, Format = format, FileName = name, Save = save, Log = Log,
             Done = result => { if (result.Succeeded) CountExport(); }
