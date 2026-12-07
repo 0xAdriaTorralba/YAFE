@@ -427,7 +427,10 @@ namespace YAFE.Compute.Tests {
             SetField(Rp(mandelbrot), "parallel", true);
             SetView(mandelbrot, -0.5, 0.0, 2.0);
             SetField(mandelbrot, "buddhabrotMaxSeconds", 300f);
-            SetField(Fp(mandelbrot), "maxIters", 500);   // long enough to change the tone while it runs
+            // A noise target that the test never reaches: the accumulation runs until the stop row ends it, however
+            // fast the machine is (at 0.015 a free machine converges in 0.7 s, before the test changes the tone).
+            SetField(mandelbrot, "buddhabrotTargetNoise", 0.0005f);
+            SetField(Fp(mandelbrot), "maxIters", 500);
             SetTone(0f, 2f);
             SetAlgorithm("Buddhabrot");
             Draw(mandelbrot);
@@ -449,8 +452,11 @@ namespace YAFE.Compute.Tests {
             yield return WaitUntil(() => Images(mandelbrot) >= 4 || Finished(mandelbrot), 60f, "no new image after the tone change");
             Assert.AreEqual(1.5f, Current(mandelbrot).Tone.Exposure, "the next images keep the tone");
 
-            // After the end: only the tone changes; the counts, the render and the finished state stay.
-            yield return WaitFinished(mandelbrot, 300f);
+            // After the end (the stop row ends it): only the tone changes; the counts, the render and the finished
+            // state stay.
+            Call(mandelbrot, "StopBuddhabrot");
+            yield return WaitFinished(mandelbrot, 60f);
+            Assert.AreEqual("stopped", Stop(mandelbrot));
             Assert.AreEqual(serial, RenderSerial(mandelbrot));
             long samples = Prop<long>(mandelbrot, "LastBuddhabrotSamples");
             Color32[] done = Pixels(mandelbrot);
@@ -526,7 +532,10 @@ namespace YAFE.Compute.Tests {
             SetField(Rp(mandelbrot), "parallel", true);
             SetField(mandelbrot, "buddhabrotMaxSeconds", 300f);
             SetView(mandelbrot, -0.5, 0.0, 2.0);
-            SetField(Fp(mandelbrot), "maxIters", 1000);   // slow: it runs long enough to be stopped
+            // Never converged here (a noise target the test does not reach): each part ends the accumulation itself,
+            // however fast the machine is.
+            SetField(mandelbrot, "buddhabrotTargetNoise", 0.0005f);
+            SetField(Fp(mandelbrot), "maxIters", 1000);
             SetAlgorithm("Buddhabrot");
 
             // 1. The stop button (StopBuddhabrot).
@@ -764,7 +773,10 @@ namespace YAFE.Compute.Tests {
 
             SetField(Rp(mandelbrot), "parallel", true);
             SetField(mandelbrot, "buddhabrotMaxSeconds", 300f);
-            SetField(Fp(mandelbrot), "maxIters", 1000);   // slow: it still runs when the rows are used
+            // Never converged here (a noise target the test does not reach): it still runs when the rows are used,
+            // however fast the machine is; the Stop row ends it.
+            SetField(mandelbrot, "buddhabrotTargetNoise", 0.0005f);
+            SetField(Fp(mandelbrot), "maxIters", 1000);
             SetAlgorithm("Buddhabrot");
             Draw(mandelbrot);
             yield return WaitUntil(() => Images(mandelbrot) >= 1, 60f, "no image");
