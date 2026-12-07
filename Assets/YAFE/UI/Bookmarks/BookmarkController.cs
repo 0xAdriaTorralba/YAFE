@@ -20,7 +20,10 @@ namespace YAFE.UI {
 
         public const string ObjectName = "YAFE Bookmarks";
         const string Ok = "#75FF00", Warn = "#FFA600";
-        const float PendingTimeout = 30f;
+        // A view that was still being drawn at the save gets its picture when it is complete. The wait is longer
+        // than the longest render of a view: an orbit accumulation of the CPU page (Buddhabrot) ends at the latest
+        // after FractalCPU.buddhabrotMaxSeconds (60 s), and a loaded or slow device needs more than 30 s for one.
+        public const float PictureWaitSeconds = 90f;
         const float ToastPad = 16f;
 
         public static BookmarkController Instance { get; private set; }
@@ -344,7 +347,7 @@ namespace YAFE.UI {
                 pendingHash = b.hash;
                 pendingPage = page;
                 pendingJulia = state.juliaView;
-                pendingUntil = Time.unscaledTime + PendingTimeout;
+                pendingUntil = Time.unscaledTime + PictureWaitSeconds;
                 nextPendingCheck = 0f;
             }
             bool stored = Persist();

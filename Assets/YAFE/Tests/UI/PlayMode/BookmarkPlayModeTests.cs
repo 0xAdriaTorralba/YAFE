@@ -85,6 +85,12 @@ namespace YAFE.Tests.UI.PlayMode {
             return (T)f.GetValue(target);
         }
 
+        static void SetField(object target, string name, object value) {
+            var f = target.GetType().GetField(name, Any);
+            Assert.IsNotNull(f, target.GetType().Name + "." + name + " not found");
+            f.SetValue(target, value);
+        }
+
         static object Call(object target, string name, params object[] args) {
             foreach (var m in target.GetType().GetMethods(Any)) {
                 if (m.Name == name && m.GetParameters().Length == args.Length) return m.Invoke(target, args);
@@ -559,6 +565,47 @@ namespace YAFE.Tests.UI.PlayMode {
 
             yield return Open("v=1&t=cpu2d&it=60");
             Assert.AreEqual(0, Store().Count, "a deleted bookmark stays deleted");
+        }
+
+        // A bookmark of a view that is still being drawn gets its picture when the view is complete. An orbit
+        // accumulation (Buddhabrot) runs until its noise target or its time limit, so the picture waits longer than
+        // that limit.
+        [UnityTest]
+        public IEnumerator AnOrbitViewGetsItsPictureWhenTheAccumulationEnds() {
+            yield return Open("v=1&t=cpu2d&mx=-0.5&my=0&mz=1.5&it=100");
+            yield return WaitCpuFinished(60f);
+            var m = Find("MandelbrotCPU");
+            float wait = (float)controllerType.GetField("PictureWaitSeconds", AnyStatic).GetValue(null);
+            foreach (var view in new[] { m, Find("JuliaCPU") }) {
+                Assert.Greater(wait, Get<float>(view, "buddhabrotMaxSeconds"),
+                    "a bookmark must wait longer for its picture than an orbit accumulation of " + view.GetType().Name + " can run");
+            }
+
+            // An accumulation that does not end on its own: a noise target it never reaches.
+            SetField(m, "buddhabrotTargetNoise", 0.0005f);
+            yield return ApplyLink("v=1&t=cpu2d&mx=-0.5&my=0&mz=1.5&it=100&alg=Buddhabrot");
+            float start = Time.realtimeSinceStartup;
+            while (!Get<bool>(m, "BuddhabrotRunning") && Time.realtimeSinceStartup - start < 30f) yield return null;
+            Assert.IsTrue(Get<bool>(m, "BuddhabrotRunning"), "the Buddhabrot accumulation did not start");
+
+            Call(bookmarks, "SaveCurrentView");
+            Assert.IsTrue(Flag("DialogOpen"), "the save dialog did not open");
+            Call(bookmarks, "DialogSetText", "Orbit");
+            ClickUi("Dialog/Card/Confirm");
+            Assert.AreEqual(1, Store().Count);
+            StringAssert.Contains("alg=Buddhabrot", Store().Items[0].hash);
+            Assert.IsEmpty(Store().Items[0].thumb, "no picture while the accumulation runs");
+            Assert.IsTrue(Flag("ThumbnailPending"), "the picture is to come");
+
+            // The bookmark waits while the accumulation runs ...
+            yield return new WaitForSecondsRealtime(1f);
+            Assert.IsTrue(Get<bool>(m, "BuddhabrotRunning"), "the accumulation ended before the test stopped it");
+            Assert.IsTrue(Flag("ThumbnailPending"), "the bookmark stopped to wait for its picture");
+            // ... and gets the picture when it ends (as with the stop row of the options panel).
+            Call(m, "StopBuddhabrot");
+            yield return WaitNoPendingPicture(60f);
+            Assert.IsNotEmpty(Store().Items[0].thumb, "the bookmark has the picture of the finished accumulation");
+            Assert.IsTrue(BookmarkStore.IsValidThumb(Store().Items[0].thumb));
         }
 
         [UnityTest]
