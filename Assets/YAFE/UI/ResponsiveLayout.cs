@@ -14,7 +14,7 @@ namespace YAFE.UI {
     // scaled as rigid blocks so their internal layout and the code that reads their coordinates keep working.
     [DefaultExecutionOrder(100)]
     [DisallowMultipleComponent]
-    public class ResponsiveLayout : MonoBehaviour {
+    public partial class ResponsiveLayout : MonoBehaviour {
 
         [Header("Scene references (set by YAFE > Scene Tools > Apply Responsive UI)")]
         public RectTransform safeArea;
@@ -56,7 +56,8 @@ namespace YAFE.UI {
         void Start() {
             style = new UIStyle();
             style.CaptureFrom(transform);
-            style.panelIcon = panelIcon;
+            UIStyle.Shared = style;
+            // panelIcon (the pixel-art sprite of the scene) is kept as a field; the rail draws line icons.
             if (style.uiSprite == null) style.uiSprite = Resources.GetBuiltinResource<Sprite>("UI/Skin/UISprite.psd");
             if (style.knobSprite == null) style.knobSprite = Resources.GetBuiltinResource<Sprite>("UI/Skin/Knob.psd");
             if (style.checkmarkSprite == null) style.checkmarkSprite = Resources.GetBuiltinResource<Sprite>("UI/Skin/Checkmark.psd");
@@ -67,7 +68,7 @@ namespace YAFE.UI {
             if (safeArea != null && safeArea.parent == transform && transform.Find("Unsafe Area Background") == null) {
                 var bg = UIFactory.CreateRect("Unsafe Area Background", transform);
                 UIFactory.Stretch(bg);
-                UIFactory.AddImage(bg, UIStyle.Navy, null, false);
+                UIFactory.AddImage(bg, UIStyle.Surface, null, false);
                 bg.SetSiblingIndex(safeArea.GetSiblingIndex());
             }
 
@@ -78,7 +79,14 @@ namespace YAFE.UI {
             dock.ResetRequested += ResetView;
             dock.HelpRequested += ToggleHelp;
             dock.FullscreenRequested += ToggleFullscreen;
+            dock.ShareArmed += () => { var v = ViewLinkController.Instance; if (v != null) v.BeginShare(); };
+            dock.ShareRequested += () => { var v = ViewLinkController.Instance; if (v != null) v.FinishShare(); };
+            dock.ExportRequested += () => RevealSection(OptionSection.Export);
+            dock.ColourRequested += () => RevealSection(OptionSection.Colour);
+            dock.BookmarksRequested += OpenBookmarks;
             help = HelpOverlay.Create(dockParent, style);
+            BuildChrome(dockParent);
+            SkinPages();
 
             if (pageArea != null && pageArea.GetComponent<RectMask2D>() == null) pageArea.gameObject.AddComponent<RectMask2D>();
             // 2D GPU export cameras: keep them framed at any canvas scale.
@@ -143,8 +151,16 @@ namespace YAFE.UI {
             }
 
             if (dirty || appliedVersion != rc.Version) Apply(rc);
+            ApplyPendingReveal();
             HandleKeys();
+            UpdateReadouts();
+            if (dock != null && Screen.fullScreen != fullscreenShown) {
+                fullscreenShown = Screen.fullScreen;
+                dock.SetFullscreenShown(fullscreenShown);
+            }
         }
+
+        private bool fullscreenShown;
 
         // ---- originals ------------------------------------------------------------------------------------
 
@@ -223,12 +239,9 @@ namespace YAFE.UI {
             }
         }
 
+        // App shortcuts (Shortcuts.Table): ResponsiveLayoutChrome.HandleShortcuts.
         void HandleKeys() {
-            // H is the shadow toggle on the 3D page (GPU branch), so there only F1 and ? open the help.
-            bool hKey = ActivePage != YafePage.Gpu3D && UnityEngine.Input.GetKeyDown(KeyCode.H);
-            if (hKey || UnityEngine.Input.GetKeyDown(KeyCode.F1)) {
-                if (!InputFieldFocused()) ToggleHelp();
-            }
+            HandleShortcuts();
         }
 
         static bool InputFieldFocused() {
@@ -240,41 +253,44 @@ namespace YAFE.UI {
 
         // ---- layout --------------------------------------------------------------------------------------
 
+        // Sizes from the type, spacing and touch tokens (DESIGN.md), in canvas units: pt = rc.Units(1).
         Metrics ComputeMetrics(ResponsiveCanvas rc, Vector2 safeSize) {
             var m = new Metrics();
+            float pt = rc.Units(1f);
+            PointUnits = pt;
+            bool touch = rc.IsTouch;
             m.touch = rc.MinTouchUnits;
-            float legibleBody = rc.Units(ResponsiveMath.MinTextPoints + 2f);
+            m.font = Mathf.Round(Mathf.Max(16f * pt, rc.Units(ResponsiveMath.MinTextPoints + 2f)));
+            m.logFont = Mathf.Round(Mathf.Max(13f * pt, rc.Units(ResponsiveMath.MinTextPoints)));
+            float rail = Mathf.Round(Mathf.Max(48f * pt, touch ? m.touch + 12f * pt : 0f));
             switch (rc.Mode) {
                 case LayoutMode.Portrait:
-                    m.bar = Mathf.Max(84f, m.touch);
-                    m.handle = Mathf.Max(72f, m.touch);
-                    m.sheetFraction = 0.45f;
-                    m.logsHeight = 48f;
-                    m.margin = 10f;
-                    m.gap = 10f;
+                    m.bar = Mathf.Round(Mathf.Max(48f * pt, m.touch));
+                    m.handle = Mathf.Round(Mathf.Max(56f * pt, m.touch + 12f * pt));
+                    m.sheetFraction = 0.45f;   // as before: the view keeps the larger part (the fractal is the hero)
+                    m.logsHeight = Mathf.Round(28f * pt);
+                    m.margin = Mathf.Round(UIStyle.Space2 * pt);
+                    m.gap = Mathf.Round(UIStyle.Space2 * pt);
                     break;
                 case LayoutMode.CompactLandscape:
-                    m.bar = Mathf.Max(60f, m.touch);
-                    m.handle = Mathf.Max(64f, m.touch);
-                    m.logsHeight = 44f;
-                    m.margin = 10f;
-                    m.gap = 16f;
+                    m.bar = Mathf.Round(Mathf.Max(40f * pt, m.touch));
+                    m.handle = rail;
+                    m.logsHeight = Mathf.Round(28f * pt);
+                    m.margin = Mathf.Round(UIStyle.Space2 * pt);
+                    m.gap = Mathf.Round(UIStyle.Space4 * pt);
                     break;
                 default:
-                    m.bar = Mathf.Max(65f, m.touch);
-                    m.handle = Mathf.Max(64f, m.touch);
-                    m.logsHeight = 120f;
-                    m.margin = 16f;
-                    m.gap = 32f;
+                    m.bar = Mathf.Round(Mathf.Max(44f * pt, m.touch));
+                    m.handle = rail;
+                    m.logsHeight = Mathf.Round(32f * pt);
+                    m.margin = Mathf.Round(UIStyle.Space4 * pt);
+                    m.gap = Mathf.Round(UIStyle.Space6 * pt);
                     break;
             }
-            m.panelWidth = rc.Mode == LayoutMode.Landscape
-                ? Mathf.Clamp(safeSize.x * 0.24f, 440f, 560f)
-                : Mathf.Min(560f, safeSize.x * 0.42f);
-            m.font = Mathf.Max(24f, legibleBody);
-            m.rowHeight = Mathf.Max(56f, m.touch, m.font * 2.1f);
-            m.padding = Mathf.Max(12f, m.font * 0.6f);
-            m.logFont = Mathf.Max(23f, rc.Units(12f));
+            // The dock width includes the rail.
+            m.panelWidth = Mathf.Round(Mathf.Min(320f * pt, safeSize.x * 0.42f)) + m.handle;
+            m.rowHeight = Mathf.Round(Mathf.Max(touch ? 52f * pt : 40f * pt, m.touch, m.font * 1.75f));
+            m.padding = Mathf.Round(UIStyle.Space4 * pt);
             return m;
         }
 
@@ -304,16 +320,21 @@ namespace YAFE.UI {
                 if (fitter != null) fitter.Apply(true);
             }
 
+            bool dockVisible = ActivePage != YafePage.Welcome;
+            // Focus mode: the fractal only, and one button that brings the controls back (Esc and U too).
+            bool bare = Focus && dockVisible;
+            float bar = bare ? 0f : m.bar;
             LayoutTabBar(safe.size.x, m, rc);
+            if (tabBar != null) UIFactory.SetHidden(tabBar.gameObject, bare);
 
-            Vector2 pageSize = new Vector2(safe.width, safe.height - m.bar);
+            Vector2 pageSize = new Vector2(safe.width, safe.height - bar);
             if (pageArea != null) {
                 original.Save(pageArea);
                 pageArea.anchorMin = Vector2.zero;
                 pageArea.anchorMax = Vector2.one;
                 pageArea.pivot = new Vector2(0.5f, 0.5f);
                 pageArea.offsetMin = Vector2.zero;
-                pageArea.offsetMax = new Vector2(0f, -m.bar);
+                pageArea.offsetMax = new Vector2(0f, -bar);
                 pageArea.localScale = Vector3.one;
             }
             foreach (var p in new[] { welcomePage, cpuPage, gpuPage, page3D }) {
@@ -322,10 +343,9 @@ namespace YAFE.UI {
                 UIFactory.Stretch(p);
             }
 
-            bool dockVisible = ActivePage != YafePage.Welcome;
             bool open = DockOpen && !Focus && dockVisible;
-            var regions = ResponsiveMath.SplitPage(pageSize, mode, open, true, m.handle, m.panelWidth, m.sheetFraction,
-                                                   Focus ? 0f : m.logsHeight);
+            var regions = ResponsiveMath.SplitPage(pageSize, mode, open, !bare, m.handle, m.panelWidth, m.sheetFraction,
+                                                   bare ? 0f : m.logsHeight);
 
             LayoutWelcome(pageSize, m, rc);
             if (cpuPage != null) Layout2D(cpuPage, true, pageSize, mode, m, open);
@@ -333,17 +353,27 @@ namespace YAFE.UI {
             if (page3D != null) Layout3D(page3D, pageSize, mode, m, open);
 
             if (dock != null) {
-                dock.Root.gameObject.SetActive(dockVisible);
+                dock.Root.gameObject.SetActive(dockVisible && !bare);
                 dock.Root.SetSiblingIndex(pageArea != null ? pageArea.GetSiblingIndex() + 1 : dock.Root.GetSiblingIndex());
-                if (dockVisible) {
+                if (dockVisible && !bare) {
                     dock.Show(ActivePage);
-                    bool showReset = rc.IsTouch;
+                    dock.PointUnits = PointUnits;
+                    dock.TouchUnits = m.touch;
+                    dock.SmallFont = m.logFont;
+                    bool showReset = true;   // also with a mouse: the R key works only with the pointer over a view
                     bool showFullscreen = !Application.isMobilePlatform;
                     dock.Layout(regions.dock, mode, open, Focus, m.handle, m.font, m.rowHeight, m.padding, showReset, showFullscreen);
+                    if (dock.TryGetPanel(ActivePage, out var panel) && builtPanels.Contains(ActivePage)) {
+                        dock.ColourButton.interactable = panel.HasSection(OptionSection.Colour);
+                        dock.ExportButton.interactable = panel.HasSection(OptionSection.Export);
+                    }
                 }
             }
+            LayoutChrome(safe, m, rc);
         }
 
+        // Text tabs after the wordmark; an Accent line under the tab of the page shown. The pixel-art icons of the
+        // scene are hidden (the tabs keep their buttons and the TabGroupMain colours: Surface, HoverFill on hover).
         void LayoutTabBar(float width, Metrics m, ResponsiveCanvas rc) {
             if (tabBar == null) return;
             original.Save(tabBar);
@@ -355,46 +385,55 @@ namespace YAFE.UI {
             tabBar.localScale = Vector3.one;
             int n = tabBar.childCount;
             if (n == 0) return;
-            float w = width / n;
+            float pt = PointUnits;
+            bool wide = WordmarkShown(width);
+            float left = wide ? WordmarkWidth(m) : 0f;
+            float avail = Mathf.Max(1f, width - left);
+            float w = wide ? Mathf.Min(avail / n, Mathf.Round(184f * pt)) : avail / n;
+            int selected = (int)ActivePage - 1;   // tabs 1..3: Cpu2D, Gpu2D, Gpu3D
+            float inset = Mathf.Round(UIStyle.Space3 * pt);
             for (int i = 0; i < n; i++) {
                 var tab = tabBar.GetChild(i) as RectTransform;
                 if (tab == null) continue;
                 original.Save(tab);
-                UIFactory.Place(tab, new Rect(i * w, 0f, w, m.bar));
+                UIFactory.Place(tab, new Rect(left + i * w, 0f, w, m.bar));
+                bool on = i == selected;
                 TextMeshProUGUI title = null;
-                RectTransform icon = null;
                 for (int c = 0; c < tab.childCount; c++) {
                     var child = tab.GetChild(c) as RectTransform;
+                    if (child == null || child.name == "Selected Indicator" || child.name == "Focus Ring") continue;
                     var t = child.GetComponent<TextMeshProUGUI>();
-                    if (t != null) title = t; else if (child.GetComponent<Image>() != null) icon = child;
+                    if (t != null) title = t;
+                    else if (child.GetComponent<Image>() != null) { original.Save(child); UIFactory.SetHidden(child.gameObject, true); }
                 }
-                float iconSize = Mathf.Min(m.bar * 0.72f, 60f);
-                bool showIcon = w >= 330f;
-                if (icon != null) {
-                    original.Save(icon);
-                    icon.anchorMin = icon.anchorMax = new Vector2(1f, 0.5f);
-                    icon.pivot = new Vector2(1f, 0.5f);
-                    icon.sizeDelta = new Vector2(iconSize, iconSize);
-                    icon.anchoredPosition = new Vector2(-Mathf.Min(24f, w * 0.04f), 0f);
-                    icon.localScale = Vector3.one;
-                    UIFactory.SetHidden(icon.gameObject, !showIcon);
+                var line = tab.Find("Selected Indicator") as RectTransform;
+                if (line == null) {
+                    line = UIFactory.CreateRect("Selected Indicator", tab);
+                    UIFactory.AddImage(line, UIStyle.Accent, null, false);
                 }
+                line.anchorMin = new Vector2(0f, 0f);
+                line.anchorMax = new Vector2(1f, 0f);
+                line.pivot = new Vector2(0.5f, 0f);
+                line.offsetMin = new Vector2(inset, 0f);
+                line.offsetMax = new Vector2(-inset, Mathf.Max(2f, Mathf.Round(3f * pt)));
+                line.localScale = Vector3.one;
+                line.gameObject.SetActive(on);
                 if (title != null) {
                     original.Save(title);
                     var trt = title.rectTransform;
                     trt.anchorMin = Vector2.zero;
                     trt.anchorMax = Vector2.one;
                     trt.pivot = new Vector2(0.5f, 0.5f);
-                    trt.offsetMin = new Vector2(10f, 4f);
-                    trt.offsetMax = new Vector2(-(showIcon ? iconSize + 32f : 10f), -4f);
+                    trt.offsetMin = new Vector2(Mathf.Round(UIStyle.Space2 * pt), 0f);
+                    trt.offsetMax = new Vector2(-Mathf.Round(UIStyle.Space2 * pt), 0f);
                     trt.localScale = Vector3.one;
+                    UIStyle.Type(title, style, m.font, on ? UIStyle.TextPrimary : UIStyle.TextSecondary, on);
                     title.alignment = TextAlignmentOptions.Center;
                     title.enableWordWrapping = false;
-                    title.enableAutoSizing = true;
-                    title.fontSizeMax = Mathf.Min(38f, m.bar * 0.6f);
-                    title.fontSizeMin = Mathf.Min(title.fontSizeMax, Mathf.Max(14f, rc.Units(11f)));
+                    title.overflowMode = TextOverflowModes.Ellipsis;
                     string full = original.TextOf(title);
-                    title.text = w < 420f ? full.Replace("Fractals ", "") : full;
+                    float room = w - 2f * Mathf.Round(UIStyle.Space2 * pt);
+                    title.text = title.GetPreferredValues(full).x <= room ? full : full.Replace("Fractals ", "");
                 }
             }
         }
@@ -402,7 +441,7 @@ namespace YAFE.UI {
         // ---- 2D pages ------------------------------------------------------------------------------------
 
         void Layout2D(RectTransform page, bool cpu, Vector2 pageSize, LayoutMode mode, Metrics m, bool open) {
-            var regions = ResponsiveMath.SplitPage(pageSize, mode, open, true, m.handle, m.panelWidth, m.sheetFraction,
+            var regions = ResponsiveMath.SplitPage(pageSize, mode, open, !Focus, m.handle, m.panelWidth, m.sheetFraction,
                                                    Focus ? 0f : m.logsHeight);
             LayoutLogs(page, regions.logs, m);
 
@@ -433,14 +472,9 @@ namespace YAFE.UI {
                 PlaceCard(page, "Complex Number Julia", "Fractal Julia", "Utilities Julia", b, viewDesign);
             }
 
+            // The FPS label stays hidden: the status readout shows the frame rate (UpdateReadouts).
             var fps = page.Find("FPS") as RectTransform;
-            if (fps != null) {
-                // FPS readout at the right end of the log strip (or the view corner in focus mode).
-                Rect r = regions.logs.height > 1f
-                    ? new Rect(regions.logs.xMax - 260f, regions.logs.yMin, 250f, regions.logs.height)
-                    : new Rect(area.xMin, area.yMax - 40f, 250f, 40f);
-                PlaceText(fps, r, m.logFont);
-            }
+            if (fps != null) UIFactory.SetHidden(fps.gameObject, true);
         }
 
         // ---- portrait view switch ----
@@ -524,6 +558,8 @@ namespace YAFE.UI {
             }
         }
 
+        // The "Logs" strip of the scene is the status bar: the newest message on the left, the readout on the right.
+        // The original icon and text lines stay alive (LogsController writes them) but are hidden.
         void LayoutLogs(RectTransform page, Rect r, Metrics m) {
             var logs = page.Find("Logs") as RectTransform;
             if (logs == null) return;
@@ -532,40 +568,21 @@ namespace YAFE.UI {
             UIFactory.Place(logs, show ? r : new Rect(r.xMin, r.yMin, Mathf.Max(1f, r.width), 1f));
             UIFactory.SetHidden(logs.gameObject, !show);
             if (logs.GetComponent<RectMask2D>() == null) logs.gameObject.AddComponent<RectMask2D>();
-            float icon = Mathf.Clamp(r.height - 12f, 24f, 64f);
             var img = logs.Find("Image Logs") as RectTransform;
-            if (img != null) {
-                original.Save(img);
-                img.anchorMin = img.anchorMax = new Vector2(0f, 0.5f);
-                img.pivot = new Vector2(0f, 0.5f);
-                img.sizeDelta = new Vector2(icon, icon);
-                img.anchoredPosition = new Vector2(12f, 0f);
-                img.localScale = Vector3.one;
-            }
+            if (img != null) UIFactory.SetHidden(img.gameObject, true);
             var text = logs.Find("Text Logs") as RectTransform;
             if (text != null) {
                 original.Save(text);
-                text.anchorMin = Vector2.zero;
-                text.anchorMax = Vector2.one;
-                text.pivot = new Vector2(0.5f, 0f);
-                text.offsetMin = new Vector2(icon + 28f, 4f);
-                text.offsetMax = new Vector2(-270f, -4f);
-                text.localScale = Vector3.one;
-                var t = text.GetComponent<Text>();
-                if (t != null) {
-                    // Newest line at the bottom; older lines overflow upwards and are clipped by the mask.
-                    t.alignment = TextAnchor.LowerLeft;
-                    t.verticalOverflow = VerticalWrapMode.Overflow;
-                    t.horizontalOverflow = HorizontalWrapMode.Wrap;
-                    t.fontSize = Mathf.RoundToInt(m.logFont);
-                }
+                UIFactory.Stretch(text);
+                UIFactory.SetHidden(text.gameObject, true);
             }
+            PlaceStatusBar(page, r, m);
         }
 
         // ---- 3D page -------------------------------------------------------------------------------------
 
         void Layout3D(RectTransform page, Vector2 pageSize, LayoutMode mode, Metrics m, bool open) {
-            var regions = ResponsiveMath.SplitPage(pageSize, mode, open, true, m.handle, m.panelWidth, m.sheetFraction, 0f);
+            var regions = ResponsiveMath.SplitPage(pageSize, mode, open, !Focus, m.handle, m.panelWidth, m.sheetFraction, 0f);
             var viewer = page.Find("Mandelbulb Scene Viewer") as RectTransform;
             if (viewer != null) {
                 original.Save(viewer);
@@ -574,12 +591,10 @@ namespace YAFE.UI {
                 Vector2 size = ResponsiveMath.CoverSize(regions.views.size, aspect);
                 UIFactory.Place(viewer, new Rect(regions.views.center - size * 0.5f, size));
             }
+            // The FPS label stays hidden; a readout chip in the lower left corner of the view shows the frame rate.
             var fps = page.Find("FPS") as RectTransform;
-            if (fps != null) {
-                PlaceText(fps, new Rect(regions.views.xMin + m.margin, regions.views.yMin + m.margin, 260f, Mathf.Max(40f, m.logFont * 1.6f)), m.logFont);
-                var t = fps.GetComponent<TextMeshProUGUI>();
-                if (t != null) t.alignment = TextAlignmentOptions.MidlineLeft;
-            }
+            if (fps != null) UIFactory.SetHidden(fps.gameObject, true);
+            PlaceChip3D(regions.views, m);
         }
 
         // ---- welcome page --------------------------------------------------------------------------------

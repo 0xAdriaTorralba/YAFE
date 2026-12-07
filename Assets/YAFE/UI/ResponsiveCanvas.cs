@@ -55,8 +55,21 @@ namespace YAFE.UI {
             return Application.isMobilePlatform || UnityEngine.Input.touchSupported;
         }
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern float YAFE_UI_PixelRatio();
+#endif
+
         public static float DeviceDpi() {
-            return SimulatedDpi.HasValue ? SimulatedDpi.Value : Screen.dpi;
+            if (SimulatedDpi.HasValue) return SimulatedDpi.Value;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // In a browser a point is a CSS pixel. The canvas has 'ratio' pixels per CSS pixel (YAFEUI.jslib), so the
+            // DPI that gives ResponsiveMath.Density == ratio is ratio x the baseline. Screen.dpi does not give it.
+            try {
+                float ratio = YAFE_UI_PixelRatio();
+                if (ratio > 0f) return ratio * ResponsiveMath.BaselineDpi;
+            } catch (Exception) { }
+#endif
+            return Screen.dpi;
         }
 
         // Pixel size the canvas renders to. For Screen Space - Camera this is the camera rect, which also covers

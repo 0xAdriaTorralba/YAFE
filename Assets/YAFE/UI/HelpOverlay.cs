@@ -4,12 +4,16 @@ using UnityEngine.UI;
 
 namespace YAFE.UI {
 
-    // On-screen help: keyboard shortcuts, mouse and touch gestures for the current page. Tap anywhere to close.
+    // On-screen help: the app shortcuts (Shortcuts.Table), then the mouse, keyboard and touch controls of the page.
+    // The close button, Esc, F1, or a click or tap anywhere closes it.
     public class HelpOverlay : MonoBehaviour {
 
-        private RectTransform root, card;
-        private TextMeshProUGUI text;
+        private RectTransform root, card, header;
+        private TextMeshProUGUI title, text;
         private ScrollRect scroll;
+        private RectTransform viewport;
+        private YafeButton closeButton;
+        private UIStyle style;
 
         public bool IsOpen { get { return root != null && root.gameObject.activeSelf; } }
 
@@ -18,22 +22,34 @@ namespace YAFE.UI {
             UIFactory.Stretch(rt);
             var h = rt.gameObject.AddComponent<HelpOverlay>();
             h.root = rt;
-            var bg = UIFactory.AddImage(rt, new Color(0.02f, 0.05f, 0.12f, 0.82f));
+            h.style = style;
+            var bg = UIFactory.AddImage(rt, UIStyle.Scrim);
             var close = rt.gameObject.AddComponent<Button>();
             close.targetGraphic = bg;
             close.transition = Selectable.Transition.None;
+            close.navigation = new Navigation { mode = Navigation.Mode.None };
             close.onClick.AddListener(h.Hide);
 
             h.card = UIFactory.CreateRect("Card", rt);
-            UIFactory.AddImage(h.card, UIStyle.Navy, style.uiSprite);
+            UIFactory.AddImage(h.card, UIStyle.Surface, style.cardSprite);
+            var edge = UIFactory.CreateRect("Edge", h.card);
+            UIFactory.Stretch(edge);
+            UIFactory.AddImage(edge, UIStyle.Line, Sprites.Outline(UIStyle.RadiusMedium, 1f), false);
+
+            h.header = UIFactory.CreateRect("Header", h.card);
+            h.title = UIFactory.CreateText("Title", h.header, "Help", style, 20f, UIStyle.TextPrimary, TextAlignmentOptions.MidlineLeft);
+            h.title.enableWordWrapping = false;
+            h.closeButton = (YafeButton)UIFactory.CreateIconButton("Help Close Button", h.header, ProceduralIcons.Get("close"), null, style, h.Hide);
+            Tooltip.Attach(h.closeButton.gameObject, "Close", Shortcuts.LabelFor(UiAction.Close));
+
             var sr = h.card.gameObject.AddComponent<ScrollRect>();
             sr.horizontal = false;
             sr.movementType = ScrollRect.MovementType.Clamped;
-            var viewport = UIFactory.CreateRect("Viewport", h.card);
-            UIFactory.Stretch(viewport, 24f, 24f, 24f, 24f);
-            viewport.gameObject.AddComponent<RectMask2D>();
-            UIFactory.AddImage(viewport, new Color(0f, 0f, 0f, 0f));
-            var content = UIFactory.CreateRect("Content", viewport);
+            sr.scrollSensitivity = 24f;
+            h.viewport = UIFactory.CreateRect("Viewport", h.card);
+            h.viewport.gameObject.AddComponent<RectMask2D>();
+            UIFactory.AddImage(h.viewport, UIStyle.Clear);
+            var content = UIFactory.CreateRect("Content", h.viewport);
             content.anchorMin = new Vector2(0f, 1f);
             content.anchorMax = new Vector2(1f, 1f);
             content.pivot = new Vector2(0.5f, 1f);
@@ -44,78 +60,175 @@ namespace YAFE.UI {
             vlg.childControlHeight = true;
             vlg.childControlWidth = true;
             vlg.childForceExpandHeight = false;
-            h.text = UIFactory.CreateText("Text", content, "", style, 28f, Color.white, TextAlignmentOptions.TopLeft);
+            h.text = UIFactory.CreateText("Text", content, "", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.TopLeft);
             h.text.overflowMode = TextOverflowModes.Overflow;
             h.text.richText = true;
-            sr.viewport = viewport;
+            sr.viewport = h.viewport;
             sr.content = content;
             h.scroll = sr;
             rt.gameObject.SetActive(false);
             return h;
         }
 
+        // fontSize: body text in canvas units; area: the safe area in canvas units.
         public void Show(YafePage page, bool touch, float fontSize, Vector2 area) {
             root.SetAsLastSibling();
-            float w = Mathf.Min(1200f, area.x - 48f);
-            float hgt = Mathf.Min(area.y - 48f, 1100f);
+            var rc = ResponsiveCanvas.Instance;
+            float pt = rc != null ? rc.Units(1f) : 1f;
+            float margin = Mathf.Round(UIStyle.Space4 * pt);
+            float pad = Mathf.Round(UIStyle.Space6 * pt);
+            float w = Mathf.Min(Mathf.Round(640f * pt), area.x - 2f * margin);
+            float headerH = Mathf.Round(56f * pt);
+
+            UIStyle.Type(text, style, fontSize, UIStyle.TextPrimary);
+            text.lineSpacing = 8f;
+            text.text = Content(page, touch);
+            float contentW = w - 2f * pad;
+            float textH = text.GetPreferredValues(text.text, contentW, 0f).y;
+            float hgt = Mathf.Min(area.y - 2f * margin, headerH + textH + pad + Mathf.Round(UIStyle.Space2 * pt));
+
             card.anchorMin = card.anchorMax = new Vector2(0.5f, 0.5f);
             card.pivot = new Vector2(0.5f, 0.5f);
             card.sizeDelta = new Vector2(w, hgt);
             card.anchoredPosition = Vector2.zero;
-            text.fontSize = fontSize;
-            text.text = Content(page, touch);
+
+            header.anchorMin = new Vector2(0f, 1f);
+            header.anchorMax = new Vector2(1f, 1f);
+            header.pivot = new Vector2(0.5f, 1f);
+            header.sizeDelta = new Vector2(0f, headerH);
+            header.anchoredPosition = Vector2.zero;
+            UIStyle.Type(title, style, Mathf.Round(20f * pt), UIStyle.TextPrimary, true);
+            UIFactory.Stretch(title.rectTransform, pad, 0f, headerH, 0f);
+            float b = Mathf.Max(rc != null ? rc.MinTouchUnits : 0f, Mathf.Round(40f * pt));
+            var crt = (RectTransform)closeButton.transform;
+            crt.anchorMin = crt.anchorMax = new Vector2(1f, 0.5f);
+            crt.pivot = new Vector2(1f, 0.5f);
+            crt.sizeDelta = new Vector2(b, b);
+            crt.anchoredPosition = new Vector2(-Mathf.Round(UIStyle.Space2 * pt), 0f);
+
+            UIFactory.Stretch(viewport, pad, Mathf.Round(UIStyle.Space2 * pt), pad, headerH);
             root.gameObject.SetActive(true);
             scroll.verticalNormalizedPosition = 1f;
         }
 
         public void Hide() {
             root.gameObject.SetActive(false);
+            TooltipView.Hide();
         }
 
+        // Start of the description column, in em of the body text: wider than the widest key ("2-finger drag").
+        public const string KeyColumnEm = "7";
+
+        static string Heading(string s) {
+            return "<b>" + s + "</b>\n";
+        }
+
+        static string Row(string keys, string what) {
+            // <indent> also starts the wrapped lines of the description at the column (a hanging indent).
+            return UIStyle.Tag(UIStyle.Accent) + keys + "</color><indent=" + KeyColumnEm + "em>" + what + "</indent>\n";
+        }
+
+        static string Note(string s) {
+            return UIStyle.Tag(UIStyle.TextSecondary) + s + "</color>\n";
+        }
+
+        // Touch screens show the touch gestures first; keyboard and mouse follow (a touch laptop has both).
         public static string Content(YafePage page, bool touch) {
-            const string h = "<size=120%><b>{0}</b></size>\n";
             var sb = new System.Text.StringBuilder();
-            sb.AppendFormat(h, "YAFE help");
-            sb.Append("Toolbar: <b>sliders</b> show or hide the options panel, <b>eye</b> hides all controls so the fractal uses the full page, ");
-            sb.Append("<b>circular arrow</b> resets the view, <b>corners</b> switch full screen, <b>?</b>, <b>F1</b> or (on the 2D pages) <b>H</b> shows this help.\n\n");
+            if (touch) {
+                AppendTouch(sb, page, true);
+                sb.Append("\n");
+            }
+            if (page != YafePage.Welcome) {
+                sb.Append(Heading("Shortcuts"));
+                foreach (var e in Shortcuts.Table) {
+                    if (e.action == UiAction.ResetView && page == YafePage.Gpu3D) { sb.Append(Row("R", "Reset the camera")); continue; }
+                    string keys = e.action == UiAction.Help && page != YafePage.Gpu3D ? e.label + " or H" : e.label;
+                    sb.Append(Row(keys, e.description));
+                }
+                sb.Append(Note("The buttons at the edge of the screen do the same. Point at a button to see its name and key."));
+                sb.Append("\n");
+            }
             switch (page) {
                 case YafePage.Cpu2D:
-                    sb.AppendFormat(h, "2D Fractals CPU");
-                    sb.Append("Mouse: left click on the Mandelbrot set picks the Julia constant c. Right click zooms in, Left Shift + right click zooms out. ");
-                    sb.Append("Mouse wheel / trackpad scroll zooms around the pointer. Middle button drag pans. Hold the left button or P on the Julia set to draw orbits.\n");
-                    sb.Append("Keyboard: R resets the view under the pointer. Tab / Left Shift + Tab move between the input fields, Enter applies them.\n");
+                    sb.Append(Heading("Mouse"));
+                    sb.Append(Row("Left click", "On the Mandelbrot set: pick the Julia constant c"));
+                    sb.Append(Row("Wheel", "Zoom around the pointer (trackpad scroll too)"));
+                    sb.Append(Row("Right click", "Zoom in; with Left Shift, zoom out"));
+                    sb.Append(Row("Middle drag", "Pan"));
+                    sb.Append(Row("Hold left", "On the Julia set (or P): draw orbits"));
+                    sb.Append("\n");
+                    sb.Append(Heading("Keyboard"));
+                    sb.Append(Row("R", "Reset the view under the pointer"));
+                    sb.Append(Row("Tab", "Next input field (Left Shift + Tab: previous); Enter applies"));
                     break;
                 case YafePage.Gpu2D:
-                    sb.AppendFormat(h, "2D Fractals GPU");
-                    sb.Append("Mouse: hold the left button on the Mandelbrot set to move the Julia constant c. Mouse wheel zooms. Middle button drag pans.\n");
-                    sb.Append("Keyboard (pointer over a view): W A S D or the arrow keys pan, + and - zoom, R resets.\n");
-                    sb.Append("Rendering keys: Z deep zoom mode, [ and ] palette offset, , and . palette density, C colour cycling, ");
-                    sb.Append("I inside colouring, T orbit trap angle, O and P Phoenix parameter p (when these options are available).\n");
+                    sb.Append(Heading("Mouse"));
+                    sb.Append(Row("Hold left", "On the Mandelbrot set: move the Julia constant c"));
+                    sb.Append(Row("Wheel", "Zoom"));
+                    sb.Append(Row("Middle drag", "Pan"));
+                    sb.Append("\n");
+                    sb.Append(Heading("Keyboard (pointer over a view)"));
+                    sb.Append(Row("W A S D", "Pan (the arrow keys too)"));
+                    sb.Append(Row("+  −", "Zoom"));
+                    sb.Append(Row("R", "Reset the view"));
+                    sb.Append(Row("Z", "Deep zoom mode"));
+                    sb.Append(Row("[  ]", "Palette offset"));
+                    sb.Append(Row(",  .", "Palette density"));
+                    sb.Append(Row("C", "Colour cycling"));
+                    sb.Append(Row("I", "Inside colouring"));
+                    sb.Append(Row("T", "Orbit trap angle"));
+                    sb.Append(Row("O  P", "Phoenix parameter p"));
+                    sb.Append(Note("The rendering keys work when the fractal has these options."));
                     break;
                 case YafePage.Gpu3D:
-                    sb.AppendFormat(h, "3D Fractals GPU");
-                    sb.Append("Mouse: hold the right button and move to look around. The wheel changes the movement speed.\n");
-                    sb.Append("Keyboard: W A S D move, Q E move down / up, Left Shift moves faster, R resets the camera. Escape quits the app.\n");
-                    sb.Append("Rendering keys: H shadows, O ambient occlusion, F fog, C colouring, V adaptive quality, [ and ] surface precision (epsilon), ");
-                    sb.Append(", and . fractal parameter (when these options are available). F1 shows this help.\n");
+                    sb.Append(Heading("Mouse"));
+                    sb.Append(Row("Right drag", "Look around"));
+                    sb.Append(Row("Wheel", "Movement speed"));
+                    sb.Append("\n");
+                    sb.Append(Heading("Keyboard"));
+                    sb.Append(Row("W A S D", "Move"));
+                    sb.Append(Row("Q  E", "Move down, up"));
+                    sb.Append(Row("Left Shift", "Move faster"));
+                    sb.Append(Row("H", "Shadows"));
+                    sb.Append(Row("O", "Ambient occlusion"));
+                    sb.Append(Row("F", "Fog"));
+                    sb.Append(Row("C", "Colouring"));
+                    sb.Append(Row("V", "Adaptive quality"));
+                    sb.Append(Row("[  ]", "Surface precision (epsilon)"));
+                    sb.Append(Row(",  .", "Fractal parameter"));
+                    sb.Append(Note("The rendering keys work when the fractal has these options. F1 shows this help."));
                     break;
                 default:
-                    sb.AppendFormat(h, "Welcome");
+                    sb.Append(Heading("Welcome"));
                     sb.Append("Pick a tab at the top: 2D Fractals CPU, 2D Fractals GPU or 3D Fractals GPU.\n");
                     break;
             }
-            sb.Append("\n");
-            sb.AppendFormat(h, touch ? "Touch gestures" : "Touch gestures (touch screens)");
-            if (page == YafePage.Gpu3D) {
-                sb.Append("One finger drag orbits the camera around the fractal. Pinch moves closer or further away. ");
-                sb.Append("Two finger twist turns around the fractal, two finger drag moves the camera. Double tap resets the camera.\n");
-            } else {
-                sb.Append("One finger drag pans. Pinch zooms around the point between your fingers. Double tap zooms in at that point. ");
-                sb.Append("Tap the Mandelbrot set to pick the Julia constant c. ");
-                sb.Append("In portrait the <b>Mandelbrot | Julia</b> switch shows one view at a time; the Julia button flashes when c changes.\n");
+            if (!touch) {
+                sb.Append("\n");
+                AppendTouch(sb, page, false);
             }
-            sb.Append("\n<i>Tap or click anywhere to close.</i>");
+            sb.Append("\n");
+            sb.Append(Note("Tap or click anywhere to close."));
             return sb.ToString();
+        }
+
+        static void AppendTouch(System.Text.StringBuilder sb, YafePage page, bool touch) {
+            sb.Append(Heading(touch ? "Touch" : "Touch (touch screens)"));
+            if (page == YafePage.Gpu3D) {
+                sb.Append(Row("Drag", "Orbit the camera around the fractal"));
+                sb.Append(Row("Pinch", "Move closer or further away"));
+                sb.Append(Row("Twist", "Turn around the fractal (two fingers)"));
+                sb.Append(Row("2-finger drag", "Move the camera"));
+                sb.Append(Row("Double tap", "Reset the camera"));
+            } else {
+                sb.Append(Row("Drag", "Pan"));
+                sb.Append(Row("Pinch", "Zoom around the point between your fingers"));
+                sb.Append(Row("Double tap", "Zoom in at that point"));
+                sb.Append(Row("Tap", "On the Mandelbrot set: pick the Julia constant c"));
+                sb.Append(Note("In portrait the Mandelbrot | Julia switch shows one view at a time; the Julia button flashes when c changes."));
+            }
+            sb.Append(Note("Long-press a button to see its name."));
         }
     }
 }

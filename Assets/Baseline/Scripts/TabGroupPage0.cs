@@ -6,9 +6,10 @@ using UnityEngine.UI;
 public class TabGroupPage0 : MonoBehaviour
 {
 
-    private Color selectedColor = new Color(0f, 0.5647059f, 0.6196079f);
-    private Color hoverColor = new Color(0.1529412f, 0.2862745f, 0.427451f);
-    private Color idleColor =  new Color(0.1076451f, 0.2006943f, 0.3867925f);
+    // UI tokens (YAFE.UI.UIStyle).
+    private Color selectedColor = YAFE.UI.UIStyle.AccentStrong;
+    private Color hoverColor = YAFE.UI.UIStyle.HoverFill;
+    private Color idleColor = YAFE.UI.UIStyle.Surface;
 
     public List<TabButtonPage0> tabButtons;
 

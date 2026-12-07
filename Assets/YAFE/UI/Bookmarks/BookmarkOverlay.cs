@@ -70,7 +70,7 @@ namespace YAFE.UI {
             // The dim layer is a child, not the root: a tap on the card must not reach its button.
             var scrimRt = UIFactory.CreateRect("Scrim", root);
             UIFactory.Stretch(scrimRt);
-            var scrimImage = UIFactory.AddImage(scrimRt, new Color(0.02f, 0.05f, 0.12f, 0.82f));
+            var scrimImage = UIFactory.AddImage(scrimRt, UIStyle.Scrim);
             var scrimButton = scrimRt.gameObject.AddComponent<Button>();
             scrimButton.targetGraphic = scrimImage;
             scrimButton.transition = Selectable.Transition.None;
@@ -79,15 +79,19 @@ namespace YAFE.UI {
             scrim = scrimRt.gameObject;
 
             card = UIFactory.CreateRect("Card", root);
-            UIFactory.AddImage(card, UIStyle.Navy, style.uiSprite);
+            UIFactory.AddImage(card, UIStyle.Surface, style.cardSprite);
+            var edge = UIFactory.CreateRect("Edge", card);
+            UIFactory.Stretch(edge);
+            UIFactory.AddImage(edge, UIStyle.Line, Sprites.Outline(UIStyle.RadiusMedium, 1f), false);
 
             header = UIFactory.CreateRect("Header", card);
-            titleText = UIFactory.CreateText("Title", header, "Bookmarks", style, 28f, Color.white);
-            titleText.fontStyle = FontStyles.Bold;
+            titleText = UIFactory.CreateText("Title", header, "Bookmarks", style, 20f, UIStyle.TextPrimary);
+            UIStyle.Type(titleText, style, 20f, UIStyle.TextPrimary, true);
             titleText.enableWordWrapping = false;
             var close = UIFactory.CreateIconButton("Close", header, BookmarkIcons.Close(), null, style, Close);
             BookmarkDialog.NoNavigation(close);
             BookmarkDialog.Settle(close);
+            Tooltip.Attach(close.gameObject, "Close", Shortcuts.LabelFor(UiAction.Close));
             closeButton = (RectTransform)close.transform;
 
             tabsRoot = UIFactory.CreateRect("Tabs", card);
@@ -96,16 +100,14 @@ namespace YAFE.UI {
             for (int i = 0; i < 2; i++) {
                 var tab = (Tab)i;
                 var seg = UIFactory.CreateRect(names[i], tabsRoot);
-                var bg = UIFactory.AddImage(seg, UIStyle.Teal, style.uiSprite);
-                var button = seg.gameObject.AddComponent<Button>();
-                button.transition = Selectable.Transition.None;
-                button.targetGraphic = bg;
-                BookmarkDialog.NoNavigation(button);
-                button.onClick.AddListener(() => SelectTab(tab));
-                var label = UIFactory.CreateText("Label", seg, "", style, 24f, Color.white, TextAlignmentOptions.Center);
+                var bg = UIFactory.AddImage(seg, UIStyle.Clear, style.uiSprite);
+                var button = seg.gameObject.AddComponent<YafeButton>();
+                var label = UIFactory.CreateText("Label", seg, "", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
                 UIFactory.Stretch(label.rectTransform, 6f, 0f, 6f, 0f);
                 label.enableWordWrapping = false;
-                label.enableAutoSizing = true;
+                button.Setup(bg, label, YafeButton.Kind.Quiet, style);
+                BookmarkDialog.NoNavigation(button);
+                button.onClick.AddListener(() => SelectTab(tab));
                 tabImages[i] = bg;
                 tabLabels[i] = label;
             }
@@ -119,7 +121,7 @@ namespace YAFE.UI {
             var viewport = UIFactory.CreateRect("Viewport", listRoot);
             UIFactory.Stretch(viewport);
             viewport.gameObject.AddComponent<RectMask2D>();
-            UIFactory.AddImage(viewport, new Color(0f, 0f, 0f, 0f)); // a drag between the rows scrolls too
+            UIFactory.AddImage(viewport, UIStyle.Clear); // a drag between the rows scrolls too
             content = UIFactory.CreateRect("Content", viewport);
             content.anchorMin = new Vector2(0f, 1f);
             content.anchorMax = new Vector2(1f, 1f);
@@ -136,7 +138,7 @@ namespace YAFE.UI {
             scroll.viewport = viewport;
             scroll.content = content;
 
-            emptyText = UIFactory.CreateText("Empty", card, "", style, 24f, new Color(1f, 1f, 1f, 0.8f), TextAlignmentOptions.Center);
+            emptyText = UIFactory.CreateText("Empty", card, "", style, 16f, UIStyle.TextSecondary, TextAlignmentOptions.Center);
 
             footer = UIFactory.CreateRect("Footer", card);
             var saveRt = UIFactory.CreateRect("Save This View", footer);
@@ -145,13 +147,12 @@ namespace YAFE.UI {
             var save = saveRt.gameObject.AddComponent<Button>();
             save.targetGraphic = saveBg;
             BookmarkDialog.NoNavigation(save);
-            BookmarkDialog.SetColors(save, UIStyle.Teal, BookmarkDialog.TealHover, BookmarkDialog.TealPressed);
+            BookmarkDialog.SetColors(save, UIStyle.AccentStrong, BookmarkDialog.TealHover, BookmarkDialog.TealPressed);
             save.onClick.AddListener(() => { if (SaveRequested != null) SaveRequested(); });
-            saveLabel = UIFactory.CreateText("Label", saveRt, "Save this view", style, 24f, Color.white, TextAlignmentOptions.Center);
+            saveLabel = UIFactory.CreateText("Label", saveRt, "Save this view", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
             UIFactory.Stretch(saveLabel.rectTransform, 8f, 0f, 8f, 0f);
+            UIStyle.Type(saveLabel, style, 16f, UIStyle.TextPrimary, true);
             saveLabel.enableWordWrapping = false;
-            saveLabel.enableAutoSizing = true;
-            saveLabel.fontStyle = FontStyles.Bold;
 
             Dialog = BookmarkDialog.Create(root, style);
             Dialog.Finished += OnDialogFinished;
@@ -241,8 +242,12 @@ namespace YAFE.UI {
             tabLabels[(int)Tab.Gallery].text = "Gallery";
             for (int i = 0; i < 2; i++) {
                 bool selected = (int)CurrentTab == i;
-                tabImages[i].color = selected ? UIStyle.Teal : new Color(1f, 1f, 1f, 0f);
-                tabLabels[i].fontStyle = selected ? FontStyles.Bold : FontStyles.Normal;
+                UIStyle.Type(tabLabels[i], style, tabLabels[i].fontSize, tabLabels[i].color, selected);
+                var b = tabImages[i].GetComponent<YafeButton>();
+                if (b != null) {
+                    b.kind = selected ? YafeButton.Kind.Primary : YafeButton.Kind.Quiet;
+                    b.Repaint();
+                }
             }
 
             if (CurrentTab == Tab.Mine) {
@@ -285,11 +290,10 @@ namespace YAFE.UI {
             var button = row.root.gameObject.AddComponent<Button>();
             button.targetGraphic = bg;
             BookmarkDialog.NoNavigation(button);
-            BookmarkDialog.SetColors(button, new Color(1f, 1f, 1f, 0.08f), new Color(1f, 1f, 1f, 0.17f),
-                                     new Color(UIStyle.Teal.r, UIStyle.Teal.g, UIStyle.Teal.b, 0.9f));
+            BookmarkDialog.SetColors(button, UIStyle.Raised, UIStyle.HoverFill, UIStyle.PressFill);
 
             row.frame = UIFactory.CreateRect("Thumbnail", row.root);
-            UIFactory.AddImage(row.frame, BookmarkDialog.Well, null, false);
+            UIFactory.AddImage(row.frame, BookmarkDialog.Well, style.uiSprite, false);
             var pic = UIFactory.CreateRect("Picture", row.frame);
             UIFactory.Stretch(pic, 2f, 2f, 2f, 2f);
             row.picture = pic.gameObject.AddComponent<RawImage>();
@@ -298,13 +302,13 @@ namespace YAFE.UI {
             icon.anchorMin = new Vector2(0.22f, 0.22f);
             icon.anchorMax = new Vector2(0.78f, 0.78f);
             icon.offsetMin = icon.offsetMax = Vector2.zero;
-            row.placeholder = UIFactory.AddImage(icon, new Color(1f, 1f, 1f, 0.35f), BookmarkIcons.Picture(), false);
+            row.placeholder = UIFactory.AddImage(icon, UIStyle.TextDisabled, BookmarkIcons.Picture(), false);
             row.placeholder.preserveAspect = true;
 
-            row.name = UIFactory.CreateText("Name", row.root, "", style, 24f, Color.white, TextAlignmentOptions.BottomLeft);
+            row.name = UIFactory.CreateText("Name", row.root, "", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.BottomLeft);
             row.name.richText = false; // a name is plain text, never tags
-            row.name.fontStyle = FontStyles.Bold;
-            row.subtitle = UIFactory.CreateText("Subtitle", row.root, "", style, 20f, new Color(1f, 1f, 1f, 0.72f), TextAlignmentOptions.TopLeft);
+            UIStyle.Type(row.name, style, 16f, UIStyle.TextPrimary, true);
+            row.subtitle = UIFactory.CreateText("Subtitle", row.root, "", style, 13f, UIStyle.TextSecondary, TextAlignmentOptions.TopLeft);
             row.subtitle.richText = false;
 
             if (actions) {
@@ -314,6 +318,8 @@ namespace YAFE.UI {
                 BookmarkDialog.NoNavigation(delete);
                 BookmarkDialog.Settle(rename);
                 BookmarkDialog.Settle(delete);
+                Tooltip.Attach(rename.gameObject, "Rename");
+                Tooltip.Attach(delete.gameObject, "Delete");
                 row.rename = (RectTransform)rename.transform;
                 row.delete = (RectTransform)delete.transform;
             }
@@ -411,11 +417,10 @@ namespace YAFE.UI {
             emptyText.fontSize = font;
             footer.gameObject.SetActive(hasFooter);
             if (hasFooter) Top(footer, pad, h - pad - footerH, inner, footerH);
-            saveLabel.fontSizeMax = font;
-            saveLabel.fontSizeMin = Mathf.Max(12f, font * 0.6f);
+            saveLabel.fontSize = font;
 
             UIFactory.Stretch(titleText.rectTransform, pad * 0.5f, 0f, headerH + pad, 0f);
-            titleText.fontSize = font * 1.25f;
+            titleText.fontSize = Mathf.Round(font * UIStyle.TypeTitle);
             closeButton.anchorMin = closeButton.anchorMax = new Vector2(1f, 0.5f);
             closeButton.pivot = new Vector2(1f, 0.5f);
             closeButton.sizeDelta = new Vector2(headerH, headerH);
@@ -424,8 +429,8 @@ namespace YAFE.UI {
             float segW = (inner - 2f * TabInset) * 0.5f;
             for (int i = 0; i < 2; i++) {
                 Top((RectTransform)tabImages[i].transform, TabInset + i * segW, TabInset, segW, tabH - 2f * TabInset);
-                tabLabels[i].fontSizeMax = font;
-                tabLabels[i].fontSizeMin = Mathf.Max(12f, font * 0.6f);
+                tabLabels[i].fontSize = font;
+                tabLabels[i].overflowMode = TextOverflowModes.Ellipsis;
             }
 
             int p = Mathf.RoundToInt(pad * 0.25f);
@@ -434,7 +439,7 @@ namespace YAFE.UI {
 
             // A row: picture, name (two lines at most) over a smaller line, and the two buttons.
             float nameLine = font * 1.2f;
-            float subFont = font * 0.85f;
+            float subFont = Mathf.Round(font * UIStyle.TypeSmall);
             float subLine = subFont * 1.25f;
             // The descriptions of the gallery need two lines on a narrow screen.
             int subLines = CurrentTab == Tab.Gallery && tall ? 2 : 1;

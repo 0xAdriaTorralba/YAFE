@@ -9,20 +9,19 @@ using YAFE.Compute;
 
 namespace YAFE.UI {
 
-    // Colours of the palette editor, made from the UIStyle tokens. The coming UI redesign changes them here.
+    // Colours of the palette editor: the UIStyle tokens (DESIGN.md).
     static class PaletteEditorStyle {
-        public static readonly Color Dim = new Color(0.01f, 0.03f, 0.08f, 0.5f);
-        public static readonly Color Card = UIStyle.Navy;
-        public static readonly Color Button = UIStyle.StripBlue;
-        public static readonly Color Primary = UIStyle.Teal;
-        public static readonly Color Pressed = UIStyle.NavyHover;
-        public static readonly Color Disabled = new Color(0.55f, 0.6f, 0.68f, 0.45f);
-        public static readonly Color Text = Color.white;
-        public static readonly Color SoftText = new Color(1f, 1f, 1f, 0.82f);
-        public static readonly Color FieldText = UIStyle.Ink;
-        public static readonly Color Selected = UIStyle.Teal;
-        // The warning colour of the page log (#FFA600).
-        public static readonly Color Warning = new Color(1f, 0.651f, 0f);
+        public static readonly Color Dim = UIStyle.ScrimLight;      // the page stays visible behind the editor
+        public static readonly Color Card = UIStyle.Surface;
+        public static readonly Color Button = UIStyle.Control;
+        public static readonly Color Primary = UIStyle.AccentStrong;
+        public static readonly Color Pressed = UIStyle.PressFill;
+        public static readonly Color Disabled = UIStyle.Raised;
+        public static readonly Color Text = UIStyle.TextPrimary;
+        public static readonly Color SoftText = UIStyle.TextSecondary;
+        public static readonly Color FieldText = UIStyle.TextPrimary;
+        public static readonly Color Selected = UIStyle.Accent;
+        public static readonly Color Warning = UIStyle.Warning;
     }
 
     /// <summary>
@@ -70,7 +69,7 @@ namespace YAFE.UI {
         }
 
         UIStyle style;
-        RectTransform card, content, closeRt;
+        RectTransform card, content, closeRt, viewportRt, footer, footerLine;
         ScrollRect scroll;
         TextMeshProUGUI titleText, nameLabel, stopLabel, statusText, colourLabel, previewLabel;
         Button closeButton, newButton, copyButton, prevButton, nextButton, addStopButton, deleteStopButton;
@@ -268,7 +267,10 @@ namespace YAFE.UI {
             dimButton.onClick.AddListener(() => Close());
 
             card = UIFactory.CreateRect("Palette Card", root);
-            UIFactory.AddImage(card, PaletteEditorStyle.Card, style.uiSprite);
+            UIFactory.AddImage(card, PaletteEditorStyle.Card, style.cardSprite);
+            var cardEdge = UIFactory.CreateRect("Edge", card);
+            UIFactory.Stretch(cardEdge);
+            UIFactory.AddImage(cardEdge, UIStyle.Line, Sprites.Outline(UIStyle.RadiusMedium, 1f), false);
             scroll = card.gameObject.AddComponent<ScrollRect>();
             scroll.horizontal = false;
             scroll.vertical = true;
@@ -277,7 +279,7 @@ namespace YAFE.UI {
             var viewport = UIFactory.CreateRect("Viewport", card);
             UIFactory.Stretch(viewport);
             viewport.gameObject.AddComponent<RectMask2D>();
-            UIFactory.AddImage(viewport, new Color(0f, 0f, 0f, 0f));
+            UIFactory.AddImage(viewport, UIStyle.Clear);
             content = UIFactory.CreateRect("Content", viewport);
             content.anchorMin = new Vector2(0f, 1f);
             content.anchorMax = new Vector2(1f, 1f);
@@ -286,11 +288,27 @@ namespace YAFE.UI {
             content.sizeDelta = Vector2.zero;
             scroll.viewport = viewport;
             scroll.content = content;
+            viewportRt = viewport;
+            // Footer: status and actions, at the bottom of the card while the controls above scroll (Layout).
+            footer = UIFactory.CreateRect("Footer", card);
+            footer.anchorMin = new Vector2(0f, 0f);
+            footer.anchorMax = new Vector2(1f, 0f);
+            footer.pivot = new Vector2(0.5f, 0f);
+            footer.anchoredPosition = Vector2.zero;
+            footer.sizeDelta = Vector2.zero;
+            footerLine = UIFactory.CreateRect("Line", footer);
+            footerLine.anchorMin = new Vector2(0f, 1f);
+            footerLine.anchorMax = new Vector2(1f, 1f);
+            footerLine.pivot = new Vector2(0.5f, 1f);
+            footerLine.offsetMin = new Vector2(1f, -2f);
+            footerLine.offsetMax = new Vector2(-1f, 0f);
+            UIFactory.AddImage(footerLine, UIStyle.Line, null, false);
+            footerLine.gameObject.SetActive(false);
 
             titleText = MakeText("Palette Title", "Palettes", TextAlignmentOptions.MidlineLeft);
-            titleText.fontStyle = FontStyles.Bold;
-            if (style.titleFont != null) titleText.font = style.titleFont;
-            closeButton = MakeButton("Palette Close Button", "Close", () => Close());
+            closeButton = UIFactory.CreateIconButton("Palette Close Button", content, ProceduralIcons.Get("close"), null, style,
+                                                     () => Guard(() => Close()));
+            Tooltip.Attach(closeButton.gameObject, "Close", Shortcuts.LabelFor(UiAction.Close));
             closeRt = (RectTransform)closeButton.transform;
 
             listDropdown = MakeDropdown("Palette List Dropdown");
@@ -311,14 +329,14 @@ namespace YAFE.UI {
             gradientImage.raycastTarget = true;
             barRt.gameObject.AddComponent<PaletteBarInput>().editor = this;
             marker = UIFactory.CreateRect("Marker", barRt);
-            UIFactory.AddImage(marker, Color.white, null, false);
+            UIFactory.AddImage(marker, UIStyle.TextPrimary, null, false);
             var markerEdge = UIFactory.CreateRect("Edge", marker);
             UIFactory.Stretch(markerEdge, 1f, 0f, 1f, 0f);
-            UIFactory.AddImage(markerEdge, UIStyle.Ink, null, false);
+            UIFactory.AddImage(markerEdge, UIStyle.InkOnLight, null, false);
             stopsRect = UIFactory.CreateRect("Palette Stops", content);
 
-            prevButton = MakeButton("Palette Previous Stop Button", "<", () => { Session.SelectNext(-1); Refresh(false); });
-            nextButton = MakeButton("Palette Next Stop Button", ">", () => { Session.SelectNext(1); Refresh(false); });
+            prevButton = MakeIconButton("Palette Previous Stop Button", "chevron-left", "Previous stop", () => { Session.SelectNext(-1); Refresh(false); });
+            nextButton = MakeIconButton("Palette Next Stop Button", "chevron-right", "Next stop", () => { Session.SelectNext(1); Refresh(false); });
             stopLabel = MakeText("Palette Stop Label", "", TextAlignmentOptions.Center);
             positionField = MakeField("Palette Position Field", TMP_InputField.ContentType.Standard, 10, "0 .. 1");
             positionField.onEndEdit.AddListener(text => { ApplyPosition(text); });
@@ -330,7 +348,7 @@ namespace YAFE.UI {
             // Colour of the selected stop.
             colourLabel = MakeText("Palette Colour Label", "Colour", TextAlignmentOptions.MidlineLeft);
             var swatchRt = UIFactory.CreateRect("Palette Swatch", content);
-            UIFactory.AddImage(swatchRt, Color.white, style.uiSprite, false);
+            UIFactory.AddImage(swatchRt, UIStyle.Border, style.uiSprite, false);
             var swatchFill = UIFactory.CreateRect("Fill", swatchRt);
             UIFactory.Stretch(swatchFill, 3f, 3f, 3f, 3f);
             swatch = UIFactory.AddImage(swatchFill, Color.black, style.uiSprite, false);
@@ -385,30 +403,35 @@ namespace YAFE.UI {
             return t;
         }
 
+        // A text button (YafeButton: Primary for Save, Secondary for the others) with its state colours.
         Button MakeButton(string name, string label, Action click, bool primary = false) {
-            var rt = UIFactory.CreateRect(name, content);
-            var img = UIFactory.AddImage(rt, Color.white, style.uiSprite);
-            var b = rt.gameObject.AddComponent<Button>();
-            b.targetGraphic = img;
-            var c = b.colors;
-            Color normal = primary ? PaletteEditorStyle.Primary : PaletteEditorStyle.Button;
-            c.normalColor = normal;
-            c.highlightedColor = Color.Lerp(normal, Color.white, 0.18f);
-            c.pressedColor = PaletteEditorStyle.Pressed;
-            c.selectedColor = normal;
-            c.disabledColor = PaletteEditorStyle.Disabled;
-            b.colors = c;
-            var t = UIFactory.CreateText("Label", rt, label, style, font, Color.white, TextAlignmentOptions.Center);
+            var b = YafeButton.CreateText(name, content, label, style, primary ? YafeButton.Kind.Primary : YafeButton.Kind.Secondary,
+                                          font, () => Guard(click));
+            var t = b.transform.Find("Label").GetComponent<TextMeshProUGUI>();
             UIFactory.Stretch(t.rectTransform, 6f, 2f, 6f, 2f);
-            t.enableAutoSizing = true;
-            t.enableWordWrapping = false;
+            t.overflowMode = TextOverflowModes.Ellipsis;
             buttonLabels.Add(t);
-            b.onClick.AddListener(() => Guard(click));
             return b;
         }
 
+        // A Secondary button with a line icon instead of a label (previous and next stop).
+        Button MakeIconButton(string name, string icon, string tip, Action click) {
+            var b = YafeButton.CreateText(name, content, "", style, YafeButton.Kind.Secondary, font, () => Guard(click));
+            var label = b.transform.Find("Label");
+            if (label != null) label.gameObject.SetActive(false);
+            var img = UIFactory.AddIcon((RectTransform)b.transform, icon, UIStyle.TextPrimary, 20f);
+            b.foreground = img;
+            b.Repaint();
+            Tooltip.Attach(b.gameObject, tip);
+            buttonIcons.Add(img);
+            return b;
+        }
+
+        readonly List<Image> buttonIcons = new List<Image>();
+
         static void SetEnabled(Button b, bool on) {
             if (b.interactable != on) b.interactable = on;
+            if (b is YafeButton) return;   // a YafeButton paints its disabled colours
             var label = b.GetComponentInChildren<TextMeshProUGUI>(true);
             if (label != null) label.alpha = on ? 1f : 0.55f;
         }
@@ -431,16 +454,12 @@ namespace YAFE.UI {
             SetLayer(go, content.gameObject.layer);
             var field = go.GetComponent<TMP_InputField>();
             foreach (var t in go.GetComponentsInChildren<TextMeshProUGUI>(true)) {
-                if (style.bodyFont != null) t.font = style.bodyFont;
                 t.alignment = TextAlignmentOptions.MidlineLeft;
-                t.color = PaletteEditorStyle.FieldText;
                 t.enableWordWrapping = false;
             }
             var ph = field.placeholder as TextMeshProUGUI;
-            if (ph != null) {
-                ph.text = placeholder;
-                ph.color = new Color(UIStyle.Ink.r, UIStyle.Ink.g, UIStyle.Ink.b, 0.45f);
-            }
+            if (ph != null) ph.text = placeholder;
+            UIFactory.SkinInputField(field, style);
             field.contentType = type;
             field.lineType = TMP_InputField.LineType.SingleLine;
             field.characterLimit = limit;
@@ -457,10 +476,7 @@ namespace YAFE.UI {
             go.transform.SetParent(content, false);
             SetLayer(go, content.gameObject.layer);
             var d = go.GetComponent<TMP_Dropdown>();
-            foreach (var t in go.GetComponentsInChildren<TextMeshProUGUI>(true)) {
-                if (style.bodyFont != null) t.font = style.bodyFont;
-                t.color = PaletteEditorStyle.FieldText;
-            }
+            OptionsPanel.SkinDropdown(d, style);
             d.ClearOptions();
             return d;
         }
@@ -474,7 +490,7 @@ namespace YAFE.UI {
             r.label = MakeText("Palette " + caption + " Label", caption, TextAlignmentOptions.MidlineLeft);
             r.sliderRt = UIFactory.CreateRect("Palette " + caption + " Slider", content);
             // Transparent hit area: the full row height takes the pointer (touch).
-            UIFactory.AddImage(r.sliderRt, new Color(0f, 0f, 0f, 0f));
+            UIFactory.AddImage(r.sliderRt, UIStyle.Clear);
             r.track = UIFactory.CreateRect("Track", r.sliderRt);
             r.tex = NewTexture("YAFE palette editor " + caption, 64, 1, TextureWrapMode.Clamp);
             var trackImage = r.track.gameObject.AddComponent<RawImage>();
@@ -482,10 +498,10 @@ namespace YAFE.UI {
             trackImage.raycastTarget = false;
             r.area = UIFactory.CreateRect("Handle Slide Area", r.sliderRt);
             r.handle = UIFactory.CreateRect("Handle", r.area);
-            var outer = UIFactory.AddImage(r.handle, UIStyle.Ink, style.uiSprite, false);
+            var outer = UIFactory.AddImage(r.handle, UIStyle.InkOnLight, style.uiSprite, false);
             var inner = UIFactory.CreateRect("Inner", r.handle);
             UIFactory.Stretch(inner, 3f, 3f, 3f, 3f);
-            var innerImage = UIFactory.AddImage(inner, Color.white, style.uiSprite, false);
+            var innerImage = UIFactory.AddImage(inner, UIStyle.TextPrimary, style.uiSprite, false);
             r.slider = r.sliderRt.gameObject.AddComponent<Slider>();
             r.slider.direction = Slider.Direction.LeftToRight;
             r.slider.minValue = 0f;
@@ -504,9 +520,9 @@ namespace YAFE.UI {
             var h = new StopHandle();
             h.root = UIFactory.CreateRect("Palette Stop " + index.ToString(CultureInfo.InvariantCulture), stopsRect);
             // The root is the hit area (at least the touch size), the border is the visible handle.
-            UIFactory.AddImage(h.root, new Color(0f, 0f, 0f, 0f));
+            UIFactory.AddImage(h.root, UIStyle.Clear);
             h.border = UIFactory.CreateRect("Border", h.root);
-            h.borderImage = UIFactory.AddImage(h.border, Color.white, style.uiSprite, false);
+            h.borderImage = UIFactory.AddImage(h.border, UIStyle.TextPrimary, style.uiSprite, false);
             var fillRt = UIFactory.CreateRect("Fill", h.border);
             UIFactory.Stretch(fillRt, 4f, 4f, 4f, 4f);
             h.fill = UIFactory.AddImage(fillRt, Color.black, style.uiSprite, false);
@@ -573,6 +589,24 @@ namespace YAFE.UI {
             float margin = Mathf.Max(8f, m.margin);
             bool wide = safe.x > safe.y * 1.15f;
 
+            // Text sizes: the type tokens (title, body, small); no auto size.
+            UIStyle.Type(titleText, style, Mathf.Round(font * UIStyle.TypeTitle), PaletteEditorStyle.Text, true);
+            foreach (var t in new[] { nameLabel, stopLabel, colourLabel, previewLabel, hsv[0].label, hsv[1].label, hsv[2].label }) {
+                UIStyle.Type(t, style, font, PaletteEditorStyle.Text);
+            }
+            UIStyle.Type(statusText, style, Mathf.Round(font * UIStyle.TypeSmall), statusText.color);
+            foreach (var t in buttonLabels) UIStyle.Type(t, style, font, t.color, true);
+            foreach (var i in buttonIcons) i.rectTransform.sizeDelta = new Vector2(Mathf.Round(font * 1.1f), Mathf.Round(font * 1.1f));
+            var closeIcon = closeRt.Find("Icon") as RectTransform;
+            if (closeIcon != null) {
+                closeIcon.anchorMin = closeIcon.anchorMax = new Vector2(0.5f, 0.5f);
+                closeIcon.sizeDelta = new Vector2(Mathf.Round(font * 1.1f), Mathf.Round(font * 1.1f));
+            }
+            foreach (var f in new[] { nameField, positionField, hexField }) f.pointSize = font;
+            LayoutDropdown(listDropdown);
+            // Width of the widest text a label or button shows, so no text is cut (no auto size).
+            System.Func<TMP_Text, string, float> fit = (lt, sample) => Mathf.Ceil(lt.GetPreferredValues(sample).x);
+
             float cardW, cardH = Mathf.Max(row * 4f, safe.y - 2f * margin);
             if (wide) {
                 // Right side of the page: the left view stays visible behind the dimmed background.
@@ -596,7 +630,7 @@ namespace YAFE.UI {
             float hit = Mathf.Max(handleWidth * 1.3f, rc.MinTouchUnits * 0.8f);
 
             // Title and Close.
-            float closeW = Mathf.Max(button, font * 4.2f);
+            float closeW = row;
             Put(titleText, x, y, W - closeW - gap, row);
             Put(closeRt, x + W - closeW, y, closeW, row);
             y += row + gap;
@@ -636,7 +670,9 @@ namespace YAFE.UI {
             float colW = wide ? Mathf.Round((W - gap) * 0.56f) : W;
             float yCol = y;
             float posW = Mathf.Max(font * 4.2f, row * 1.6f);
-            float labelW = Mathf.Max(font * 5.4f, row * 1.8f);
+            int most = PaletteGradient.MaxStops;
+            float labelW = Mathf.Max(font * 5.4f, row * 1.8f,
+                fit(stopLabel, "Stop " + most.ToString(CultureInfo.InvariantCulture) + " of " + most.ToString(CultureInfo.InvariantCulture)) + gap);
             float addW = Mathf.Max(font * 5.2f, row * 1.8f);
             float oneLine = 2f * small + labelW + posW + 2f * addW + 5f * gap;
             if (oneLine <= colW) {
@@ -661,7 +697,8 @@ namespace YAFE.UI {
                 yCol += row + gap;
             }
 
-            float captionW = Mathf.Max(font * 6.4f, row * 2f);
+            float captionW = Mathf.Max(font * 6.4f, row * 2f, fit(colourLabel, colourLabel.text) + gap,
+                fit(hsv[0].label, "Hue 360") + gap, fit(hsv[1].label, "Saturation 100%") + gap, fit(hsv[2].label, "Brightness 100%") + gap);
             Put(colourLabel, x, yCol, captionW, row);
             Put(swatch.transform.parent, x + captionW + gap, yCol, Mathf.Max(row * 1.4f, font * 3f), row);
             float hexX = x + captionW + 2f * gap + Mathf.Max(row * 1.4f, font * 3f);
@@ -685,8 +722,19 @@ namespace YAFE.UI {
                 yCol += row + gap;
             }
 
+            var actions = new[] { saveButton, revertButton, deleteButton, importButton, exportButton, exportAllButton };
+            // 6, 3 or 2 buttons per row: as many as fit with their labels whole.
+            float need = font * 4f;
+            foreach (var a in actions) {
+                var l = a.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (l != null) need = Mathf.Max(need, fit(l, l.text) + 2f * Mathf.Max(8f, pad));
+            }
+            int perRow = wide && (W - 5f * gap) / 6f >= need ? 6 : (W - 2f * gap) / 3f >= need ? 3 : 2;
+            int actionRows = (actions.Length + perRow - 1) / perRow;
+
             // Preview: right column (wide) or below the colour (narrow), aspect of the preview image.
             float aspect = PreviewWidth / (float)PreviewHeight;
+            Rect statusSlot = Rect.zero;
             if (wide) {
                 float px = x + colW + gap, pw = W - colW - gap;
                 float labelH = font * 1.3f;
@@ -694,61 +742,88 @@ namespace YAFE.UI {
                 float ph = Mathf.Min(yCol - y - gap - labelH, pw / aspect);
                 float iw = ph * aspect;
                 Put(previewImage, px + (pw - iw) * 0.5f, y + labelH, iw, ph);
+                // The free part of the right column, under the preview, down to the last slider.
+                float top = y + labelH + ph + gap;
+                statusSlot = new Rect(px, top, pw, yCol - gap - top);
                 y = Mathf.Max(yCol, y + labelH + ph + gap);
             } else {
                 y = yCol;
                 float labelH = font * 1.3f;
-                // What is left for the preview when the status and the two button rows fit too.
-                float rest = cardH - y - pad - labelH - (row * 1.3f + gap) - 2f * (row + gap);
-                float ph = Mathf.Clamp(rest, row * 1.6f, W / aspect);
+                // What is left for the preview when the status and the button rows fit too. When even the smallest
+                // preview does not fit, the controls scroll anyway: the preview then has the width of the card.
+                float rest = cardH - y - pad - labelH - (row * 1.3f + gap) - actionRows * (row + gap);
+                float ph = rest < row * 1.6f ? W / aspect : Mathf.Min(rest, W / aspect);
                 float iw = ph * aspect;
                 Put(previewLabel, x, y, W, labelH);
                 Put(previewImage, x + (W - iw) * 0.5f, y + labelH, iw, ph);
                 y += labelH + ph + gap;
             }
 
-            float statusH = wide ? row : row * 1.3f;
-            Put(statusText, x, y, W, statusH);
-            y += statusH + gap;
+            // Status: under the preview when two lines fit there (wide), else a full-width row above the actions.
+            // The wide card then needs one row less and fits a 1280 x 800 screen with touch-size rows.
+            // When the card is lower than its content, a footer stays at the bottom of the card: the status (two
+            // lines) and the first action row (Save, Revert...). The other action rows go at the end of the controls,
+            // which scroll above the footer: a phone reaches Save without a scroll. A footer that would take more
+            // than 40 % of the card (a very low card) scrolls with the rest.
+            float contentH = y - gap;   // bottom of the preview (or of the sliders)
+            bool statusInSlot = statusSlot.height >= 2f * Mathf.Ceil(statusText.fontSize * 1.4f);
+            float rowStatusH = wide ? row : row * 1.3f, twoLines = 2f * Mathf.Ceil(statusText.fontSize * 1.4f);
+            float fullFooter = gap + (statusInSlot ? 0f : rowStatusH + gap) + actionRows * (row + gap) - gap + pad;
+            float shortFooter = gap + (statusInSlot ? 0f : twoLines + gap) + row + pad;
+            bool sticky = contentH + fullFooter > cardH && shortFooter <= cardH * 0.4f;
+            float statusH = statusInSlot ? 0f : (sticky ? twoLines : rowStatusH);
+            float footerH = sticky ? shortFooter : fullFooter;
+            int footRows = sticky ? 1 : actionRows;
+            Transform below = sticky ? (Transform)footer : content;
+            float by = sticky ? 0f : contentH;   // top of the footer part in its parent
 
-            var actions = new[] { saveButton, revertButton, deleteButton, importButton, exportButton, exportAllButton };
-            int perRow = wide && (W - 5f * gap) / 6f >= font * 5.4f ? 6 : 3;
+            statusText.overflowMode = TextOverflowModes.Ellipsis;
+            if (statusInSlot) {
+                statusText.transform.SetParent(content, false);
+                statusText.alignment = TextAlignmentOptions.TopLeft;
+                Put(statusText, statusSlot.x, statusSlot.y, statusSlot.width, statusSlot.height);
+            } else {
+                statusText.transform.SetParent(below, false);
+                statusText.alignment = TextAlignmentOptions.MidlineLeft;
+                Put(statusText, x, by + gap, W, statusH);
+            }
+            float ay = by + gap + (statusInSlot ? 0f : statusH + gap);
             float bw = (W - (perRow - 1) * gap) / perRow;
             for (int i = 0; i < actions.Length; i++) {
                 int r = i / perRow, c = i % perRow;
-                Put(actions[i], x + c * (bw + gap), y + r * (row + gap), bw, row);
+                bool inFooter = r < footRows;
+                actions[i].transform.SetParent(inFooter ? below : content, false);
+                float ry = inFooter ? ay + r * (row + gap) : contentH + gap + (r - footRows) * (row + gap);
+                Put(actions[i], x + c * (bw + gap), ry, bw, row);
             }
-            y += (actions.Length / perRow) * (row + gap) - gap;
-            content.sizeDelta = new Vector2(0f, y + pad);
-            // The card is as high as its content (it scrolls when the screen is lower). In the narrow layout the
-            // preview takes the free height first, up to the width of the card.
-            if (y + pad < cardH) card.sizeDelta = new Vector2(cardW, y + pad);
 
-            // Text sizes.
-            foreach (var t in new[] { titleText }) { t.fontSizeMax = font * 1.25f; t.fontSizeMin = Mathf.Max(12f, font * 0.7f); }
-            foreach (var t in new[] { nameLabel, stopLabel, colourLabel, previewLabel, hsv[0].label, hsv[1].label, hsv[2].label }) {
-                t.fontSizeMax = font * 0.95f;
-                t.fontSizeMin = Mathf.Max(11f, font * 0.6f);
+            // The card is as high as its content (and footer), at most the screen. In the narrow layout the
+            // preview takes the free height first, up to the width of the card.
+            if (sticky) {
+                int extra = actionRows - footRows;
+                float scrollH = contentH + (extra > 0 ? extra * (row + gap) : 0f) + gap;
+                footer.sizeDelta = new Vector2(0f, footerH);
+                viewportRt.offsetMin = new Vector2(0f, footerH);
+                content.sizeDelta = new Vector2(0f, scrollH);
+                card.sizeDelta = new Vector2(cardW, Mathf.Min(cardH, scrollH + footerH));
+                footerLine.gameObject.SetActive(scrollH + footerH > cardH + 0.5f);
+            } else {
+                float total = contentH + footerH;
+                footer.sizeDelta = Vector2.zero;
+                viewportRt.offsetMin = Vector2.zero;
+                content.sizeDelta = new Vector2(0f, total);
+                card.sizeDelta = new Vector2(cardW, Mathf.Min(cardH, total));
+                footerLine.gameObject.SetActive(false);
             }
-            statusText.enableAutoSizing = true;
-            statusText.fontSizeMax = font * 0.85f;
-            statusText.fontSizeMin = Mathf.Max(11f, font * 0.55f);
-            foreach (var t in buttonLabels) {
-                t.fontSizeMax = font * 0.9f;
-                t.fontSizeMin = Mathf.Max(11f, font * 0.55f);
-            }
-            foreach (var f in new[] { nameField, positionField, hexField }) f.pointSize = font * 0.9f;
-            LayoutDropdown(listDropdown);
         }
 
         float hitWidth = 40f;
 
         void LayoutDropdown(TMP_Dropdown d) {
             // As OptionsPanel.DropdownRow.ApplyMetrics.
-            d.captionText.enableAutoSizing = true;
-            d.captionText.fontSizeMax = font * 0.9f;
-            d.captionText.fontSizeMin = Mathf.Max(11f, font * 0.55f);
-            if (d.itemText != null) d.itemText.fontSize = font * 0.9f;
+            UIStyle.Type(d.captionText, style, font, UIStyle.TextPrimary);
+            d.captionText.overflowMode = TextOverflowModes.Ellipsis;
+            if (d.itemText != null) UIStyle.Type(d.itemText, style, font, UIStyle.TextPrimary);
             float itemH = row * 0.9f;
             var item = d.template.Find("Viewport/Content/Item") as RectTransform;
             if (item != null) item.sizeDelta = new Vector2(item.sizeDelta.x, itemH);
@@ -851,7 +926,7 @@ namespace YAFE.UI {
                 h.border.anchoredPosition = Vector2.zero;
                 h.border.sizeDelta = selected ? new Vector2(handleWidth * 1.2f, handleHeight)
                                               : new Vector2(handleWidth, handleHeight * 0.8f);
-                h.borderImage.color = selected ? PaletteEditorStyle.Selected : Color.white;
+                h.borderImage.color = selected ? PaletteEditorStyle.Selected : UIStyle.TextPrimary;
                 h.fill.color = stop.Color;
             }
             if (Session.Selected >= 0 && Session.Selected < w.Count) {

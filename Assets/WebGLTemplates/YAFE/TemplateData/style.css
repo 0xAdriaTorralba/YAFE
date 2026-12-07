@@ -1,9 +1,19 @@
-html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1c2b5a; }
+/* YAFE WebGL page. Colours and sizes are the UIStyle tokens (Assets/YAFE/UI/DESIGN.md):
+   Ground #0E1631, Raised #26386F, TextPrimary #F3F5FC, TextSecondary #AEB9DD, Accent #5ED6CA,
+   Danger #B3261E, Warning #F5BD62 with InkOnLight #16204A. Spacing on a 4/8 grid. */
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0e1631; }
 body { position: fixed; inset: 0; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; }
 #unity-container { position: absolute; inset: 0; }
-#unity-canvas { display: block; width: 100%; height: 100%; background: #1c2b5a; outline: none; }
-#unity-loading-bar { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; text-align: center; font-family: sans-serif; color: #e8ecf8; }
-#unity-loading-title { font-size: 20px; letter-spacing: 0.08em; margin-bottom: 12px; }
-#unity-progress-bar-empty { width: 141px; height: 18px; margin: 0 auto; background: url('progress-bar-empty-dark.png') no-repeat center; }
-#unity-progress-bar-full { width: 0%; height: 18px; background: url('progress-bar-full-dark.png') no-repeat center; }
-#unity-warning { position: absolute; left: 50%; top: 5%; transform: translate(-50%); background: white; padding: 10px; display: none; font-family: sans-serif; max-width: 90%; }
+#unity-canvas { display: block; width: 100%; height: 100%; background: #0e1631; outline: none; }
+#unity-loading-bar { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; width: 240px;
+  text-align: center; font-family: Ubuntu, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #f3f5fc; }
+#unity-loading-title { font-size: 32px; font-weight: 500; letter-spacing: 0.08em; line-height: 40px; }
+#unity-loading-subtitle { font-size: 14px; line-height: 20px; color: #aeb9dd; margin-bottom: 24px; }
+#unity-progress-bar-empty { height: 4px; background: #26386f; border-radius: 2px; overflow: hidden; }
+#unity-progress-bar-full { width: 0%; height: 100%; background: #5ed6ca; }
+#unity-loading-status { margin-top: 12px; font-size: 13px; line-height: 16px; color: #aeb9dd; font-variant-numeric: tabular-nums; }
+#unity-warning { position: absolute; left: 50%; top: 16px; transform: translate(-50%); display: none; max-width: 90%;
+  font-family: Ubuntu, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; line-height: 20px; }
+#unity-warning .banner { padding: 8px 16px; margin-bottom: 8px; border-radius: 4px; background: #26386f; color: #f3f5fc; }
+#unity-warning .banner.error { background: #b3261e; color: #f3f5fc; }
+#unity-warning .banner.warning { background: #f5bd62; color: #16204a; }

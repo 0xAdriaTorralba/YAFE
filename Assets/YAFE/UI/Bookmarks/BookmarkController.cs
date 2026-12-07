@@ -494,11 +494,14 @@ namespace YAFE.UI {
             if (ResponsiveLayout.Instance == null || ResponsiveCanvas.Instance == null || !EnsureOverlay()) return;
             if (toast == null) {
                 toast = UIFactory.CreateRect("YAFE Bookmarks Toast", Overlay.Root.parent);
-                UIFactory.AddImage(toast, new Color(0.03f, 0.07f, 0.15f, 0.94f), style.uiSprite, false);
+                UIFactory.AddImage(toast, UIStyle.Ground, style.uiSprite, false);
+                var edge = UIFactory.CreateRect("Edge", toast);
+                UIFactory.Stretch(edge);
+                UIFactory.AddImage(edge, UIStyle.Border, Sprites.Outline(UIStyle.RadiusSmall, 1f), false);
                 toastGroup = toast.gameObject.AddComponent<CanvasGroup>();
                 toastGroup.blocksRaycasts = false;
                 toastGroup.interactable = false;
-                toastText = UIFactory.CreateText("Text", toast, "", style, 24f, Color.white, TextAlignmentOptions.Center);
+                toastText = UIFactory.CreateText("Text", toast, "", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
                 UIFactory.Stretch(toastText.rectTransform, ToastPad, 0f, ToastPad, 0f);
                 toastText.richText = false;
             }
