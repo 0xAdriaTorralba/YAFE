@@ -153,9 +153,10 @@ namespace YAFE.UI {
             return true;
         }
 
-        /// Adds the palettes of a file. A palette that is in the list with the same name and the same stops is not
-        /// added again. Another palette with a used name gets a new name. Returns the number of palettes added;
-        /// 'firstAdded' is the index of the first one (or of the equal palette that was there), or -1.
+        /// Adds the palettes of a file. A palette that is in the list with the same stops and the same name (or the
+        /// name with a number, "Name 2", that an earlier import of the same file gave it) is not added again. Another
+        /// palette with a used name gets a new name. Returns the number of palettes added; 'firstAdded' is the index
+        /// of the first one (or of the equal palette that was there), or -1.
         public int Import(IList<PaletteGradient> list, out int notAdded, out int firstAdded) {
             notAdded = 0;
             firstAdded = -1;
@@ -165,8 +166,8 @@ namespace YAFE.UI {
                 if (source == null || source.Count < PaletteGradient.MinStops) { notAdded++; continue; }
                 var g = source.Clone();
                 g.name = PaletteGradient.CleanName(g.name);
-                int same = IndexOf(g.name);
-                if (same >= 0 && palettes[same].SameStopsAs(g)) {
+                int same = IndexOfImported(g);
+                if (same >= 0) {
                     if (firstAdded < 0) firstAdded = same;
                     continue;
                 }
@@ -181,6 +182,28 @@ namespace YAFE.UI {
                 Notify(null, null);
             }
             return added;
+        }
+
+        // A palette with the stops of g whose name is the name of g, or that name with a number ("Name 2").
+        int IndexOfImported(PaletteGradient g) {
+            for (int i = 0; i < palettes.Count; i++) {
+                if (palettes[i].SameStopsAs(g) && SameOrNumberedName(palettes[i].name, g.name)) return i;
+            }
+            return -1;
+        }
+
+        static bool SameOrNumberedName(string existing, string wanted) {
+            if (string.Equals(existing, wanted, StringComparison.OrdinalIgnoreCase)) return true;
+            int space = existing.LastIndexOf(' ');
+            if (space <= 0 || space == existing.Length - 1) return false;
+            for (int k = space + 1; k < existing.Length; k++) {
+                if (existing[k] < '0' || existing[k] > '9') return false;
+            }
+            string stem = existing.Substring(0, space).TrimEnd();
+            if (string.Equals(stem, wanted, StringComparison.OrdinalIgnoreCase)) return true;
+            // UniqueName shortens a long name to make room for the number.
+            return existing.Length >= PaletteGradient.MaxNameLength - 1 && stem.Length > 0 && wanted.Length > stem.Length
+                && wanted.StartsWith(stem, StringComparison.OrdinalIgnoreCase);
         }
 
         /// The JSON text of one palette, or of all palettes (index -1).

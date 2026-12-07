@@ -108,6 +108,11 @@ var YAFEPaletteFilesLib = {
   // 1 when the main pointer of the device is coarse (a finger).
   YAFE_Palette_CoarsePointer: function () {
     return window.matchMedia && window.matchMedia("(pointer: coarse)").matches ? 1 : 0;
+  },
+
+  // Device pixels for one CSS pixel (the browser check converts Unity screen points to page points with it).
+  YAFE_Palette_PixelRatio: function () {
+    return window.devicePixelRatio || 1;
   }
 };
 

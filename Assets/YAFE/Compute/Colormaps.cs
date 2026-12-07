@@ -60,6 +60,14 @@ namespace YAFE.Compute {
         /// Colormaps.CustomDensity, offset 0). Keep in sync with shadeLut in YAFEFractalWorkers.jslib.
         /// </summary>
         public Color32 Shade(double count) {
+            return ShadeTable(colors, count);
+        }
+
+        /// <summary>
+        /// <see cref="Shade"/> for any table of <see cref="Size"/> colours, also one that is not registered (the
+        /// preview of the palette editor uses it for a palette that is not saved yet).
+        /// </summary>
+        public static Color32 ShadeTable(Color32[] table, double count) {
             double t = count * Colormaps.CustomDensity;
             t -= Math.Floor(t);
             if (!(t >= 0.0) || t >= 1.0) t = 0.0;   // NaN, infinity and the rounding case t == 1
@@ -68,7 +76,7 @@ namespace YAFE.Compute {
             double f = x - fl;
             int i0 = ((int) fl) & 255;              // fl is -1 .. 255; -1 is entry 255
             int i1 = (i0 + 1) & 255;
-            Color32 a = colors[i0], b = colors[i1];
+            Color32 a = table[i0], b = table[i1];
             return new Color32((byte) Math.Floor(a.r + (b.r - a.r) * f + 0.5),
                                (byte) Math.Floor(a.g + (b.g - a.g) * f + 0.5),
                                (byte) Math.Floor(a.b + (b.b - a.b) * f + 0.5), 255);
