@@ -63,6 +63,7 @@ namespace YAFE.UI {
         }
 
         sealed class PendingPrompt {
+            public TMP_InputField field;
             public string message;
             public Func<string> current;
             public Action<string> apply;
@@ -99,6 +100,11 @@ namespace YAFE.UI {
         // Drag of a stop handle: offset between the pointer and the stop, in phase units.
         float dragOffset;
         PendingPrompt pendingPrompt;
+        // The field of the last browser prompt and when the prompt closed (see WirePrompt).
+        TMP_InputField promptField;
+        int promptClosedFrame = -1000;
+        float promptClosedTime = -1000f;
+        bool dropPromptSelection;
 
         // ------------------------------------------------------------------ open and close
 
@@ -205,6 +211,14 @@ namespace YAFE.UI {
             if (rc != null && rc.Version != layoutVersion) {
                 Layout();
                 Refresh(true);
+            }
+            if (dropPromptSelection) {
+                dropPromptSelection = false;
+                if (promptField != null) {
+                    promptField.DeactivateInputField();
+                    var es = EventSystem.current;
+                    if (es != null && es.currentSelectedGameObject == promptField.gameObject) es.SetSelectedGameObject(null);
+                }
             }
             if (pendingPrompt != null) RunPrompt();
             HandleKeys();
@@ -506,7 +520,15 @@ namespace YAFE.UI {
         void WirePrompt(TMP_InputField field, string message, Func<string> current, Action<string> apply) {
             field.onSelect.AddListener(_ => {
                 if (!PaletteFiles.UsesPrompt) return;
-                pendingPrompt = new PendingPrompt { message = message, current = current, apply = apply };
+                // The browser prompt blocks the page, so the end of the tap that opened it (pointer up, click) comes
+                // after the prompt, and the field selects itself again. That is not a new tap: no second prompt. The
+                // selection is dropped in the next Update (not here: the event system is still selecting).
+                if (field == promptField && (Time.frameCount - promptClosedFrame <= 10
+                                             || Time.realtimeSinceStartup - promptClosedTime < 0.5f)) {
+                    dropPromptSelection = true;
+                    return;
+                }
+                pendingPrompt = new PendingPrompt { field = field, message = message, current = current, apply = apply };
             });
         }
 
@@ -515,6 +537,9 @@ namespace YAFE.UI {
             pendingPrompt = null;
             if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
             string answer = PaletteFiles.Prompt(p.message, p.current());
+            promptField = p.field;
+            promptClosedFrame = Time.frameCount;
+            promptClosedTime = Time.realtimeSinceStartup;
             if (answer != null) Guard(() => p.apply(answer));
             Refresh(true);
         }
@@ -695,6 +720,9 @@ namespace YAFE.UI {
             }
             y += (actions.Length / perRow) * (row + gap) - gap;
             content.sizeDelta = new Vector2(0f, y + pad);
+            // The card is as high as its content (it scrolls when the screen is lower). In the narrow layout the
+            // preview takes the free height first, up to the width of the card.
+            if (y + pad < cardH) card.sizeDelta = new Vector2(cardW, y + pad);
 
             // Text sizes.
             foreach (var t in new[] { titleText }) { t.fontSizeMax = font * 1.25f; t.fontSizeMin = Mathf.Max(12f, font * 0.7f); }
