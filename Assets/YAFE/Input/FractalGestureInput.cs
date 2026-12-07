@@ -23,13 +23,23 @@ namespace YAFE.Input {
         bool RenderFinished { get; }
         // Texture shown by the view (CPU views; null for GPU views).
         Texture CurrentTexture { get; }
+        // CPU views, 0 for GPU views. Number of the render started last, and of the render whose image the texture
+        // shows now (a progressive render shows coarse images before its final image).
+        int RenderSerial { get; }
+        int ImageSerial { get; }
+        // Block size of the image in the texture: 1 = full resolution, more = a coarse pass.
+        int ImageBlock { get; }
+        // Changes when the image in the texture is of another fractal (a parameter other than the window changed).
+        int ImageContent { get; }
+        // Window of the image in the texture. False when the texture has no image.
+        bool TryGetImageWindow(out ViewWindow w);
     }
 
     // CPU views: InterfaceController owns the render parameters and the text fields.
     public class CpuViewTarget : IFractalViewTarget {
         readonly InterfaceController controller;
-        readonly Fractal fractal;
-        public CpuViewTarget(InterfaceController controller, Fractal fractal) { this.controller = controller; this.fractal = fractal; }
+        readonly FractalCPU fractal;
+        public CpuViewTarget(InterfaceController controller, FractalCPU fractal) { this.controller = controller; this.fractal = fractal; }
         public ViewWindow GetWindow() { return new ViewWindow(fractal.rp.panX, fractal.rp.panY, fractal.rp.xmax, fractal.rp.ymax); }
         public void SetWindow(ViewWindow w, bool final) { if (final) controller.SetViewWindow(fractal, w.cx, w.cy, w.hx, w.hy); }
         public bool LiveUpdates { get { return false; } }
@@ -44,6 +54,15 @@ namespace YAFE.Input {
                 var img = fractal.rp.fractalImage;
                 return img != null && img.sprite != null ? img.sprite.texture : null;
             }
+        }
+        public int RenderSerial { get { return fractal.RenderSerial; } }
+        public int ImageSerial { get { return fractal.ImageSerial; } }
+        public int ImageBlock { get { return fractal.ImageBlock; } }
+        public int ImageContent { get { return fractal.ImageContent; } }
+        public bool TryGetImageWindow(out ViewWindow w) {
+            bool has = fractal.TryGetImageWindow(out double cx, out double cy, out double hx, out double hy);
+            w = new ViewWindow(cx, cy, hx, hy);
+            return has;
         }
     }
 
@@ -79,6 +98,11 @@ namespace YAFE.Input {
         public ViewWindow ClampWindow(ViewWindow w) { return GestureMath.ClampWindow(w, camera.MinZoom, 2.0, 2.0); }
         public bool RenderFinished { get { return true; } }
         public Texture CurrentTexture { get { return null; } }
+        public int RenderSerial { get { return 0; } }
+        public int ImageSerial { get { return 0; } }
+        public int ImageBlock { get { return 1; } }
+        public int ImageContent { get { return 0; } }
+        public bool TryGetImageWindow(out ViewWindow w) { w = GetDisplayedWindow(); return false; }
     }
 
     // Touch, wheel/trackpad and middle-drag input for one 2D fractal view.
@@ -88,9 +112,17 @@ namespace YAFE.Input {
     //  - middle mouse drag: pan
     // Existing mouse and keyboard controls stay in InterfaceController / CameraMovementController.
     //
-    // CPU views redraw once per change. While a gesture runs they show a preview: a copy of the last image, moved
-    // and scaled inside a clipped child of the view. The view RectTransform itself never moves, so pointer
-    // coordinates always use the fixed view geometry. The preview stays until the new render has finished.
+    // CPU views redraw once per change. While a gesture runs they show a preview: copies of earlier images ("layers"),
+    // moved and scaled inside a clipped child of the view. The view RectTransform itself never moves, so pointer
+    // coordinates always use the fixed view geometry.
+    //
+    // After the gesture the render of the new window starts. It is progressive: its texture shows a coarse image first
+    // and then finer ones. As soon as the texture shows the new window, it is drawn under the layers, so the parts of
+    // the view that no layer covers fill at once. A layer is removed when the render shows at least its detail, and
+    // all layers are removed when the render has finished. So the view never shows less detail than it has.
+    // There are two layers at most. The front layer is the image that shows more detail on the window on screen; the
+    // back layer is a coarser image that covers more of it (for example a coarse pass of a render that the next
+    // gesture cut off).
     [RequireComponent(typeof(RectTransform))]
     public class FractalGestureInput : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler {
 
@@ -100,9 +132,12 @@ namespace YAFE.Input {
         public float tapSlop = 20f;
         public float doubleTapDistance = 50f;
         public float minPinchDistance = GestureMath.MinPinchDistance;
-        // Preview hold after a commit: released when the render that started has finished, or after this time
-        // when no render starts (an unchanged view does not redraw).
+        // Preview hold after a commit: released by the image of the render that started, or after this time
+        // when no render starts.
         public float renderStartTimeout = 1f;
+        // A layer is removed when the render under it shows at least the detail of the layer. The render may be this
+        // many times coarser. 0 keeps the layers until the render has finished.
+        public float previewDetailSlack = 1.4f;
 
         public bool IsPreviewing { get { return previewRoot != null && previewRoot.gameObject.activeSelf; } }
 
@@ -135,15 +170,24 @@ namespace YAFE.Input {
 
         // CPU preview.
         private RectTransform previewRoot;
-        private RawImage previewImage;
-        private Texture2D previewTexture;
         private Graphic viewGraphic;
-        private ViewWindow previewWindow;     // window the preview image was rendered for
-        private ViewWindow shownWindow;       // window the preview image is placed for now
-        private ViewWindow renderedWindow;    // window of the last finished CPU render
-        private bool hasRenderedWindow;
-        private bool holdingPreview;          // committed; waiting for the new render
-        private bool sawRenderBusy;
+        private bool viewHidden;              // the view graphic is hidden (alpha 0) while the layers replace it
+        private RawImage previewImage;        // front layer
+        private Texture2D previewTexture;
+        private ViewWindow previewWindow;     // window the front image was rendered for
+        private int previewBlock = 1;         // block size of the front image (1 = full resolution)
+        private int previewSerial;            // render the front image came from
+        private int previewContent;           // fractal of the layers (IFractalViewTarget.ImageContent)
+        private RawImage underlayImage;       // back layer (optional)
+        private Texture2D underlayTexture;
+        private ViewWindow underlayWindow;
+        private int underlayBlock = 1;
+        private int underlaySerial;
+        private bool underlayActive;
+        private ViewWindow shownWindow;       // window the layers are placed for now
+        private bool holdingPreview;          // the gesture has ended; the layers wait for the render
+        private bool sawRenderBusy;           // a render started after the commit
+        private int holdSerial;               // number of the last render before the commit
         private float holdStart;
 
         // Raised after a tap on a Mandelbrot view picked a new Julia constant.
@@ -198,6 +242,7 @@ namespace YAFE.Input {
 
         void OnDestroy() {
             if (previewTexture != null) Destroy(previewTexture);
+            if (underlayTexture != null) Destroy(underlayTexture);
         }
 
         // View coordinates (0..1, origin bottom-left) of a screen point, from the fixed view geometry.
@@ -371,8 +416,7 @@ namespace YAFE.Input {
                 currentWindow = w;
                 if (!target.LiveUpdates) Show(w);
                 gestureActive = false;
-                if (!target.LiveUpdates) HoldPreviewForRender();
-                target.SetWindow(w, true);
+                Commit(w);
                 return;
             }
             lastTapTime = now;
@@ -461,64 +505,167 @@ namespace YAFE.Input {
             gestureActive = false;
             bool changed = GestureMath.WindowChanged(startWindow, currentWindow);
             if (commit && changed) {
-                if (!target.LiveUpdates) HoldPreviewForRender();
-                target.SetWindow(currentWindow, true);
+                Commit(currentWindow);
             } else if (!target.LiveUpdates) {
-                ReleasePreview();
+                // Nothing to redraw. When a render still runs (the gesture began before the image of the last commit
+                // was complete), the layers stay until that render shows their detail.
+                if (IsPreviewing && !target.RenderFinished) ResumeHold();
+                else ReleasePreview();
             }
+        }
+
+        // Makes the window final. CPU views start a render; the layers stay until that render shows their detail.
+        void Commit(ViewWindow w) {
+            if (target.LiveUpdates) {
+                target.SetWindow(w, true);
+                return;
+            }
+            HoldPreviewForRender();
+            target.SetWindow(w, true);
+            if (!holdingPreview) return;
+            if (target.RenderSerial != holdSerial) sawRenderBusy = true;
+            // The view can round or limit the window. Place the layers for the window that is rendered.
+            PlacePreview(target.GetWindow());
         }
 
         // ---- CPU preview ----
 
-        // Remembers the window of each finished render (the image on screen shows that window).
+        // Keeps the layers in step with the renders of the view.
         void TrackRender() {
-            if (target.LiveUpdates) return;
-            bool finished = target.RenderFinished;
-            if (finished && !holdingPreview) {
-                renderedWindow = target.GetWindow();
-                hasRenderedWindow = true;
+            if (target.LiveUpdates || !IsPreviewing) return;
+            if (viewGraphic != null) {
+                // Keep the view graphic as this component set it (other code can reset the renderer alpha).
+                float alpha = viewHidden ? 0f : 1f;
+                if (viewGraphic.canvasRenderer.GetAlpha() != alpha) viewGraphic.canvasRenderer.SetAlpha(alpha);
             }
-            if (!holdingPreview) return;
-            if (!finished) sawRenderBusy = true;
-            float held = Time.unscaledTime - holdStart;
-            // Once the render has started, only its end releases the preview (a slow render keeps it).
-            // The time limit is only for a commit that started no render.
-            bool release = sawRenderBusy ? finished : held > renderStartTimeout;
-            if (release) {
-                if (finished) {
-                    renderedWindow = target.GetWindow();
-                    hasRenderedWindow = true;
-                }
+            if (!holdingPreview) {
+                // A gesture runs and the view texture is hidden. Its render can go on: keep its image in a layer.
+                SyncLayers();
+                return;
+            }
+            int renderSerial = target.RenderSerial;
+            if (renderSerial != holdSerial) sawRenderBusy = true;
+            if (!sawRenderBusy) {
+                // The time limit is only for a commit that started no render.
+                if (Time.unscaledTime - holdStart > renderStartTimeout) ReleasePreview();
+                return;
+            }
+            // Once the render has started, only its image releases the layers (a slow render keeps them).
+            if (target.ImageSerial != renderSerial || !target.TryGetImageWindow(out ViewWindow imageWindow)) return;
+            // The texture shows the window of the new render now, as a coarse image or as the final image.
+            int block = Mathf.Max(1, target.ImageBlock);
+            if (target.RenderFinished || target.ImageContent != previewContent
+                || GestureMath.ShowsDetailOf(block, imageWindow, previewBlock, previewWindow, imageWindow, previewDetailSlack)) {
                 ReleasePreview();
+                return;
             }
+            // The front layer still shows more detail: draw the new image under the layers.
+            if (underlayActive && GestureMath.ShowsDetailOf(block, imageWindow, underlayBlock, underlayWindow, imageWindow, previewDetailSlack)) {
+                SetUnderlayActive(false);
+            }
+            if (GestureMath.WindowChanged(shownWindow, imageWindow)) PlacePreview(imageWindow);
+            if (viewHidden) SetViewHidden(false);
+        }
+
+        // Copies the view texture into a layer when it shows an image that the layers do not have: a finer state of
+        // the render of a layer, or the image of a newer render.
+        void SyncLayers() {
+            int serial = target.ImageSerial;
+            if (serial == 0) return;
+            int block = Mathf.Max(1, target.ImageBlock);
+            if (serial == previewSerial) {
+                if (block >= previewBlock) return;
+                if (!CopyTexture(target.CurrentTexture, ref previewTexture)) return;
+                previewImage.texture = previewTexture;
+                previewBlock = block;
+            } else {
+                if (!target.TryGetImageWindow(out ViewWindow w)) return;
+                int content = target.ImageContent;
+                if (content != previewContent) {
+                    // Another fractal (a parameter changed): the layers are not a preview of it. Its image replaces them.
+                    if (!CopyTexture(target.CurrentTexture, ref previewTexture)) return;
+                    previewImage.texture = previewTexture;
+                    previewWindow = w;
+                    previewBlock = block;
+                    previewSerial = serial;
+                    previewContent = content;
+                    SetUnderlayActive(false);
+                } else {
+                    if (underlayActive && serial == underlaySerial && block >= underlayBlock) return;
+                    if (!CopyTexture(target.CurrentTexture, ref underlayTexture)) return;
+                    underlayImage.texture = underlayTexture;
+                    underlayWindow = w;
+                    underlayBlock = block;
+                    underlaySerial = serial;
+                    SetUnderlayActive(true);
+                }
+            }
+            PlacePreview(shownWindow);
         }
 
         void StartPreview() {
-            if (holdingPreview) {
-                // The preview still shows the previous image: keep it and its window.
+            if (IsPreviewing) {
+                // The layers still show the images of before the last commit: keep them. The view texture cannot move
+                // with the gesture, so it is hidden and its image goes into a layer.
                 holdingPreview = false;
+                SetViewHidden(true);
+                SyncLayers();
                 return;
             }
             var src = target.CurrentTexture;
             if (src == null) return;
             EnsurePreviewObjects();
-            if (!CopyTexture(src)) return;
-            previewWindow = hasRenderedWindow ? renderedWindow : target.GetWindow();
+            if (!CopyTexture(src, ref previewTexture)) return;
+            if (!target.TryGetImageWindow(out previewWindow)) previewWindow = target.GetWindow();
+            previewBlock = Mathf.Max(1, target.ImageBlock);
+            previewSerial = target.ImageSerial;
+            previewContent = target.ImageContent;
             previewImage.texture = previewTexture;
+            SetUnderlayActive(false);
             previewRoot.gameObject.SetActive(true);
             PlacePreview(previewWindow);
-            if (viewGraphic != null) viewGraphic.canvasRenderer.SetAlpha(0f);
+            SetViewHidden(true);
         }
 
         void PlacePreview(ViewWindow w) {
             if (!IsPreviewing) return;
             shownWindow = w;
-            GestureMath.PreviewTransform(previewWindow, w, out float k, out Vector2 offset);
+            if (underlayActive) {
+                // The image that shows more detail on this window is drawn in front.
+                double front = GestureMath.ScreenBlock(previewBlock, previewWindow, w);
+                double back = GestureMath.ScreenBlock(underlayBlock, underlayWindow, w);
+                if (GestureMath.BackGoesInFront(front, back, underlaySerial > previewSerial, previewDetailSlack)) SwapLayers();
+                PlaceLayer(underlayImage, underlayWindow, w);
+            }
+            PlaceLayer(previewImage, previewWindow, w);
+        }
+
+        void PlaceLayer(RawImage layer, ViewWindow layerWindow, ViewWindow w) {
+            GestureMath.PreviewTransform(layerWindow, w, out float k, out Vector2 offset);
             k = Mathf.Clamp(k, 0.02f, 64f);
             Vector2 size = rt.rect.size;
-            var img = previewImage.rectTransform;
+            var img = layer.rectTransform;
             img.sizeDelta = size * k;
             img.anchoredPosition = new Vector2(offset.x * size.x, offset.y * size.y);
+        }
+
+        void SwapLayers() {
+            var texture = previewTexture; previewTexture = underlayTexture; underlayTexture = texture;
+            var window = previewWindow; previewWindow = underlayWindow; underlayWindow = window;
+            int block = previewBlock; previewBlock = underlayBlock; underlayBlock = block;
+            int serial = previewSerial; previewSerial = underlaySerial; underlaySerial = serial;
+            previewImage.texture = previewTexture;
+            underlayImage.texture = underlayTexture;
+        }
+
+        void SetUnderlayActive(bool active) {
+            underlayActive = active;
+            if (underlayImage != null && underlayImage.gameObject.activeSelf != active) underlayImage.gameObject.SetActive(active);
+        }
+
+        void SetViewHidden(bool hidden) {
+            viewHidden = hidden;
+            if (viewGraphic != null) viewGraphic.canvasRenderer.SetAlpha(hidden ? 0f : 1f);
         }
 
         // The layout can resize the view while a preview is held (rotation): keep the preview matched to it.
@@ -530,13 +677,24 @@ namespace YAFE.Input {
             if (!IsPreviewing) return;
             holdingPreview = true;
             sawRenderBusy = false;
+            holdSerial = target.RenderSerial;
             holdStart = Time.unscaledTime;
+        }
+
+        // The gesture ended without a new window while a render runs: wait for that render, as after a commit.
+        void ResumeHold() {
+            holdingPreview = true;
+            sawRenderBusy = true;
+            holdSerial = target.RenderSerial;
+            holdStart = Time.unscaledTime;
+            PlacePreview(target.GetWindow());
         }
 
         void ReleasePreview() {
             holdingPreview = false;
+            SetUnderlayActive(false);
             if (previewRoot != null) previewRoot.gameObject.SetActive(false);
-            if (viewGraphic != null) viewGraphic.canvasRenderer.SetAlpha(1f);
+            SetViewHidden(false);
         }
 
         void EnsurePreviewObjects() {
@@ -549,32 +707,46 @@ namespace YAFE.Input {
             previewRoot.anchorMax = Vector2.one;
             previewRoot.offsetMin = Vector2.zero;
             previewRoot.offsetMax = Vector2.zero;
-            var imageGo = new GameObject("Preview Image", typeof(RectTransform), typeof(RawImage));
+            // Children are drawn in order: the back layer first.
+            underlayImage = NewLayer("Preview Underlay");
+            underlayImage.gameObject.SetActive(false);
+            previewImage = NewLayer("Preview Image");
+            root.SetActive(false);
+        }
+
+        RawImage NewLayer(string name) {
+            var imageGo = new GameObject(name, typeof(RectTransform), typeof(RawImage));
             var irt = (RectTransform)imageGo.transform;
             irt.SetParent(previewRoot, false);
             irt.anchorMin = irt.anchorMax = new Vector2(0.5f, 0.5f);
             irt.pivot = new Vector2(0.5f, 0.5f);
-            previewImage = imageGo.GetComponent<RawImage>();
-            previewImage.raycastTarget = false;
-            root.SetActive(false);
+            var image = imageGo.GetComponent<RawImage>();
+            image.raycastTarget = false;
+            return image;
         }
 
         // Copies the shown image, because CPU renders write into (or replace) the view texture.
-        bool CopyTexture(Texture src) {
-            if (previewTexture == null || previewTexture.width != src.width || previewTexture.height != src.height) {
-                if (previewTexture != null) Destroy(previewTexture);
-                previewTexture = new Texture2D(src.width, src.height, TextureFormat.RGBA32, false);
-                previewTexture.wrapMode = TextureWrapMode.Clamp;
+        static bool CopyTexture(Texture src, ref Texture2D dst) {
+            if (src == null) return false;
+            if (dst == null || dst.width != src.width || dst.height != src.height) {
+                if (dst != null) Destroy(dst);
+                dst = new Texture2D(src.width, src.height, TextureFormat.RGBA32, false);
+                dst.wrapMode = TextureWrapMode.Clamp;
             }
             var src2D = src as Texture2D;
             if (src2D != null && src2D.isReadable) {
-                previewTexture.SetPixels32(src2D.GetPixels32());
-                previewTexture.Apply(false);
+                if (src2D.format == TextureFormat.RGBA32 && src2D.mipmapCount == 1) {
+                    // Same layout: copy the raw data, without a managed array of the whole image.
+                    dst.LoadRawTextureData(src2D.GetRawTextureData<byte>());
+                } else {
+                    dst.SetPixels32(src2D.GetPixels32());
+                }
+                dst.Apply(false);
                 return true;
             }
             if ((SystemInfo.copyTextureSupport & UnityEngine.Rendering.CopyTextureSupport.Basic) != 0
-                && src.graphicsFormat == previewTexture.graphicsFormat) {
-                Graphics.CopyTexture(src, previewTexture);
+                && src.graphicsFormat == dst.graphicsFormat) {
+                Graphics.CopyTexture(src, dst);
                 return true;
             }
             return false;

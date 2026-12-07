@@ -297,5 +297,73 @@ namespace YAFE.Compute {
             RenderRows(in p, 0, p.Height, dst);
             return dst;
         }
+
+        // ---------------------------------------------------------------- progressive passes
+
+        /// <summary>
+        /// Renders one sample row of a progressive pass (see <see cref="ProgressivePlan"/>) into the full-image
+        /// buffer: evaluates the pixels (i * step, sampleRow * step) that the pass with <paramref name="prevStep"/>
+        /// did not evaluate (prevStep 0 = no earlier pass) and paints each one as its block of step x step pixels.
+        /// A pixel is evaluated with the same calls as <see cref="RenderRow"/>, so its colour is the same.
+        /// Sample rows of one pass paint disjoint pixel rows, so different threads can render them at once.
+        /// Returns the number of pixels evaluated.
+        /// </summary>
+        public static int RenderPassRow(in KernelParams p, int step, int prevStep, int sampleRow, Color32[] dst) {
+            int width = p.Width;
+            if (step == 1 && prevStep == 0) {
+                RenderRow(in p, sampleRow, dst);
+                return width;
+            }
+            int py = sampleRow * step;
+            double y = p.PixelY(py);
+            bool rowHasOldSamples = prevStep != 0 && py % prevStep == 0;
+            int evaluated = 0;
+            if (step == 1) {
+                // Last pass: every block is one pixel.
+                int offset = py * width;
+                for (int px = 0; px < width; px++) {
+                    if (rowHasOldSamples && px % prevStep == 0) continue;
+                    PixelResult r = Evaluate(in p, p.PixelX(px), y);
+                    dst[offset + px] = Shade(in p, r);
+                    evaluated++;
+                }
+                return evaluated;
+            }
+            int height = p.Height;
+            int cols = ProgressivePlan.SampleCount(width, step);
+            int y0 = ProgressivePlan.BlockStart(sampleRow, step);
+            int y1 = ProgressivePlan.BlockEnd(sampleRow, step, height);
+            int half = step / 2;
+            for (int i = 0; i < cols; i++) {
+                int px = i * step;
+                if (rowHasOldSamples && px % prevStep == 0) continue;
+                PixelResult r = Evaluate(in p, p.PixelX(px), y);
+                Color32 colour = Shade(in p, r);
+                evaluated++;
+                int x0 = i == 0 ? 0 : px - half;
+                int x1 = i == cols - 1 ? width : px - half + step;
+                for (int yy = y0; yy < y1; yy++) {
+                    int offset = yy * width;
+                    for (int xx = x0; xx < x1; xx++) {
+                        dst[offset + xx] = colour;
+                    }
+                }
+            }
+            return evaluated;
+        }
+
+        /// <summary>Renders every pass of the plan on the calling thread (the image equals <see cref="Render"/>).</summary>
+        public static Color32[] RenderProgressive(in KernelParams p, int[] steps) {
+            if (!ProgressivePlan.IsValid(steps)) throw new ArgumentException("Invalid pass steps.", nameof(steps));
+            Color32[] dst = new Color32[p.Width * p.Height];
+            for (int pass = 0; pass < steps.Length; pass++) {
+                int step = steps[pass], prev = ProgressivePlan.PrevStep(steps, pass);
+                int rows = ProgressivePlan.SampleCount(p.Height, step);
+                for (int row = 0; row < rows; row++) {
+                    RenderPassRow(in p, step, prev, row, dst);
+                }
+            }
+            return dst;
+        }
     }
 }
