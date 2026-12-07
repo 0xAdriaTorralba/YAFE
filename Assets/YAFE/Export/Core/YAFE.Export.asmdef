@@ -1,0 +1,17 @@
+{
+    "name": "YAFE.Export",
+    "rootNamespace": "YAFE.Export",
+    "references": [
+        "YAFE.GPU",
+        "YAFE.Compute"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

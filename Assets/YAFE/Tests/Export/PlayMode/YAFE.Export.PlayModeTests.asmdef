@@ -1,0 +1,27 @@
+{
+    "name": "YAFE.Export.PlayModeTests",
+    "rootNamespace": "YAFE.Export.PlayModeTests",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEngine.UI",
+        "Unity.TextMeshPro",
+        "YAFE.Export",
+        "YAFE.GPU",
+        "YAFE.Compute",
+        "YAFE.GPU.TestShared",
+        "YAFE.UI.Core"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
