@@ -7,6 +7,7 @@ namespace YAFE.UI {
 
     // "Mandelbrot | Julia" segmented control for the 2D pages in Portrait mode.
     // The choice is stored in PlayerPrefs per page (ViewSwitch.PrefKey).
+    // Track: Surface. Selected segment: AccentStrong (a Primary button); the other one is a Quiet button.
     public class ViewSegmentedControl : MonoBehaviour {
 
         public ViewChoice Choice { get; private set; }
@@ -17,6 +18,8 @@ namespace YAFE.UI {
         private RectTransform rt;
         private Image[] backgrounds = new Image[2];
         private TextMeshProUGUI[] labels = new TextMeshProUGUI[2];
+        private YafeButton[] buttons = new YafeButton[2];
+        private float fontSize = 16f;
         private float pulseUntil = -1f;
         const float PulseTime = 0.9f;
         public const float Inset = 3f;
@@ -28,22 +31,22 @@ namespace YAFE.UI {
             c.style = style;
             c.prefKey = ViewSwitch.PrefKey(cpu);
             c.Choice = ViewSwitch.FromPref(PlayerPrefs.GetInt(c.prefKey, 0));
-            UIFactory.AddImage(rt, UIStyle.Navy, style != null ? style.uiSprite : null, false);
+            UIFactory.AddImage(rt, UIStyle.Surface, style != null ? style.uiSprite : null, false);
             string[] names = { "Mandelbrot", "Julia" };
             for (int i = 0; i < 2; i++) {
                 int index = i;
                 var seg = UIFactory.CreateRect(names[i] + " Segment", rt);
-                var bg = UIFactory.AddImage(seg, UIStyle.Navy, style != null ? style.uiSprite : null, true);
-                var button = seg.gameObject.AddComponent<Button>();
-                button.transition = Selectable.Transition.None;
-                button.targetGraphic = bg;
-                button.onClick.AddListener(() => c.Select((ViewChoice)index, true));
-                var label = UIFactory.CreateText("Label", seg, names[i], style, 28f, Color.white, TextAlignmentOptions.Center);
+                var bg = UIFactory.AddImage(seg, UIStyle.Clear, style != null ? style.uiSprite : null, true);
+                var button = seg.gameObject.AddComponent<YafeButton>();
+                var label = UIFactory.CreateText("Label", seg, names[i], style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
                 UIFactory.Stretch(label.rectTransform);
                 label.enableWordWrapping = false;
-                label.enableAutoSizing = true;
+                button.Setup(bg, label, YafeButton.Kind.Quiet, style);
+                button.onClick.AddListener(() => c.Select((ViewChoice)index, true));
+                Tooltip.Attach(seg.gameObject, "Show the " + names[i] + " view");
                 c.backgrounds[i] = bg;
                 c.labels[i] = label;
+                c.buttons[i] = button;
             }
             c.Refresh();
             return c;
@@ -72,9 +75,9 @@ namespace YAFE.UI {
                 var seg = (RectTransform)backgrounds[i].transform;
                 // Inset so the selected segment reads as a pill inside the track.
                 UIFactory.Place(seg, new Rect(s.xMin + Inset, s.yMin + Inset, s.width - 2f * Inset, s.height - 2f * Inset));
-                labels[i].fontSizeMax = font;
-                labels[i].fontSizeMin = Mathf.Max(12f, font * 0.6f);
             }
+            fontSize = font;
+            Refresh();
         }
 
         void Update() {
@@ -90,13 +93,14 @@ namespace YAFE.UI {
         void Refresh() {
             for (int i = 0; i < 2; i++) {
                 bool selected = (int)Choice == i;
-                Color c = selected ? UIStyle.Teal : UIStyle.Navy;
+                UIStyle.Type(labels[i], style, fontSize, labels[i].color, selected);
+                buttons[i].kind = selected ? YafeButton.Kind.Primary : YafeButton.Kind.Quiet;
+                buttons[i].Repaint();
                 if (i == (int)ViewChoice.Julia && !selected && pulseUntil > 0f) {
+                    // A new Julia constant while the Mandelbrot view is shown: the Julia segment glows once.
                     float t = Mathf.Clamp01((pulseUntil - Time.unscaledTime) / PulseTime);
-                    c = Color.Lerp(UIStyle.Navy, UIStyle.Teal, Mathf.Sin(t * Mathf.PI));
+                    backgrounds[i].color = Color.Lerp(UIStyle.Clear, UIStyle.AccentStrong, Mathf.Sin(t * Mathf.PI));
                 }
-                backgrounds[i].color = c;
-                labels[i].fontStyle = selected ? FontStyles.Bold : FontStyles.Normal;
             }
         }
     }

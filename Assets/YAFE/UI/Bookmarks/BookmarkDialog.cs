@@ -26,12 +26,13 @@ namespace YAFE.UI {
     // One dialog for the bookmark list: save (name, picture, view choice), rename, delete and messages.
     // It is a layer over the list; a tap outside the dialog cancels it.
     public class BookmarkDialog : MonoBehaviour {
-        public static readonly Color Danger = new Color(0.78f, 0.22f, 0.20f);
-        static readonly Color DangerHover = new Color(0.87f, 0.31f, 0.28f);
-        static readonly Color DangerPressed = new Color(0.62f, 0.16f, 0.15f);
-        public static readonly Color TealHover = new Color(0.06f, 0.66f, 0.72f);
-        public static readonly Color TealPressed = new Color(0f, 0.45f, 0.50f);
-        public static readonly Color Well = new Color(0.03f, 0.07f, 0.15f, 1f);
+        // Token colours (UIStyle); the names stay for the code that uses them.
+        public static readonly Color Danger = UIStyle.Danger;
+        static readonly Color DangerHover = UIStyle.DangerHover;
+        static readonly Color DangerPressed = UIStyle.DangerPress;
+        public static readonly Color TealHover = UIStyle.AccentStrongHover;
+        public static readonly Color TealPressed = UIStyle.AccentStrongPress;
+        public static readonly Color Well = UIStyle.Ground;
         const float SegmentInset = 3f;
 
         // After the confirm or cancel action of a dialog ran.
@@ -83,7 +84,7 @@ namespace YAFE.UI {
             // The dim layer is a child, not the root: a tap on the card must not reach its button.
             var scrim = UIFactory.CreateRect("Scrim", root);
             UIFactory.Stretch(scrim);
-            var scrimImage = UIFactory.AddImage(scrim, new Color(0.02f, 0.05f, 0.12f, 0.66f));
+            var scrimImage = UIFactory.AddImage(scrim, UIStyle.Scrim);
             var scrimButton = scrim.gameObject.AddComponent<Button>();
             scrimButton.targetGraphic = scrimImage;
             scrimButton.transition = Selectable.Transition.None;
@@ -91,17 +92,16 @@ namespace YAFE.UI {
             scrimButton.onClick.AddListener(Cancel);
 
             card = UIFactory.CreateRect("Card", root);
-            UIFactory.AddImage(card, UIStyle.Navy, style.uiSprite);
-            var outline = card.gameObject.AddComponent<Outline>();
-            outline.effectColor = new Color(1f, 1f, 1f, 0.35f);
-            outline.effectDistance = new Vector2(2f, -2f);
+            UIFactory.AddImage(card, UIStyle.Surface, style.cardSprite);
+            Edge(card, UIStyle.Line, UIStyle.RadiusMedium);
 
-            title = UIFactory.CreateText("Title", card, "", style, 28f, Color.white);
-            title.fontStyle = FontStyles.Bold;
+            title = UIFactory.CreateText("Title", card, "", style, 20f, UIStyle.TextPrimary);
+            UIStyle.Type(title, style, 20f, UIStyle.TextPrimary, true);
             title.enableWordWrapping = false;
 
             pictureFrame = UIFactory.CreateRect("Picture Frame", card);
-            UIFactory.AddImage(pictureFrame, Well, null, false);
+            UIFactory.AddImage(pictureFrame, Well, style.uiSprite, false);
+            Edge(pictureFrame, UIStyle.Line, UIStyle.RadiusSmall);
             var pic = UIFactory.CreateRect("Picture", pictureFrame);
             UIFactory.Stretch(pic, 3f, 3f, 3f, 3f);
             picture = pic.gameObject.AddComponent<RawImage>();
@@ -110,29 +110,28 @@ namespace YAFE.UI {
             icon.anchorMin = new Vector2(0.25f, 0.25f);
             icon.anchorMax = new Vector2(0.75f, 0.75f);
             icon.offsetMin = icon.offsetMax = Vector2.zero;
-            placeholder = UIFactory.AddImage(icon, new Color(1f, 1f, 1f, 0.35f), BookmarkIcons.Picture(), false);
+            placeholder = UIFactory.AddImage(icon, UIStyle.TextDisabled, BookmarkIcons.Picture(), false);
             placeholder.preserveAspect = true;
 
+            // The view choice: a segmented control like the portrait view switch (selected: AccentStrong).
             choiceRoot = UIFactory.CreateRect("Choice", card);
             UIFactory.AddImage(choiceRoot, Well, style.uiSprite, false);
             for (int i = 0; i < 2; i++) {
                 int index = i;
                 var seg = UIFactory.CreateRect("Choice " + i, choiceRoot);
-                var bg = UIFactory.AddImage(seg, UIStyle.Teal, style.uiSprite);
-                var button = seg.gameObject.AddComponent<Button>();
-                button.transition = Selectable.Transition.None;
-                button.targetGraphic = bg;
-                NoNavigation(button);
-                button.onClick.AddListener(() => Choose(index));
-                var label = UIFactory.CreateText("Label", seg, "", style, 24f, Color.white, TextAlignmentOptions.Center);
+                var bg = UIFactory.AddImage(seg, UIStyle.Clear, style.uiSprite);
+                var button = seg.gameObject.AddComponent<YafeButton>();
+                var label = UIFactory.CreateText("Label", seg, "", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
                 UIFactory.Stretch(label.rectTransform, 6f, 0f, 6f, 0f);
                 label.enableWordWrapping = false;
-                label.enableAutoSizing = true;
+                button.Setup(bg, label, YafeButton.Kind.Quiet, style);
+                NoNavigation(button);
+                button.onClick.AddListener(() => Choose(index));
                 segments[i] = bg;
                 segmentLabels[i] = label;
             }
 
-            message = UIFactory.CreateText("Message", card, "", style, 24f, Color.white, TextAlignmentOptions.TopLeft);
+            message = UIFactory.CreateText("Message", card, "", style, 16f, UIStyle.TextSecondary, TextAlignmentOptions.TopLeft);
             message.richText = false;
             message.overflowMode = TextOverflowModes.Truncate;
 
@@ -140,9 +139,17 @@ namespace YAFE.UI {
 
             cancel = MakeButton("Cancel", out cancelLabel);
             cancel.onClick.AddListener(Cancel);
-            SetColors(cancel, new Color(1f, 1f, 1f, 0.14f), new Color(1f, 1f, 1f, 0.24f), new Color(1f, 1f, 1f, 0.34f));
+            SetColors(cancel, UIStyle.Control, UIStyle.HoverFill, UIStyle.PressFill);
             confirm = MakeButton("Confirm", out confirmLabel);
             confirm.onClick.AddListener(Confirm);
+        }
+
+        // A 1-unit outline inside a card or a frame (no shadow).
+        static void Edge(RectTransform parent, Color colour, float radius) {
+            var edge = UIFactory.CreateRect("Edge", parent);
+            UIFactory.Stretch(edge);
+            UIFactory.AddImage(edge, colour, Sprites.Outline(radius, 1f), false);
+            edge.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
         }
 
         void BuildField() {
@@ -156,13 +163,33 @@ namespace YAFE.UI {
             foreach (var t in go.GetComponentsInChildren<TextMeshProUGUI>(true)) {
                 if (style.bodyFont != null) t.font = style.bodyFont;
                 t.alignment = TextAlignmentOptions.MidlineLeft;
-                t.color = UIStyle.Ink;
+                t.color = UIStyle.TextPrimary;
             }
             var hint = field.placeholder as TextMeshProUGUI;
             if (hint != null) {
                 hint.text = "Name";
-                hint.color = new Color(UIStyle.Ink.r, UIStyle.Ink.g, UIStyle.Ink.b, 0.5f);
+                hint.color = UIStyle.TextSecondary;
+                hint.fontStyle = FontStyles.Normal;
             }
+            // A dark field with a Border edge (3:1 on the card), like the fields of the options panel.
+            var fieldImage = go.GetComponent<Image>();
+            if (fieldImage != null) { fieldImage.sprite = style.uiSprite; fieldImage.type = Image.Type.Sliced; fieldImage.color = UIStyle.Raised; }
+            var fieldEdge = UIFactory.CreateRect("Edge", go.transform);
+            fieldEdge.SetAsFirstSibling();
+            UIFactory.Stretch(fieldEdge);
+            UIFactory.AddImage(fieldEdge, UIStyle.Border, Sprites.Outline(UIStyle.RadiusSmall, 1f), false);
+            var fc = ColorBlock.defaultColorBlock;
+            fc.normalColor = Color.white;
+            fc.highlightedColor = new Color(1.18f, 1.18f, 1.18f, 1f);
+            fc.pressedColor = new Color(1.3f, 1.3f, 1.3f, 1f);
+            fc.selectedColor = new Color(1.18f, 1.18f, 1.18f, 1f);
+            fc.disabledColor = new Color(1f, 1f, 1f, 0.45f);
+            fc.fadeDuration = 0.08f;
+            field.colors = fc;
+            field.customCaretColor = true;
+            field.caretColor = UIStyle.TextPrimary;
+            field.caretWidth = 2;
+            field.selectionColor = new Color(UIStyle.Accent.r, UIStyle.Accent.g, UIStyle.Accent.b, 0.35f);
             field.lineType = TMP_InputField.LineType.SingleLine;
             field.characterLimit = BookmarkStore.MaxNameLength;
             field.richText = false;
@@ -192,11 +219,10 @@ namespace YAFE.UI {
             var button = rt.gameObject.AddComponent<Button>();
             button.targetGraphic = bg;
             NoNavigation(button);
-            label = UIFactory.CreateText("Label", rt, "", style, 24f, Color.white, TextAlignmentOptions.Center);
+            label = UIFactory.CreateText("Label", rt, "", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
             UIFactory.Stretch(label.rectTransform, 8f, 0f, 8f, 0f);
+            UIStyle.Type(label, style, 16f, UIStyle.TextPrimary, true);
             label.enableWordWrapping = false;
-            label.enableAutoSizing = true;
-            label.fontStyle = FontStyles.Bold;
             return button;
         }
 
@@ -285,7 +311,7 @@ namespace YAFE.UI {
             cancelLabel.text = r.cancelLabel ?? "";
             confirmLabel.text = string.IsNullOrEmpty(r.confirmLabel) ? "OK" : r.confirmLabel;
             if (r.destructive) SetColors(confirm, Danger, DangerHover, DangerPressed);
-            else SetColors(confirm, UIStyle.Teal, TealHover, TealPressed);
+            else SetColors(confirm, UIStyle.AccentStrong, TealHover, TealPressed);
 
             Relayout();
 
@@ -395,8 +421,12 @@ namespace YAFE.UI {
         void RefreshChoice() {
             for (int i = 0; i < 2; i++) {
                 bool selected = request != null && request.choice == i;
-                segments[i].color = selected ? UIStyle.Teal : new Color(1f, 1f, 1f, 0f);
-                segmentLabels[i].fontStyle = selected ? FontStyles.Bold : FontStyles.Normal;
+                UIStyle.Type(segmentLabels[i], style, font, segmentLabels[i].color, selected);
+                var b = segments[i].GetComponent<YafeButton>();
+                if (b != null) {
+                    b.kind = selected ? YafeButton.Kind.Primary : YafeButton.Kind.Quiet;
+                    b.Repaint();
+                }
             }
         }
 
@@ -427,7 +457,7 @@ namespace YAFE.UI {
             float w = Mathf.Max(240f, Mathf.Min(area.x - 2f * margin, 760f));
             float inner = w - 2f * pad;
             float control = Mathf.Max(touch, font * 2.2f);
-            float titleFont = font * 1.2f;
+            float titleFont = Mathf.Round(font * UIStyle.TypeTitle);
             float titleH = titleFont * 1.5f;
             bool hasMessage = message.gameObject.activeSelf;
             bool hasChoice = choiceRoot.gameObject.activeSelf;
@@ -475,9 +505,8 @@ namespace YAFE.UI {
                 float segW = (inner - 2f * SegmentInset) * 0.5f;
                 for (int i = 0; i < 2; i++) {
                     Top((RectTransform)segments[i].transform, SegmentInset + i * segW, SegmentInset, segW, control);
-                    segmentLabels[i].fontSizeMax = font;
-                    segmentLabels[i].fontSizeMin = Mathf.Max(12f, font * 0.6f);
                 }
+                RefreshChoice();
                 y += choiceH;
             }
             if (hasMessage) {
@@ -503,8 +532,8 @@ namespace YAFE.UI {
                 Top((RectTransform)confirm.transform, (w - bw) * 0.5f, buttonY, bw, control);
             }
             foreach (var label in new[] { cancelLabel, confirmLabel }) {
-                label.fontSizeMax = font;
-                label.fontSizeMin = Mathf.Max(12f, font * 0.6f);
+                UIStyle.Type(label, style, font, UIStyle.TextPrimary, true);
+                label.overflowMode = TextOverflowModes.Ellipsis;
             }
         }
     }

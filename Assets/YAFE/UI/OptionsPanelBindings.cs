@@ -43,21 +43,25 @@ namespace YAFE.UI {
     // keep doing the work. The original strips stay active but hidden.
     public static class OptionsPanelBindings {
 
+        // The rows of a page in task sections (OptionSections: View, Colour, Compute, Export, Share, More), frequent
+        // rows first. Headers of the registered extras are left out: the sections are the headers.
         public static List<OptionDescriptor> Build(YafePage page, Transform root) {
-            var list = new List<OptionDescriptor>();
+            var flat = new List<OptionDescriptor>();
             switch (page) {
                 case YafePage.Cpu2D:
                 case YafePage.Gpu2D:
-                    Build2D(list, root, page == YafePage.Cpu2D);
+                    Build2D(flat, root, page == YafePage.Cpu2D);
                     break;
                 case YafePage.Gpu3D:
-                    Build3D(list, root);
+                    Build3D(flat, root);
                     break;
             }
-            var extra = OptionsPanelRegistry.Extra(page, root).ToList();
-            if (extra.Count > 0) {
-                list.Add(Options.Header("More"));
-                list.AddRange(extra);
+            flat.AddRange(OptionsPanelRegistry.Extra(page, root));
+            var rows = flat.Where(d => !(d is HeaderOption) && !(d is SectionOption));
+            var list = new List<OptionDescriptor>();
+            foreach (var group in OptionSections.Group(rows, d => d.id)) {
+                list.Add(Options.Section(group.Key));
+                list.AddRange(group.Value);
             }
             return list;
         }
@@ -89,7 +93,6 @@ namespace YAFE.UI {
         }
 
         static void Build2D(List<OptionDescriptor> list, Transform root, bool cpu) {
-            list.Add(Options.Header("Fractal"));
             Add(list, Dropdown(root, "Rendering Algorithm Dropdown", "Algorithm"));
             Add(list, Dropdown(root, "Colormap Dropdown", "Colormap"));
             Add(list, Dropdown(root, "Family Dropdown", "Family"));
@@ -97,7 +100,6 @@ namespace YAFE.UI {
             Add(list, Slider(root, "Threshold Slider", "Escape threshold"));
             Add(list, Slider(root, "Detail Slider", "Detail"));
             Add(list, Slider(root, "Degree Slider", "Polynomial degree"));
-            list.Add(Options.Header(cpu ? "Rendering" : "View"));
             if (cpu) {
                 Add(list, Toggle(root, "Parallel Toggle", "Multi-thread processing"));
                 // Orbit images are drawn while the left mouse button is held over the Mandelbrot view; touch has no
@@ -107,7 +109,6 @@ namespace YAFE.UI {
             } else {
                 Add(list, Toggle(root, "Smooth Toggle", "Smooth movement"));
             }
-            list.Add(Options.Header("Export"));
             Add(list, Dropdown(root, "Format Mandelbrot Dropdown", "Mandelbrot format"));
             Add(list, Button(root, "Save Mandelbrot Button", "Export Mandelbrot image"));
             Add(list, Dropdown(root, "Format Julia Dropdown", "Julia format"));
@@ -115,17 +116,21 @@ namespace YAFE.UI {
         }
 
         static void Build3D(List<OptionDescriptor> list, Transform root) {
-            list.Add(Options.Header("Fractal"));
             Add(list, Dropdown(root, "Type Dropdown", "Type"));
-            Add(list, Slider(root, "Max Iters Slider", "Max iterations"));
+            Add(list, Whole(Slider(root, "Max Iters Slider", "Max iterations")));
             Add(list, Slider(root, "Degree Slider", "Degree"));
-            Add(list, Slider(root, "IFS Slider", "IFS iterations"));
-            list.Add(Options.Header("Rendering"));
+            Add(list, Whole(Slider(root, "IFS Slider", "IFS iterations")));
             Add(list, Dropdown(root, "Resolution Dropdown", "Resolution"));
             Add(list, Dropdown(root, "Detail Dropdown", "Detail"));
             Add(list, Toggle(root, "Automatic Cam Toggle", "Automatic camera rotation"));
-            list.Add(Options.Header("Export"));
             Add(list, Button(root, "Save Button", "Save image"));
+        }
+
+        // Fractal3D uses these counts as (int) slider.value, as its own labels show: the rows show and set whole
+        // numbers ("64", not "64.00"), so the value on screen is the value the renderer uses.
+        static SliderOption Whole(SliderOption o) {
+            if (o != null) { o.wholeNumbers = true; o.format = "0"; }
+            return o;
         }
 
         static void Add(List<OptionDescriptor> list, OptionDescriptor d) {
