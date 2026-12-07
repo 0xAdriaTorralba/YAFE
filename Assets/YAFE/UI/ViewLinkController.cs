@@ -35,6 +35,7 @@ namespace YAFE.UI {
         public int AppliedCount { get; private set; }
 
         float nextTrack;
+        string openedMessage;
         static bool rowsRegistered;
 
         // ---- creation ----
@@ -95,8 +96,15 @@ namespace YAFE.UI {
         }
 
         public void ApplyLink(ViewLinkState link) {
+            ApplyLink(link, null);
+        }
+
+        // The same, with the text of the log line when the view is open (bookmarks and gallery places).
+        // A null message gives the text of a shared link.
+        public void ApplyLink(ViewLinkState link, string openedMessage) {
             if (link == null) return;
             StopAllCoroutines();
+            this.openedMessage = openedMessage;
             StartCoroutine(Apply(link));
         }
 
@@ -159,7 +167,9 @@ namespace YAFE.UI {
             Applying = false;
             AppliedCount++;
             Debug.Log("[ViewLink] applied link for " + page + (ok ? "" : " (with errors)") + ": " + LastHash);
-            Log(ok ? "Opened the shared view." : "Opened the shared view (some values were not applied).", ok ? "#75FF00" : "#FFA600");
+            string opened = openedMessage ?? "Opened the shared view.";
+            openedMessage = null;
+            Log(ok ? opened : opened.TrimEnd('.') + " (some values were not applied).", ok ? "#75FF00" : "#FFA600");
         }
 
         static void SelectTab(int tab) {
