@@ -1,0 +1,315 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using TMPro;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using YAFE.Compute;
+using YAFE.GPU;
+
+namespace YAFE.UI {
+
+    // Custom palettes at runtime: connects the palette store (PaletteStore, saved in PlayerPrefs) with the colour
+    // code of the pages.
+    //  - Each palette becomes a table of 256 colours (PaletteGradient.BuildLut). The CPU page gets the tables through
+    //    Colormaps.SetCustomPalettes (C# kernel and Web Workers), the GPU page through
+    //    FractalCatalog.SetCustomPalettes (palette texture). Both pages show a palette with the same colours when the
+    //    GPU palette options have their first values (offset 0, density 0.03, no cycling).
+    //  - The palettes are in the colormap choice of both 2D pages, after the built-in maps.
+    //  - The row "Edit palettes..." in the options panel of both 2D pages opens the editor (PaletteEditor).
+    //  - Shared-view links: see PrepareLink.
+    public static class PaletteRuntime {
+
+        public const string HostName = "YAFE Palettes";
+        public const string EditRowLabel = "Edit palettes...";
+
+        static bool initialised, rowsRegistered;
+        static readonly Dictionary<string, string> linkCodes = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        public static PaletteStore Store {
+            get {
+                Ensure();
+                return PaletteStore.Instance;
+            }
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void Init() {
+            // Before the first scene: the pages fill their colormap lists in Awake / Start.
+            Ensure();
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneLoaded += OnSceneLoaded;
+            if (!rowsRegistered) {
+                rowsRegistered = true;
+                foreach (var page in new[] { YafePage.Cpu2D, YafePage.Gpu2D }) {
+                    var p = page;
+                    OptionsPanelRegistry.Register(p, root => Options.Button("palettes:edit", EditRowLabel, () => PaletteEditor.Open(p)));
+                }
+            }
+        }
+
+        static void Ensure() {
+            if (initialised) return;
+            initialised = true;
+            var store = PaletteStore.Instance;
+            store.IsReservedName = IsBuiltInName;
+            store.Load();   // again, now that the store knows the names of the built-in colormaps
+            store.Changed += OnStoreChanged;
+            Push(null, null);
+        }
+
+        static void OnSceneLoaded(Scene scene, LoadSceneMode mode) {
+            if (UnityEngine.Object.FindObjectOfType<TabGroupMain>(true) == null) return;   // only the app scene
+            // The saved palettes decide (a test, or another tab of the browser, can have changed them).
+            PaletteStore.Instance.Load();
+            Push(null, null);
+            if (GameObject.Find(HostName) == null) new GameObject(HostName).AddComponent<PaletteHost>();
+        }
+
+        static void OnStoreChanged(string oldName, string newName) {
+            if (oldName != null && newName != null) {
+                // A renamed palette stays the saved colormap of a page (RememberSettings saves the name).
+                foreach (var page in new[] { YafePage.Cpu2D, YafePage.Gpu2D }) {
+                    string key = RememberSettings.Key(page, "colormap.name");
+                    if (PlayerPrefs.GetString(key, "") == oldName) PlayerPrefs.SetString(key, newName);
+                }
+                PlayerPrefs.Save();
+            }
+            Push(oldName, newName);
+        }
+
+        /// True for the name of a built-in colormap of the CPU page or a built-in colour mode of the GPU page.
+        public static bool IsBuiltInName(string name) {
+            if (string.IsNullOrEmpty(name)) return false;
+            foreach (string n in Colormaps.Names) {
+                if (string.Equals(n, name, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            foreach (var mode in FractalCatalog.ColorModes2D) {
+                if (string.Equals(mode.DisplayName, name, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        // Gives the tables of all palettes to the CPU and GPU colour code and tells the open pages.
+        static void Push(string renamedFrom, string renamedTo) {
+            var store = PaletteStore.Instance;
+            var names = store.Names();
+            var tables = new List<Color32[]>(names.Count);
+            for (int i = 0; i < names.Count; i++) tables.Add(store.Get(i).BuildLut());
+            Colormaps.SetCustomPalettes(names, tables);
+            FractalCatalog.SetCustomPalettes(names, tables);
+            linkCodes.Clear();
+            foreach (var listener in UnityEngine.Object.FindObjectsOfType<FractalParametersListener>(true)) {
+                try { listener.RefreshColormapOptions(renamedFrom, renamedTo); }
+                catch (Exception e) { Debug.LogWarning("[Palettes] CPU colormap list: " + e); }
+            }
+            foreach (var listener in UnityEngine.Object.FindObjectsOfType<FractalParametersListenerGPU>(true)) {
+                try { listener.RefreshColormapOptions(renamedFrom, renamedTo); }
+                catch (Exception e) { Debug.LogWarning("[Palettes] GPU colormap list: " + e); }
+            }
+        }
+
+        // ---------------------------------------------------------------- pages
+
+        static TMP_Dropdown ColormapDropdown(YafePage page) {
+            var layout = ResponsiveLayout.Instance;
+            var root = layout != null ? layout.GetPage(page) : null;
+            var t = root != null ? OptionsPanelBindings.FindDeep(root, "Colormap Dropdown") : null;
+            return t != null ? t.GetComponent<TMP_Dropdown>() : null;
+        }
+
+        /// The colormap the page shows (the text of its colormap choice), or null.
+        public static string ColormapOf(YafePage page) {
+            var d = ColormapDropdown(page);
+            return d != null && d.value >= 0 && d.value < d.options.Count ? d.options[d.value].text : null;
+        }
+
+        /// Makes the palette the colormap of the page, as a choice in the colormap list. False when the page has
+        /// no such colormap.
+        public static bool UseOnPage(YafePage page, string name) {
+            var d = ColormapDropdown(page);
+            if (d == null) return false;
+            int index = d.options.FindIndex(o => o.text == name);
+            if (index < 0) return false;
+            if (d.value != index) d.value = index;   // runs the page listener
+            return true;
+        }
+
+        // ---------------------------------------------------------------- shared-view links
+
+        /// The colour stops of a custom palette for a link (ViewLinkState.palette), or null for another colormap.
+        public static string LinkCodeFor(string colormap) {
+            if (string.IsNullOrEmpty(colormap)) return null;
+            string code;
+            if (linkCodes.TryGetValue(colormap, out code)) return code;
+            var store = Store;
+            int index = store.IndexOf(colormap);
+            code = index >= 0 && string.Equals(store.NameAt(index), colormap, StringComparison.Ordinal)
+                ? PaletteCodec.ToLinkCode(store.Get(index)) : null;
+            linkCodes[colormap] = code;
+            return code;
+        }
+
+        /// <summary>
+        /// A shared-view link is about to be applied. The decision for custom palettes:
+        ///  - A link to a view with a custom palette has the colour stops of the palette (key "pal"). When this
+        ///    device has no palette with those stops, the palette is added to the saved palettes, with the name of
+        ///    the link (or "Name 2" when that name is used for other colours). The link then selects it.
+        ///  - A link that names a colormap this device does not have, without usable stops (a cut link, or a full
+        ///    palette list): the colormap of the page does not change, and the page log says so.
+        ///  - Built-in colormaps: nothing changes here.
+        /// Returns a note for the page log (also written to the console), or null.
+        /// </summary>
+        public static string PrepareLink(ViewLinkState link) {
+            string note = PrepareLinkPalette(link);
+            if (note != null) Debug.Log("[Palettes] " + note);
+            return note;
+        }
+
+        static string PrepareLinkPalette(ViewLinkState link) {
+            if (link == null || !link.Is2D || string.IsNullOrEmpty(link.colormap)) return null;
+            if (IsBuiltInName(link.colormap)) return null;
+            var store = Store;
+            string wanted = PaletteGradient.CleanName(link.colormap);
+            PaletteGradient fromLink = wanted.Length > 0 ? PaletteCodec.FromLinkCode(wanted, link.palette) : null;
+            int existing = store.IndexOf(wanted);
+            if (fromLink == null) {
+                if (existing >= 0) {
+                    link.colormap = store.NameAt(existing);
+                    return null;
+                }
+                string missing = link.colormap;
+                link.colormap = null;   // the colormap of the page stays
+                return "The palette '" + missing + "' of the link is not on this device; the colormap did not change.";
+            }
+            if (existing >= 0 && store.Get(existing).SameStopsAs(fromLink)) {
+                link.colormap = store.NameAt(existing);
+                return null;
+            }
+            for (int i = 0; i < store.Count; i++) {
+                if (store.Get(i).SameStopsAs(fromLink)) {
+                    link.colormap = store.NameAt(i);   // the same colours under another name
+                    return null;
+                }
+            }
+            fromLink.name = store.UniqueName(wanted);
+            string problem;
+            if (store.Save(fromLink, -1, out problem) < 0) {
+                link.colormap = null;
+                return "The palette of the link was not added: " + problem;
+            }
+            link.colormap = fromLink.name;
+            return "The palette '" + fromLink.name + "' of the link was added to your palettes.";
+        }
+    }
+
+    // Scene object of the custom palettes: receives the file of the browser file input, and has the hooks of the
+    // browser check (~/yafe-work/pages-check/palettes-check.mjs: unityInstance.SendMessage("YAFE Palettes", ...)).
+    public class PaletteHost : MonoBehaviour {
+
+        // Browser file input (YAFEPaletteFiles.jslib): "F<name>\n<text>" or "E<message>".
+        public void OnPaletteFile(string payload) {
+            var editor = PaletteEditor.Instance;
+            if (editor != null) editor.OnBrowserFile(payload);
+        }
+
+        // ---- hooks of the browser check ----
+
+        // Logs the palette state in one line.
+        public void DebugState(string unused) {
+            var store = PaletteRuntime.Store;
+            var layout = ResponsiveLayout.Instance;
+            var page = layout != null ? layout.ActivePage : YafePage.Welcome;
+            var sb = new StringBuilder("[Palettes] state");
+            sb.Append(" palettes=").Append(string.Join("|", store.Names().ToArray()));
+            sb.Append(" page=").Append(page);
+            sb.Append(" colormap=").Append(PaletteRuntime.ColormapOf(page) ?? "-");
+            var editor = PaletteEditor.Instance;
+            bool open = editor != null && editor.IsOpen;
+            sb.Append(" editor=").Append(open ? "open" : "closed");
+            if (open) {
+                var s = editor.Session;
+                sb.Append(" working=").Append(s.Working.name).Append(" stops=").Append(s.Working.Count)
+                  .Append(" selected=").Append(s.Selected)
+                  .Append(" position=").Append(PaletteCodec.PositionText(s.SelectedStop.position))
+                  .Append(" color=").Append(PaletteGradient.ToHex(s.SelectedStop.Color))
+                  .Append(" dirty=").Append(s.Dirty ? "yes" : "no")
+                  .Append(" status=").Append(s.Status);
+            }
+            Debug.Log(sb.ToString());
+        }
+
+        // Logs the place of named, active scene objects as parts (0..1) of the canvas, origin top-left, so the
+        // check can click them at any device pixel ratio: "name,name,...".
+        public void DebugRects(string names) {
+            float sw = Mathf.Max(1f, Screen.width), sh = Mathf.Max(1f, Screen.height);
+            foreach (string raw in (names ?? "").Split(',')) {
+                string name = raw.Trim();
+                if (name.Length == 0) continue;
+                var go = GameObject.Find(name);
+                var rt = go != null ? go.transform as RectTransform : null;
+                if (rt == null) { Debug.Log("[Palettes] rect " + name + " missing"); continue; }
+                var canvas = rt.GetComponentInParent<Canvas>();
+                Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+                var corners = new Vector3[4];
+                rt.GetWorldCorners(corners);
+                Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
+                Vector2 b = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);
+                float x = Mathf.Min(a.x, b.x) / sw, w = Mathf.Abs(b.x - a.x) / sw;
+                float y = (sh - Mathf.Max(a.y, b.y)) / sh, h = Mathf.Abs(b.y - a.y) / sh;
+                Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Palettes] rect {0} x={1:F5} y={2:F5} w={3:F5} h={4:F5}", name, x, y, w, h));
+            }
+        }
+
+        // Renders small images with the palette two times, with the C# kernel and with the Web Workers, and logs the
+        // number of pixels that are different. In the WebGL build this compares the two kernels the CPU page uses.
+        public void DebugCompareWorkers(string paletteName) {
+            StartCoroutine(CompareWorkers(paletteName));
+        }
+
+        IEnumerator CompareWorkers(string paletteName) {
+            int colormap = Colormaps.IndexOf(paletteName);
+            if (!Colormaps.IsCustom(colormap)) {
+                Debug.Log("[Palettes] workers-vs-csharp palette=" + paletteName + " result=no-such-palette");
+                yield break;
+            }
+            if (!WebWorkerRenderer.IsAvailable) {
+                Debug.Log("[Palettes] workers-vs-csharp palette=" + paletteName + " result=no-workers");
+                yield break;
+            }
+            const int w = 160, h = 120;
+            var cases = new[] {
+                KernelParams.FromView(w, h, 2.0, 2.0, -0.5, 0.0, 150, 2.0, 2, 5000, FractalFamily.Polynomial, FractalAlgorithm.Escape, false, 0.0, 0.0, colormap, true),
+                KernelParams.FromView(w, h, 2.0, 2.0, 0.0, 0.0, 150, 2.0, 2, 5000, FractalFamily.Polynomial, FractalAlgorithm.Henriksen, true, -0.8, 0.156, colormap, true),
+                KernelParams.FromView(w, h, 0.6, 0.6, -1.76, -0.03, 200, 2.0, 2, 5000, FractalFamily.BurningShip, FractalAlgorithm.Escape, false, 0.0, 0.0, colormap, true),
+                KernelParams.FromView(w, h, 1.5, 1.5, 0.0, 0.0, 120, 2.0, 3, 5000, FractalFamily.Tricorn, FractalAlgorithm.Escape, true, 0.3, 0.5, colormap, true),
+            };
+            int pixels = 0, different = 0, maxDiff = 0, escaped = 0;
+            for (int c = 0; c < cases.Length; c++) {
+                KernelParams p = cases[c];
+                Color32[] expected = FractalKernel.Render(in p);
+                int job = WebWorkerRenderer.Start(p, c % 2 == 0 ? null : new[] { 4, 2, 1 });
+                float start = Time.realtimeSinceStartup;
+                while (job != 0 && WebWorkerRenderer.State(job) == WebWorkerRenderer.JobState.Running
+                       && Time.realtimeSinceStartup - start < 30f) yield return null;
+                var raw = new byte[w * h * 4];
+                if (job == 0 || WebWorkerRenderer.State(job) != WebWorkerRenderer.JobState.Done || !WebWorkerRenderer.CopyResult(job, raw)) {
+                    Debug.Log("[Palettes] workers-vs-csharp palette=" + paletteName + " result=job-failed case=" + c);
+                    yield break;
+                }
+                for (int k = 0; k < expected.Length; k++) {
+                    int d = Mathf.Max(Mathf.Abs(expected[k].r - raw[4 * k]), Mathf.Abs(expected[k].g - raw[4 * k + 1]),
+                                      Mathf.Abs(expected[k].b - raw[4 * k + 2]));
+                    if (d > 0) different++;
+                    if (d > maxDiff) maxDiff = d;
+                    if (expected[k].r + expected[k].g + expected[k].b > 0) escaped++;
+                }
+                pixels += expected.Length;
+            }
+            Debug.Log("[Palettes] workers-vs-csharp palette=" + paletteName + " result=compared cases=" + cases.Length
+                      + " pixels=" + pixels + " coloured=" + escaped + " different=" + different + " maxdiff=" + maxDiff);
+        }
+    }
+}

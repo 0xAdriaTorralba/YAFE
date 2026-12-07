@@ -143,6 +143,12 @@ namespace YAFE.UI {
                 yield return null;
             }
             bool ok = true;
+            // A custom palette of the link: the palette is added to the palettes of this device, so the colormap
+            // list has it. Without a usable palette the colormap of the page does not change (see PaletteRuntime).
+            string paletteNote = null;
+            try {
+                paletteNote = PaletteRuntime.PrepareLink(link);
+            } catch (Exception e) { ok = false; Debug.LogWarning("[ViewLink] palette: " + e); }
             try {
                 ApplyDropdowns(link, root);
             } catch (Exception e) { ok = false; Debug.LogWarning("[ViewLink] options: " + e); }
@@ -169,7 +175,9 @@ namespace YAFE.UI {
             Debug.Log("[ViewLink] applied link for " + page + (ok ? "" : " (with errors)") + ": " + LastHash);
             string opened = openedMessage ?? "Opened the shared view.";
             openedMessage = null;
-            Log(ok ? opened : opened.TrimEnd('.') + " (some values were not applied).", ok ? "#75FF00" : "#FFA600");
+            string message = ok ? opened : opened.TrimEnd('.') + " (some values were not applied).";
+            if (!string.IsNullOrEmpty(paletteNote)) message += " " + paletteNote;
+            Log(message, ok ? "#75FF00" : "#FFA600");
         }
 
         static void SelectTab(int tab) {
@@ -300,6 +308,7 @@ namespace YAFE.UI {
                 s.family = Caption(root, "Family Dropdown");
                 s.algorithm = Caption(root, "Rendering Algorithm Dropdown");
                 s.colormap = Caption(root, "Colormap Dropdown");
+                s.palette = PaletteRuntime.LinkCodeFor(s.colormap); // null for a built-in colormap
                 s.iterations = SliderValue(root, "Max Iterations Slider");
                 s.threshold = SliderValue(root, "Threshold Slider");
                 s.degree = SliderValue(root, "Degree Slider");

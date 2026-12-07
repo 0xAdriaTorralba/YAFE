@@ -17,6 +17,10 @@
 //
 // The worker kernel below is a JS port of Assets/YAFE/Compute/FractalKernel.cs and Colormaps.cs.
 // Keep the two in sync. Packed parameter layout: KernelParams.ToArray().
+//
+// Custom palettes: a colormap index of 1000 or more (Colormaps.CustomBase) is a table of 256 colours
+// (PaletteLut). C# sends each table one time (YAFE_Workers_SetPalette); a changed palette is a new table with
+// a new index. A worker gets the table with the first band that needs it and keeps it for the next bands.
 
 var YAFEFractalWorkersLib = {
 
@@ -30,11 +34,14 @@ var YAFEFractalWorkersLib = {
         blobUrl: null,  // revoked once every worker has loaded (ready) or failed
         settled: 0,
         created: 0,
+        palettes: {},       // custom palette tables by colormap index: Uint8Array of 256 RGBA colours
+        paletteOrder: [],   // their indices, oldest first
 
         // Runs inside each Web Worker (stringified into a Blob). It must stay self-contained.
         workerMain: function () {
             var RX = 0.0, RY = 0.0, SX = 0.0, SY = 0.0;
             var KIND = 0, ITER = 0, MU = 0.0;
+            var LUT = null, LUT_INDEX = -1;   // the custom palette table this worker holds, and its colormap index
 
             function powGeneric(x, y, n) {
                 var ax = 1.0, ay = 0.0, bx = x, by = y, t;
@@ -275,12 +282,33 @@ var YAFEFractalWorkersLib = {
                 }
             }
 
+            // Custom palette (port of PaletteLut.Shade): lut holds the 256 colours of one cycle as RGBA bytes.
+            // Entry k is the colour at the phase (k + 0.5) / 256; the colour between two entries is interpolated
+            // and entry 255 continues with entry 0. 0.03 is Colormaps.CustomDensity. count is the continuous count
+            // of the iterations before the escape (port of FractalKernel.PaletteCount, see lutShift in unpack).
+            function shadeLut(lut, count, out, o) {
+                var t = count * 0.03;
+                t -= Math.floor(t);
+                if (!(t >= 0.0) || t >= 1.0) t = 0.0;
+                var x = t * 256.0 - 0.5;
+                var fl = Math.floor(x);
+                var f = x - fl;
+                var i0 = (fl & 255) << 2;
+                var i1 = ((fl + 1) & 255) << 2;
+                out[o] = Math.floor(lut[i0] + (lut[i1] - lut[i0]) * f + 0.5);
+                out[o + 1] = Math.floor(lut[i0 + 1] + (lut[i1 + 1] - lut[i0 + 1]) * f + 0.5);
+                out[o + 2] = Math.floor(lut[i0 + 2] + (lut[i1 + 2] - lut[i0 + 2]) * f + 0.5);
+                out[o + 3] = 255;
+            }
+
             function unpack(a) {
                 return {
                     width: a[0] | 0, height: a[1] | 0, xmin: a[2], ymin: a[3], viewWidth: a[4], viewHeight: a[5],
                     panX: a[6], panY: a[7], maxIters: a[8] | 0, threshold: a[9], degree: a[10] | 0, detail: a[11] | 0,
                     family: a[12] | 0, algorithm: a[13] | 0, julia: a[14] !== 0, cRe: a[15], cIm: a[16],
-                    colormap: a[17] | 0, smooth: a[18] !== 0
+                    colormap: a[17] | 0, smooth: a[18] !== 0, lut: null,
+                    // The escape-time loop counts the iteration that leaves the radius, the Henriksen loops do not.
+                    lutShift: ((a[13] | 0) === 1 && (a[12] | 0) === 0) ? 0.0 : 1.0
                 };
             }
 
@@ -291,7 +319,10 @@ var YAFEFractalWorkersLib = {
                     for (var px = 0; px < P.width; px++) {
                         var x = P.xmin + (px / P.width) * P.viewWidth + P.panX;
                         evaluate(P, x, y);
-                        if (KIND === 0) shadeEscaped(P.colormap, ITER, MU, P.maxIters, out, o);
+                        if (KIND === 0) {
+                            if (P.lut !== null) shadeLut(P.lut, MU - P.lutShift, out, o);
+                            else shadeEscaped(P.colormap, ITER, MU, P.maxIters, out, o);
+                        }
                         else if (KIND === 3) put(out, o, 184, 28, 74);
                         else put(out, o, 0, 0, 0);
                         o += 4;
@@ -321,7 +352,10 @@ var YAFEFractalWorkersLib = {
                         if (old && px % prev === 0) continue;
                         var x = P.xmin + (px / P.width) * P.viewWidth + P.panX;
                         evaluate(P, x, y);
-                        if (KIND === 0) shadeEscaped(P.colormap, ITER, MU, P.maxIters, out, o);
+                        if (KIND === 0) {
+                            if (P.lut !== null) shadeLut(P.lut, MU - P.lutShift, out, o);
+                            else shadeEscaped(P.colormap, ITER, MU, P.maxIters, out, o);
+                        }
                         else if (KIND === 3) put(out, o, 184, 28, 74);
                         else put(out, o, 0, 0, 0);
                         o += 4;
@@ -330,13 +364,19 @@ var YAFEFractalWorkersLib = {
                 return out;
             }
 
-            // Message: { job, pass, step, prev, row0, row1, p }. Without step (or step 1 and no earlier pass)
-            // the rows are full image rows, returned complete.
+            // Message: { job, pass, step, prev, row0, row1, p, custom, lut }. Without step (or step 1 and no
+            // earlier pass) the rows are full image rows, returned complete. custom: the job uses a custom palette
+            // table; lut: that table, sent when this worker does not hold it yet.
             self.onmessage = function (e) {
                 var m = e.data;
                 var pass = m.pass | 0;
                 try {
                     var P = unpack(m.p);
+                    if (m.lut) { LUT = m.lut; LUT_INDEX = P.colormap; }
+                    if (m.custom) {
+                        if (LUT === null || LUT_INDEX !== P.colormap) throw new Error('palette table ' + P.colormap + ' is not in the worker');
+                        P.lut = LUT;
+                    }
                     var step = m.step | 0, prev = m.prev | 0;
                     var out;
                     if (step <= 1 && prev === 0) {
@@ -533,7 +573,16 @@ var YAFEFractalWorkersLib = {
             job.bands++;
             w.yafeBusy = true;
             w.yafeJob = job.id;
-            w.postMessage({ job: job.id, pass: index, step: ps.step, prev: ps.prev, row0: r0, row1: r1, p: job.p });
+            var msg = { job: job.id, pass: index, step: ps.step, prev: ps.prev, row0: r0, row1: r1, p: job.p };
+            if (job.lut) {
+                // Custom palette: the worker gets the table one time and keeps it until it gets another one.
+                msg.custom = 1;
+                if (w.yafeLut !== job.lutIndex) {
+                    msg.lut = job.lut;
+                    w.yafeLut = job.lutIndex;
+                }
+            }
+            w.postMessage(msg);
         },
 
         onMessage: function (w, m) {
@@ -605,8 +654,12 @@ var YAFEFractalWorkersLib = {
         if (!YAFEW.validSteps(steps)) steps = [1];
         var width = p[0] | 0, height = p[1] | 0;
         var n = YAFEW.pool.length;
+        // Custom palette (colormap index 1000 or more): the table C# sent for that index. Without a table the
+        // workers use the default map, as the C# kernel does for an unknown index.
+        var colormap = p[17] | 0;
+        var lut = colormap >= 1000 ? (YAFEW.palettes[colormap] || null) : null;
         var job = {
-            id: YAFEW.nextJob++, p: p, width: width, height: height, steps: steps,
+            id: YAFEW.nextJob++, p: p, width: width, height: height, steps: steps, lut: lut, lutIndex: colormap,
             passes: YAFEW.makePasses(steps, height, n),
             pass: 0,          // index of the first pass that still has bands to hand out
             passesDone: 0,    // passes whose results are all painted; from 1 on the image is complete
@@ -677,6 +730,22 @@ var YAFEFractalWorkersLib = {
         if (job) {
             job.state = 3;
             delete YAFEW.jobs[jobId];
+        }
+    },
+
+    // 1 when the table of the custom palette with this colormap index is here.
+    YAFE_Workers_HasPalette: function (index) {
+        return YAFEW.palettes[index] ? 1 : 0;
+    },
+
+    // Keeps a copy of a custom palette table (256 RGBA colours) for the jobs that start with this colormap index.
+    // Only the newest tables are kept; a job holds its own reference, so an old table lives as long as its jobs.
+    YAFE_Workers_SetPalette: function (index, ptr, length) {
+        if (length < 1024) return;
+        if (!YAFEW.palettes[index]) YAFEW.paletteOrder.push(index);
+        YAFEW.palettes[index] = new Uint8Array(HEAPU8.subarray(ptr, ptr + 1024));
+        while (YAFEW.paletteOrder.length > 8) {
+            delete YAFEW.palettes[YAFEW.paletteOrder.shift()];
         }
     },
 
