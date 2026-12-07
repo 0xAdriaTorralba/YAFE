@@ -259,10 +259,22 @@ namespace YAFE.Compute {
             return r;
         }
 
+        /// <summary>
+        /// Continuous count of the iterations before the escape, for the custom palettes (PaletteLut.Shade). The
+        /// escape-time loop counts the iteration that leaves the radius (r.Mu is one more than this count); the
+        /// Henriksen loops do not. The GPU shaders give this count for both algorithms, so a custom palette has
+        /// the same phase on the CPU page and on the GPU page.
+        /// </summary>
+        public static double PaletteCount(in KernelParams p, PixelResult r) {
+            bool henriksen = p.Algorithm == FractalAlgorithm.Henriksen && SupportsHenriksen(p.Family);
+            return r.Mu - (henriksen ? 0.0 : 1.0);
+        }
+
         public static Color32 Shade(in KernelParams p, PixelResult r) {
             switch (r.Kind) {
                 case PixelKind.Escaped:
-                    return Colormaps.Escaped(p.Colormap, r.Iter, r.Mu, p.MaxIters);
+                    // Custom palette: the table is in the parameters. Built-in maps: formulas of Colormaps.
+                    return p.Lut != null ? p.Lut.Shade(PaletteCount(in p, r)) : Colormaps.Escaped(p.Colormap, r.Iter, r.Mu, p.MaxIters);
                 case PixelKind.Interior:
                     return Colormaps.Interior(p.Colormap);
                 case PixelKind.PeriodicOrbit:

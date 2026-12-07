@@ -41,6 +41,11 @@ namespace YAFE.GPU {
         public Vector4 CosA, CosB, CosC, CosD;
         public Color[] GradientColors;
         public float[] GradientPositions;
+        /// Custom palette (colour palette editor): the PaletteLibrary.Width colours of the palette texture,
+        /// texel by texel. Null for the built-in palettes, which use the gradient keys.
+        public Color32[] Lut;
+        /// Custom palette: another number when the colours changed (PaletteLibrary then updates the texture).
+        public int Version;
     }
 
     /// One 2D GPU fractal family. The left panel shows its parameter plane, the right one its Julia version.
@@ -68,6 +73,8 @@ namespace YAFE.GPU {
         public string DisplayName;
         public ColorModeKind Kind;
         public string PaletteName;
+        /// True for the colour mode of a custom palette (FractalCatalog.SetCustomPalettes).
+        public bool IsCustom;
         public bool NeedsOrbitTrap {
             get { return Kind == ColorModeKind.OrbitTrapPoint || Kind == ColorModeKind.OrbitTrapLine; }
         }
@@ -275,9 +282,11 @@ namespace YAFE.GPU {
             return names;
         }
 
+        /// Built-in colour modes followed by the custom palettes: the options of the colormap choice.
         public static List<string> ColorModeNames() {
             var names = new List<string>();
             foreach (var c in ColorModes2D) names.Add(c.DisplayName);
+            foreach (var c in customModes) names.Add(c.DisplayName);
             return names;
         }
 
@@ -299,6 +308,9 @@ namespace YAFE.GPU {
             foreach (var c in ColorModes2D) {
                 if (string.Equals(c.DisplayName, displayName, StringComparison.Ordinal)) return c;
             }
+            foreach (var c in customModes) {
+                if (string.Equals(c.DisplayName, displayName, StringComparison.Ordinal)) return c;
+            }
             return ColorModes2D[0];
         }
 
@@ -306,7 +318,81 @@ namespace YAFE.GPU {
             foreach (var p in Palettes) {
                 if (string.Equals(p.Name, name, StringComparison.Ordinal)) return p;
             }
+            foreach (var p in customPalettes) {
+                if (string.Equals(p.Name, name, StringComparison.Ordinal)) return p;
+            }
             return Palettes[0];
+        }
+
+        // ---------------------------------------------------------------- custom palettes
+
+        /// PaletteDefinition.Name of a custom palette. The prefix keeps it apart from the built-in palette names.
+        public const string CustomPalettePrefix = "custom:";
+
+        static ColorMode2D[] customModes = new ColorMode2D[0];
+        static PaletteDefinition[] customPalettes = new PaletteDefinition[0];
+        static int customVersion;
+
+        /// Replaces the list of custom palettes (colour palette editor). Each one is a colour mode with its own
+        /// name: smooth iteration count -> palette texture, as "Smooth Ultra (gradient)". A table has
+        /// PaletteLibrary.Width colours, one for each texel. A palette whose colours did not change keeps its
+        /// definition and its texture. A name equal to a built-in colour mode is not accepted.
+        public static void SetCustomPalettes(IList<string> names, IList<Color32[]> tables) {
+            int n = names != null ? names.Count : 0;
+            if (n != (tables != null ? tables.Count : 0)) throw new ArgumentException("One table for each name.", nameof(tables));
+            var modes = new List<ColorMode2D>(n);
+            var palettes = new List<PaletteDefinition>(n);
+            for (int k = 0; k < n; k++) {
+                string name = names[k];
+                Color32[] table = tables[k];
+                if (string.IsNullOrEmpty(name) || table == null || table.Length != PaletteLibrary.Width) {
+                    throw new ArgumentException("Palette " + k + " needs a name and " + PaletteLibrary.Width + " colours.", nameof(tables));
+                }
+                foreach (var c in ColorModes2D) {
+                    if (string.Equals(c.DisplayName, name, StringComparison.Ordinal)) {
+                        throw new ArgumentException("'" + name + "' is the name of a built-in colour mode.", nameof(names));
+                    }
+                }
+                foreach (var c in modes) {
+                    if (string.Equals(c.DisplayName, name, StringComparison.Ordinal)) {
+                        throw new ArgumentException("Palette name used two times: " + name, nameof(names));
+                    }
+                }
+                string key = CustomPalettePrefix + name;
+                PaletteDefinition palette = null;
+                foreach (var old in customPalettes) {
+                    if (string.Equals(old.Name, key, StringComparison.Ordinal) && SameColors(old.Lut, table)) palette = old;
+                }
+                if (palette == null) {
+                    palette = new PaletteDefinition {
+                        Name = key,
+                        // The cosine version is not used (the mode is SmoothTexture); a neutral grey.
+                        CosA = new Vector4(0.5f, 0.5f, 0.5f), CosB = new Vector4(0.5f, 0.5f, 0.5f),
+                        CosC = new Vector4(1f, 1f, 1f), CosD = Vector4.zero,
+                        Lut = (Color32[])table.Clone(),
+                        Version = ++customVersion
+                    };
+                }
+                palettes.Add(palette);
+                modes.Add(new ColorMode2D { DisplayName = name, Kind = ColorModeKind.SmoothTexture, PaletteName = key, IsCustom = true });
+            }
+            customModes = modes.ToArray();
+            customPalettes = palettes.ToArray();
+        }
+
+        /// Names of the custom palettes (their colour mode names).
+        public static List<string> CustomPaletteNames() {
+            var names = new List<string>();
+            foreach (var c in customModes) names.Add(c.DisplayName);
+            return names;
+        }
+
+        static bool SameColors(Color32[] a, Color32[] b) {
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) {
+                if (a[i].r != b[i].r || a[i].g != b[i].g || a[i].b != b[i].b) return false;
+            }
+            return true;
         }
 
         /// type is 1-based (RaymarchController.type); out-of-range values clamp.

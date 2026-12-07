@@ -6,7 +6,8 @@ namespace YAFE.Compute {
     /// <summary>
     /// WebGL backend. Unity 2021.3 WebGL does not run managed (C#) threads, so the render runs in
     /// JavaScript Web Workers created by Assets/Plugins/WebGL/YAFEFractalWorkers.jslib.
-    /// C# posts a job (packed KernelParams and the pass steps of a ProgressivePlan), polls it each frame and
+    /// C# posts a job (packed KernelParams and the pass steps of a ProgressivePlan; for a custom palette also its
+    /// colour table, one time for each table), polls it each frame and
     /// copies the RGBA32 buffer (bottom row first, as Texture2D.LoadRawTextureData expects) into a byte[]:
     /// the coarse image with <see cref="CopyImage"/> once the first pass is complete, the final image with
     /// <see cref="CopyResult"/> when the job is done.
@@ -28,6 +29,8 @@ namespace YAFE.Compute {
         [DllImport("__Internal")] private static extern double YAFE_Workers_ElapsedMs(int job);
         [DllImport("__Internal")] private static extern void YAFE_Workers_Cancel(int job);
         [DllImport("__Internal")] private static extern string YAFE_GetQueryParam(string name);
+        [DllImport("__Internal")] private static extern int YAFE_Workers_HasPalette(int index);
+        [DllImport("__Internal")] private static extern void YAFE_Workers_SetPalette(int index, byte[] rgba, int length);
 
         /// <summary>Queried every time: it drops to false when every worker failed to load or crashed.</summary>
         public static bool IsAvailable {
@@ -43,6 +46,11 @@ namespace YAFE.Compute {
         public static int Start(KernelParams p, int[] steps = null) {
             double[] packed = p.ToArray();
             if (steps == null || !ProgressivePlan.IsValid(steps)) steps = ProgressivePlan.SinglePass;
+            // Custom palette: the JS side gets the colour table one time for each table (a changed palette is a
+            // new table with a new index). The job finds it by the colormap index of the packed parameters.
+            if (p.Lut != null && YAFE_Workers_HasPalette(p.Lut.Index) == 0) {
+                YAFE_Workers_SetPalette(p.Lut.Index, p.Lut.Rgba, p.Lut.Rgba.Length);
+            }
             return YAFE_Workers_Start(packed, packed.Length, steps, steps.Length);
         }
 

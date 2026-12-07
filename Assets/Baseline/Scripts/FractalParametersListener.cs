@@ -23,7 +23,11 @@ public class FractalParametersListener : MonoBehaviour
     private TMP_InputField inputFieldMaxIters, inputFieldThreshold, inputFieldDegree, inputFieldDetail;
 
     private bool allowEnterMaxIters = false, allowEnterThreshold = false, allowEnterDegree = false, allowEnterDetail = false;
-    
+
+    // Colormap index (Colormaps.IndexOf) of the colormap the fractals show. The index of a custom palette changes
+    // when its colours change.
+    private int shownColormapIndex = -1;
+
 
     void Awake(){
         threshold = GameObject.Find("Threshold");
@@ -50,7 +54,9 @@ public class FractalParametersListener : MonoBehaviour
         // Fill the dropdowns from the compute core so new algorithms, colormaps and families show up
         // without scene edits. The current fp values stay selected.
         PopulateDropdown(dropdownAlgorithm, FractalKernel.AlgorithmNames, fractalMandelbrot.fp.algorithm);
-        PopulateDropdown(dropdownColormap, Colormaps.Names, fractalMandelbrot.fp.colorMap);
+        // The colormap list has the built-in maps and the custom palettes of the user (colour palette editor).
+        PopulateDropdown(dropdownColormap, Colormaps.AllNames().ToArray(), fractalMandelbrot.fp.colorMap);
+        shownColormapIndex = Colormaps.IndexOf(fractalMandelbrot.fp.colorMap);
         PopulateDropdown(dropdownFamily, FractalKernel.FamilyNames, fractalMandelbrot.fp.family);
     }
 
@@ -85,6 +91,46 @@ public class FractalParametersListener : MonoBehaviour
         interfaceController.RefreshFractalJulia();
     }
 
+    /// <summary>
+    /// The list of custom palettes changed (colour palette editor, YAFE.UI.PaletteRuntime). Fills the colormap
+    /// list again and keeps the selected colormap by its name. A renamed palette stays selected; a deleted palette
+    /// gives the first colormap. The fractals are drawn again when the selected colormap or its colours changed.
+    /// </summary>
+    public void RefreshColormapOptions(string renamedFrom = null, string renamedTo = null){
+        if (dropdownColormap == null || fractalMandelbrot == null){
+            return;   // Awake did not run yet (the page was never open); Awake fills the list.
+        }
+        string before = fractalMandelbrot.fp.colorMap;
+        string wanted = before;
+        if (renamedFrom != null && string.Equals(before, renamedFrom)){
+            wanted = renamedTo;
+        }
+        List<string> names = Colormaps.AllNames();
+        int index = names.IndexOf(wanted);
+        if (index < 0){
+            index = 0;
+        }
+        dropdownColormap.ClearOptions();
+        dropdownColormap.AddOptions(names);
+        dropdownColormap.SetValueWithoutNotify(index);
+        dropdownColormap.RefreshShownValue();
+
+        string selected = names[index];
+        int colormapIndex = Colormaps.IndexOf(selected);
+        if (string.Equals(selected, before) && colormapIndex == shownColormapIndex){
+            return;   // the fractals show this colormap with these colours
+        }
+        if (isActiveAndEnabled && interfaceController != null && interfaceController.isActiveAndEnabled){
+            // As a choice of the user: the fractals, the options panel and the saved colormap name follow.
+            dropdownColormap.onValueChanged.Invoke(index);
+        }else{
+            // The page is not open. It draws its fractals when it opens.
+            fractalMandelbrot.fp.colorMap = selected;
+            fractalJulia.fp.colorMap = selected;
+            shownColormapIndex = colormapIndex;
+        }
+    }
+
     private void DropdownValueChanged(TMP_Dropdown dropdown){
         if (string.Equals(dropdown.tag, "DropdownAlgorithm")){
             fractalMandelbrot.fp.algorithm = dropdown.captionText.text.ToString();
@@ -106,6 +152,7 @@ public class FractalParametersListener : MonoBehaviour
         if (string.Equals(dropdown.tag, "DropdownColormap")){
             fractalMandelbrot.fp.colorMap = dropdown.captionText.text.ToString();
             fractalJulia.fp.colorMap = dropdown.captionText.text.ToString();
+            shownColormapIndex = Colormaps.IndexOf(fractalMandelbrot.fp.colorMap);
             interfaceController.RefreshFractalMandelbrot();
             interfaceController.RefreshFractalJulia();
         }

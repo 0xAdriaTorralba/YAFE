@@ -21,6 +21,11 @@ namespace YAFE.UI {
         public string algorithm, colormap, family, type3D;
         public int? iterations, threshold, degree;
 
+        // 2D views, custom palette only: the colour stops of the palette that "colormap" names (PaletteCodec link
+        // code), so the link shows the same colours on a device that does not have the palette. Null for the
+        // built-in colormaps.
+        public string palette;
+
         // 3D camera.
         public float[] position;          // x, y, z
         public float[] rotation;          // quaternion x, y, z, w
@@ -30,6 +35,7 @@ namespace YAFE.UI {
 
     // URL-hash format of a shared view, for example
     //   #v=1&t=cpu2d&mx=-0.5&my=0&mz=2&cr=-0.8&ci=0.156&it=200&cm=Colormap%201%20(Sin)
+    // A custom palette adds its colour stops: &cm=Sunset&pal=1AAAA... ("pal" is not written for the built-in maps).
     // Numbers use the invariant culture and the round-trip format, so a link opens the same view on every locale.
     // Decoding clamps every value to the ranges the pages accept and ignores unknown keys.
     public static class ViewLink {
@@ -61,6 +67,7 @@ namespace YAFE.UI {
                 Add(sb, "fam", s.family);
                 Add(sb, "alg", s.algorithm);
                 Add(sb, "cm", s.colormap);
+                if (PaletteCodec.IsLinkCode(s.palette)) Add(sb, "pal", s.palette);
                 Add(sb, "th", s.threshold);
             } else {
                 Add(sb, "type", s.type3D);
@@ -98,6 +105,7 @@ namespace YAFE.UI {
                 s.family = Text(map, "fam");
                 s.algorithm = Text(map, "alg");
                 s.colormap = Text(map, "cm");
+                s.palette = PaletteCode(map, "pal");
                 s.threshold = Int(map, "th", MinThreshold, MaxThreshold);
             } else {
                 s.type3D = Text(map, "type");
@@ -166,6 +174,13 @@ namespace YAFE.UI {
             s = s.Trim();
             if (s.Length == 0) return null;
             return s.Length > MaxTextLength ? s.Substring(0, MaxTextLength) : s;
+        }
+
+        // The stops of a custom palette; a value that does not have the form of a palette code is dropped.
+        static string PaletteCode(Dictionary<string, string> map, string key) {
+            if (!map.TryGetValue(key, out var s)) return null;
+            s = s.Trim();
+            return PaletteCodec.IsLinkCode(s) ? s : null;
         }
 
         static float[] Floats(Dictionary<string, string> map, string key, int count, float min, float max) {
