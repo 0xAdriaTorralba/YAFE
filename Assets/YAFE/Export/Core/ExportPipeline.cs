@@ -17,6 +17,9 @@ namespace YAFE.Export {
         public Func<byte[], string, bool> Save;
         /// On-screen log line (message, colour); may be null.
         public Action<string, string> Log;
+        /// Called once with the result when the export ends, succeeded or failed (not when it is refused because
+        /// another export runs); may be null.
+        public Action<ExportResult> Done;
     }
 
     public sealed class ExportResult {
@@ -53,8 +56,26 @@ namespace YAFE.Export {
 
         static UnityEngine.Object owner;
 
+        /// Runs the exports that Start begins. Unity stops the coroutines of a deactivated object, and the tab group
+        /// deactivates the page of an export button when another page opens: an export that runs on the button stops
+        /// half-way and keeps Busy set. This object is never deactivated and survives scene loads.
+        sealed class Runner : MonoBehaviour { }
+
+        static Runner sharedRunner;
+
         /// True while an export runs. A destroyed owner (scene reload) frees it.
         public static bool Busy { get { return owner != null; } }
+
+        /// Starts the export on the pipeline's own runner object: it continues when the page of the export button
+        /// closes. Play Mode only (Edit Mode code drives Run itself).
+        public static Coroutine Start(ExportRequest request) {
+            if (sharedRunner == null) {
+                var go = new GameObject("YAFE Export Runner");
+                UnityEngine.Object.DontDestroyOnLoad(go);
+                sharedRunner = go.AddComponent<Runner>();
+            }
+            return sharedRunner.StartCoroutine(Run(sharedRunner, request));
+        }
 
         /// Tests: receives the encoded file instead of the platform save (no file dialog, no download).
         public static Action<byte[], string> TestSink;
@@ -176,6 +197,8 @@ namespace YAFE.Export {
             Last = result;
             Say(request, message, ok ? ColorOk : ColorError);
             UnityEngine.Debug.Log("[YAFE-Export] " + result);
+            if (request.Done == null) return;
+            try { request.Done(result); } catch (Exception e) { UnityEngine.Debug.LogException(e); }
         }
 
         static void Say(ExportRequest request, string message, string colour) {

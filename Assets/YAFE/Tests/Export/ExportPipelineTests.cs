@@ -84,8 +84,12 @@ namespace YAFE.Export.Tests {
             Assert.IsTrue(ExportPipeline.Busy);
 
             var b = new FakeRenderer();
-            RunToEnd(ExportPipeline.Run(NewOwner(), Request(b, "b.png")));
+            ExportRequest second = Request(b, "b.png");
+            int secondDone = 0;
+            second.Done = result => secondDone++;
+            RunToEnd(ExportPipeline.Run(NewOwner(), second));
             Assert.IsTrue(b.Disposed, "a refused export releases its renderer");
+            Assert.AreEqual(0, secondDone, "a refused export has no result");
             CollectionAssert.Contains(lines, "An export is already running.");
             Assert.IsTrue(ExportPipeline.Busy, "the refusal does not end the first export");
 
@@ -124,6 +128,37 @@ namespace YAFE.Export.Tests {
             Assert.IsFalse(ExportPipeline.Busy);
             Assert.IsTrue(r.Disposed);
             Assert.AreEqual(0, files.Count);
+        }
+
+        // The export buttons count their files in Done: the export runs on the pipeline's runner, and the button's
+        // coroutine can stop (page switch) before the export ends.
+        [Test]
+        public void Done_GetsTheResult_OnceForEachExport() {
+            var results = new List<ExportResult>();
+            ExportRequest ok = Request(new FakeRenderer(), "ok.png");
+            ok.Done = results.Add;
+            RunToEnd(ExportPipeline.Run(NewOwner(), ok));
+            ExportRequest failed = Request(new FakeRenderer { FailWith = "no graphics device" }, "no.png");
+            failed.Done = results.Add;
+            RunToEnd(ExportPipeline.Run(NewOwner(), failed));
+
+            Assert.AreEqual(2, results.Count, "once for each export");
+            Assert.IsTrue(results[0].Succeeded, results[0].ToString());
+            Assert.AreEqual("ok.png", results[0].FileName);
+            Assert.IsFalse(results[1].Succeeded);
+            StringAssert.Contains("no graphics device", results[1].Message);
+            Assert.AreSame(results[1], ExportPipeline.Last);
+        }
+
+        [Test]
+        public void DoneException_IsLogged_AndThePipelineStaysFree() {
+            LogAssert.Expect(LogType.Exception, new Regex("counter"));
+            ExportRequest request = Request(new FakeRenderer(), "c.png");
+            request.Done = result => { throw new InvalidOperationException("counter"); };
+            RunToEnd(ExportPipeline.Run(NewOwner(), request));
+            Assert.IsTrue(ExportPipeline.Last.Succeeded, ExportPipeline.Last.ToString());
+            Assert.IsFalse(ExportPipeline.Busy);
+            Assert.AreEqual(1, files.Count);
         }
 
         [Test]

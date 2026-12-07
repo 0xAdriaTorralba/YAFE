@@ -628,6 +628,54 @@ namespace YAFE.Export.PlayModeTests {
             Debug.Log("[TiledExportPlayModeTests] CPU 1080p: " + ExportPipeline.Last);
         }
 
+        // A tab click deactivates the page of the export button (TabGroupMain.ResetPages), and Unity stops the
+        // coroutines of a deactivated object. The export must finish anyway, and the next export must start.
+        [UnityTest]
+        public IEnumerator Cpu2D_PageSwitchDuringExport_TheExportFinishes() {
+            yield return OpenPage("Canvas/Tab Area/Tab 1 - Main", 10);
+            GameObject go = FindPath(Page1 + "/Fractal Mandelbrot");
+            Assert.IsNotNull(go, "CPU Fractal Mandelbrot");
+            yield return WaitCpuFinished(go.GetComponent("MandelbrotCPU"), 120f);
+            TMP_Dropdown format = FindPath(Page1 + "/Format Mandelbrot Dropdown").GetComponent<TMP_Dropdown>();
+            int png = format.options.FindIndex(o => o.text == "PNG");
+            Assert.GreaterOrEqual(png, 0, "PNG option");
+            format.value = png;
+            Button button = Listener(Page1 + "/Save Mandelbrot Button", "ExportListener").GetComponent<Button>();
+
+            var files = CaptureFiles();
+            Assert.IsTrue(ExportSelection.Select("4k"));
+            button.onClick.Invoke();
+            Assert.IsTrue(ExportPipeline.Busy, "the 4K export runs; last: " + ExportPipeline.Last);
+            GameObject tab2 = FindPath("Canvas/Tab Area/Tab 2 - Main");
+            ExecuteEvents.Execute(tab2, new PointerEventData(EventSystem.current), ExecuteEvents.pointerClickHandler);
+            Assert.IsFalse(button.gameObject.activeInHierarchy, "the CPU page closed during the export");
+            Assert.IsTrue(ExportPipeline.Busy, "the export still runs after the page switch");
+
+            yield return WaitForExport(240f);
+            Assert.AreEqual(1, files.Count, "one file; last: " + ExportPipeline.Last);
+            Assert.AreEqual("MandelbrotImage_3840x2160_0.png", files[0].Key);
+            int w, h;
+            Assert.IsTrue(ExportEncoder.TryReadPngSize(files[0].Value, out w, out h));
+            Assert.AreEqual(3840, w);
+            Assert.AreEqual(2160, h);
+            Assert.IsTrue(ExportPipeline.Last.Succeeded, ExportPipeline.Last.ToString());
+            Debug.Log("[TiledExportPlayModeTests] CPU 4K across a page switch: " + ExportPipeline.Last);
+
+            // The CPU button counted its file (ExportRequest.Done ran while its page was closed).
+            Component listener = button.GetComponent("ExportListener");
+            FieldInfo counted = listener.GetType().GetField("countMandelbrot", BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.IsNotNull(counted, "ExportListener.countMandelbrot");
+            Assert.AreEqual(1, (int)counted.GetValue(listener), "the CPU export was counted");
+
+            // The next export starts: the GPU page, open now, exports at 1080p.
+            Assert.IsTrue(ExportSelection.Select("1080p"));
+            Listener(Page2 + "/Save Mandelbrot Button", "ExportListener").GetComponent<Button>().onClick.Invoke();
+            yield return WaitForExport(120f);
+            Assert.AreEqual(2, files.Count, "second file; last: " + ExportPipeline.Last);
+            Assert.AreEqual("MandelbrotImage_1920x1080_0.png", files[1].Key);
+            Assert.IsTrue(ExportPipeline.Last.Succeeded, ExportPipeline.Last.ToString());
+        }
+
         // ---------------------------------------------------------------- 3D
 
         static Component ActiveRaymarch() {

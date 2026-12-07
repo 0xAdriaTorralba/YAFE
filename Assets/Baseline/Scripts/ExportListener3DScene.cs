@@ -27,8 +27,10 @@ public class ExportListener3DScene : MonoBehaviour, IPointerDownHandler {
         button.interactable = !ExportPipeline.Busy;
     }
 
+    // The 3D page has no log line of its own: when no page log line is active, the message goes to the console only.
     private static void Log(string message, string colour){
-        LogsController.UpdateLogs(new string[] {message}, colour);
+        try { LogsController.UpdateLogs(new string[] {message}, colour); }
+        catch (Exception) { Debug.Log("[YAFE-Export] " + message + " (this page has no log line)"); }
     }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -53,7 +55,7 @@ public class ExportListener3DScene : MonoBehaviour, IPointerDownHandler {
         if (preset.IsScreen){
             StartCoroutine(ExportScreen());
         }else{
-            StartCoroutine(ExportTiled(preset));
+            ExportTiled(preset);
         }
     }
 
@@ -111,7 +113,9 @@ public class ExportListener3DScene : MonoBehaviour, IPointerDownHandler {
 
     // ---------------------------------------------------------------- 1080p, 4K, 8K, 16K: tiled raymarch
 
-    private IEnumerator ExportTiled(ExportPreset preset){
+    // The export runs on the pipeline's runner (ExportPipeline.Start), not on this button: the tab group deactivates
+    // this page when another page opens, and that would stop a coroutine of this button half-way.
+    private void ExportTiled(ExportPreset preset){
         string name = "Fractal3D_" + preset.Width + "x" + preset.Height + "_" + countMandelbulb + ".png";
         Func<byte[], string, bool> save = null;
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -124,7 +128,7 @@ public class ExportListener3DScene : MonoBehaviour, IPointerDownHandler {
             string path = StandaloneFileBrowser.SaveFilePanel("Save Image", "", name, "png");
             if (string.IsNullOrEmpty(path)){
                 Log("The image was not saved. (probably you closed the File Chooser).", ExportPipeline.ColorWarn);
-                yield break;
+                return;
             }
             name = Path.GetFileName(path);
             save = (data, n) => { File.WriteAllBytes(path, data); return true; };
@@ -133,13 +137,12 @@ public class ExportListener3DScene : MonoBehaviour, IPointerDownHandler {
         ITiledRenderer renderer = CreateRenderer(preset.Width, preset.Height);
         if (renderer == null){
             Log("The 3D view cannot be exported at " + preset.Label + " (no raymarch camera or shader).", ExportPipeline.ColorWarn);
-            yield break;
+            return;
         }
-        yield return ExportPipeline.Run(this, new ExportRequest {
-            Renderer = renderer, Format = ExportFormat.Png, FileName = name, Save = save, Log = Log
+        ExportPipeline.Start(new ExportRequest {
+            Renderer = renderer, Format = ExportFormat.Png, FileName = name, Save = save, Log = Log,
+            Done = result => { if (result.Succeeded) countMandelbulb++; }
         });
-        ExportResult last = ExportPipeline.Last;
-        if (last != null && last.Succeeded && last.FileName == name) countMandelbulb++;
     }
 
     /// Tiled renderer of the camera that draws the 3D view now, with its current state (camera pose, light,

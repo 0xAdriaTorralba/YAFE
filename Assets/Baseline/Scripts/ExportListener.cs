@@ -59,8 +59,11 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
         return ExportEncoder.FromName(formatDropdown.options[i].text);
     }
 
+    // The log line of the page. An export can end on a page without a log line (3D page, home page): then the
+    // message goes to the console only.
     private static void Log(string message, string colour){
-        LogsController.UpdateLogs(new string[] {message}, colour);
+        try { LogsController.UpdateLogs(new string[] {message}, colour); }
+        catch (Exception) { Debug.Log("[YAFE-Export] " + message + " (this page has no log line)"); }
     }
 
     private void CountExport(){
@@ -89,7 +92,7 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
         if (preset.IsScreen){
             StartCoroutine(ExportScreen());
         }else{
-            StartCoroutine(ExportTiled(preset));
+            ExportTiled(preset);
         }
     }
 
@@ -166,7 +169,9 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
 
     // ---------------------------------------------------------------- 1080p, 4K, 8K, 16K: tiled render
 
-    private IEnumerator ExportTiled(ExportPreset preset){
+    // The export runs on the pipeline's runner (ExportPipeline.Start), not on this button: the tab group deactivates
+    // this page when another page opens, and that would stop a coroutine of this button half-way.
+    private void ExportTiled(ExportPreset preset){
         ExportFormat format = CurrentFormat();
         string name = Prefix + preset.Width + "x" + preset.Height + "_" + Count + ExportEncoder.Extension(format);
         Func<byte[], string, bool> save = null;
@@ -180,7 +185,7 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
             string path = StandaloneFileBrowser.SaveFilePanel("Save Image", "", name, ExportEncoder.Extension(format).Substring(1));
             if (string.IsNullOrEmpty(path)){
                 Log("The image was not saved. (probably you closed the File Chooser).", ExportPipeline.ColorWarn);
-                yield break;
+                return;
             }
             name = Path.GetFileName(path);
             save = (data, n) => { File.WriteAllBytes(path, data); return true; };
@@ -189,13 +194,12 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
         ITiledRenderer renderer = CreateRenderer(preset.Width, preset.Height);
         if (renderer == null){
             Log("This view cannot be exported at " + preset.Label + ".", ExportPipeline.ColorWarn);
-            yield break;
+            return;
         }
-        yield return ExportPipeline.Run(this, new ExportRequest {
-            Renderer = renderer, Format = format, FileName = name, Save = save, Log = Log
+        ExportPipeline.Start(new ExportRequest {
+            Renderer = renderer, Format = format, FileName = name, Save = save, Log = Log,
+            Done = result => { if (result.Succeeded) CountExport(); }
         });
-        ExportResult last = ExportPipeline.Last;
-        if (last != null && last.Succeeded && last.FileName == name) CountExport();
     }
 
     /// The tiled renderer of this button's fractal, from its current (on-screen) state. tileSize: GPU tile edge or
