@@ -100,6 +100,18 @@ namespace YAFE.Compute {
                                     Degree, Detail, Family, Algorithm, Julia, CRe, CIm, Colormap, Smooth);
         }
 
+        /// <summary>
+        /// True when both renders draw the same fractal with the same colours and image size: every parameter
+        /// is equal but the view (XMin, YMin, ViewWidth, ViewHeight, PanX, PanY). An image of one render is then
+        /// a valid preview of the other.
+        /// </summary>
+        public bool SameFractalAs(in KernelParams other) {
+            return Width == other.Width && Height == other.Height && MaxIters == other.MaxIters
+                && Threshold == other.Threshold && Degree == other.Degree && Detail == other.Detail
+                && Family == other.Family && Algorithm == other.Algorithm && Julia == other.Julia
+                && CRe == other.CRe && CIm == other.CIm && Colormap == other.Colormap && Smooth == other.Smooth;
+        }
+
         public double PixelX(int px) {
             return XMin + ((double) px / Width) * ViewWidth + PanX;
         }
