@@ -314,9 +314,10 @@ namespace YAFE.Export.Tests {
         static void RunToEnd(IEnumerator e) {
             var stack = new Stack<IEnumerator>();
             stack.Push(e);
-            long guard = 0;
+            // A time limit, not a loop count: a threaded job yields more turns on a busy machine.
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             while (stack.Count > 0) {
-                if (++guard > 50000000) Assert.Fail("render did not finish");
+                if (clock.Elapsed.TotalSeconds > 120) Assert.Fail("render did not finish in 120 s");
                 IEnumerator top = stack.Peek();
                 if (!top.MoveNext()) { stack.Pop(); continue; }
                 if (top.Current is IEnumerator nested) stack.Push(nested);
