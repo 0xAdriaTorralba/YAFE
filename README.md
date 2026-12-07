@@ -31,44 +31,33 @@ Find the Final Degree Project memory [here](http://diposit.ub.edu/dspace/handle/
 - **Palette editor:** make your own colour gradients. They apply on the CPU and the GPU pages. Import and export JSON, Fractint `.map` and Ultra Fractal gradients.
 - **Export images:** Screen, 1080p, 4K and 8K (16K on desktop), rendered in tiles. PNG or JPG.
 
-## Screenshots of the application
+## Screenshots
 
-### Main page
-![Imgur](https://i.imgur.com/ijVMPEv.png "Main Page")
+### 2D fractals on the CPU
+![2D CPU page with the options panel](docs/images/desktop-cpu2d-open.jpg "2D CPU page")
 
-### 2D Fractals rendered by CPU
-![Imgur](https://i.imgur.com/tLp4bv7.png "2D CPU Page")
+### 2D fractals on the GPU
+![2D GPU page, deep in Seahorse Valley](docs/images/desktop-gpu2d-closed.jpg "2D GPU page")
 
-#### More options
+### 3D fractals on the GPU
+![Mandelbulb on the 3D page](docs/images/desktop-gpu3d-closed.jpg "3D GPU page")
 
-![Imgur](https://i.imgur.com/rsTvUpa.png "More options")
+### Buddhabrot and Nebulabrot
+<p>
+  <img src="docs/images/buddhabrot.jpg" alt="Buddhabrot" width="49%">
+  <img src="docs/images/nebulabrot.jpg" alt="Nebulabrot" width="49%">
+</p>
 
-![Imgur](https://i.imgur.com/xHV539g.png "Finding periodic orbits")
+### Palette editor and bookmarks
+![Palette editor](docs/images/desktop-palette.jpg "Palette editor")
 
-![Imgur](https://i.imgur.com/jnhjqG8.png "Henrisken Algorithm")
+![Bookmarks and the gallery of famous places](docs/images/desktop-bookmarks.jpg "Bookmarks")
 
-
-![Imgur](https://i.imgur.com/QvQONdu.png "Different Colormaps")
-
-### 2D Fractals rendered by GPU
-![Imgur](https://i.imgur.com/OW7UJKj.png "2D GPU Scene")
-
-![Imgur](https://i.imgur.com/66Jp1xR.png "Multibrot sets")
-
-
-### 3D Fractals rendered by GPU
-![Imgur](https://i.imgur.com/SF5M0uC.png "3D GPU Scene")
-
-
-![Imgur](https://i.imgur.com/j77vjOF.png "Mandelbulb")
-
-
-
-![Imgur](https://i.imgur.com/ceEp2xM.png "Sierpiński Tetrahedron")
-
-
-
-![Imgur](https://i.imgur.com/BFbSLAR.png "Menger Sponge")
+### On a phone
+<p>
+  <img src="docs/images/phone-cpu2d-open.jpg" alt="2D CPU page on a phone" width="32%">
+  <img src="docs/images/phone-gpu3d-open.jpg" alt="3D page on a phone" width="32%">
+</p>
 
 ## Development setup
 
