@@ -185,11 +185,14 @@ var YAFEBuddhabrotWorkersLib = {
                 return n;
             }
 
-            function plot(P, ox, oy, count, channels, w, hist) {
+            // BuddhabrotKernel.FirstCountedPoint: index 0 holds z_1 = c, the sample point itself; counting starts at z_2.
+            var FIRST = 1;
+
+            function plot(P, ox, oy, first, count, channels, w, hist) {
                 var width = P.width, height = P.height, stride = P.channels;
                 var x0 = P.x0, y0 = P.y0, sx = P.scaleX, sy = P.scaleY, mirror = P.mirror;
                 var hits = 0, k, c, o, fx, fy, gy, px;
-                for (k = 0; k < count; k++) {
+                for (k = first; k < count; k++) {
                     fx = (ox[k] - x0) * sx;
                     if (!(fx >= 0.0 && fx < width)) continue;
                     px = fx | 0;
@@ -219,7 +222,7 @@ var YAFEBuddhabrotWorkersLib = {
                 return coin < T.prob[i] ? i : T.alias[i];
             }
 
-            // cs: work of the samples per cell (SampleCost 4 + iterations + plotted points), ch: their points in the view.
+            // cs: work of the samples per cell (SampleCost 4 + iterations + counted points), ch: their points in the view.
             function runBatch(P, T, batch, samples, hist, ox, oy, cs, ch) {
                 seedBatch(P.seed, batch);
                 var cellsX = P.cellsX, cellsY = P.cellsY;
@@ -245,9 +248,9 @@ var YAFEBuddhabrotWorkersLib = {
                         count = orbit(P, cx, cy, ox, oy);
                         cost += ESC > 0 ? ESC : P.maxIters;
                         channels = channelsTaking(P, ESC > 0, ESC);
-                        if (channels > 0 && count > 0) {
-                            hits = plot(P, ox, oy, count, channels, w, hist);
-                            cost += count;
+                        if (channels > 0 && count > FIRST) {
+                            hits = plot(P, ox, oy, FIRST, count, channels, w, hist);
+                            cost += count - FIRST;
                         }
                     }
                     cs[cell] += cost;
@@ -408,6 +411,9 @@ var YAFEBuddhabrotWorkersLib = {
 
         keepSpare: function (m) {
             if (!m || !m.hist || !m.cs || !m.ch) return;
+            // Only buffers that the running job can take (an export job of another size leaves none behind).
+            var job = YAFEBB.jobs[YAFEBB.active];
+            if (job && (m.hist.byteLength !== job.len * 4 || m.cs.byteLength !== job.cells * 8)) return;
             if (YAFEBB.spare.length >= 32) YAFEBB.spare.shift();
             YAFEBB.spare.push({ hist: m.hist, cs: m.cs, ch: m.ch });
         },
@@ -521,6 +527,8 @@ var YAFEBuddhabrotWorkersLib = {
             delete YAFEBB.jobs[id];
         }
         var len = width * height * channels;
+        // Spare buffers of another size (an export) would only hold memory.
+        YAFEBB.spare = YAFEBB.spare.filter(function (b) { return b.hist.byteLength === len * 4 && b.cs.byteLength === cells * 8; });
         var job = {
             id: YAFEBB.nextJob++, p: p, len: len, cells: cells,
             a: new Float32Array(len), b: new Float32Array(len),

@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using System;
 using TMPro;
 using YAFE.Compute;
+using YAFE.Export;
 
 
 /// <summary>
@@ -29,8 +30,10 @@ using YAFE.Compute;
 /// about every <see cref="buddhabrotSnapshotSeconds"/>; the render ends when the image noise reaches
 /// <see cref="buddhabrotTargetNoise"/> (or after <see cref="buddhabrotMaxSeconds"/>, or on
 /// <see cref="StopBuddhabrot"/>). <see cref="SetBuddhabrotTone"/> changes exposure and gamma without a restart.
+/// The export of an orbit view (1080p and larger) is an orbit image too: the view gives YAFE.Export.OrbitExport its
+/// settings (<see cref="OrbitViewOf"/>), and the export accumulates again at its own size.
 /// </summary>
-public abstract class FractalCPU : Fractal
+public abstract class FractalCPU : Fractal, IOrbitExportSource
 {
     // Serialized in the scene on MandelbrotCPU / JuliaCPU (moved here; Unity serializes inherited fields by name).
     public GameObject GOprogressBar;
@@ -175,6 +178,8 @@ public abstract class FractalCPU : Fractal
     public abstract void StartDraw();
 
     public virtual void OnEnable(){
+        // The export of this view asks for its orbit image (OrbitViewOf) while the view is enabled.
+        OrbitExport.Register(this);
         // A render that was cut off because the object was disabled restarts when it comes back.
         if (interrupted){
             interrupted = false;
@@ -183,6 +188,7 @@ public abstract class FractalCPU : Fractal
     }
 
     protected virtual void OnDisable(){
+        OrbitExport.Unregister(this);
         if (!rp.finished && (rp.drawingThread != null || parallelJob != null || webJob != 0 || BuddhabrotRunning)){
             interrupted = true;
         }
@@ -193,7 +199,42 @@ public abstract class FractalCPU : Fractal
     }
 
     protected virtual void OnDestroy(){
+        OrbitExport.Unregister(this);
         CancelJobs();
+    }
+
+    /// <summary>
+    /// Export of an orbit image (IOrbitExportSource): when <paramref name="screen"/> is the view of the render
+    /// started last and that render is an orbit accumulation, the settings of the export (mode, tone, noise target,
+    /// time limit, threads) and the image in the texture (exports above the size limit). Null otherwise: the export
+    /// renders the escape-time image.
+    /// </summary>
+    public OrbitExportView OrbitViewOf(in KernelParams screen){
+        if (RenderSerial == 0 || RenderOrbitMode == BuddhabrotMode.None || !SameView(in screen, in renderParams)){
+            return null;
+        }
+        int serial = RenderSerial;
+        Texture2D tex = rp.tex2D;
+        return new OrbitExportView {
+            Mode = RenderOrbitMode,
+            Tone = buddhaTone,
+            TargetNoise = buddhabrotTargetNoise,
+            MaxSeconds = buddhabrotMaxSeconds,
+            SnapshotSeconds = buddhabrotSnapshotSeconds,
+            Threads = buddhabrotThreads,
+            MainThreadBudgetMs = buddhabrotMainThreadBudgetMs,
+            Seed = BuddhabrotRandom.Mix((uint)serial * 0x9E3779B9u + 0x7F4A7C15u),
+            ScreenWidth = tex != null ? tex.width : 0,
+            ScreenHeight = tex != null ? tex.height : 0,
+            // The finished orbit image of this render, as the texture shows it.
+            ScreenImage = () => (this != null && tex != null && rp.tex2D == tex && ImageSerial == serial && rp.finished)
+                                ? tex.GetPixels32() : null
+        };
+    }
+
+    private static bool SameView(in KernelParams a, in KernelParams b){
+        return a.SameFractalAs(in b) && a.XMin == b.XMin && a.YMin == b.YMin && a.ViewWidth == b.ViewWidth
+            && a.ViewHeight == b.ViewHeight && a.PanX == b.PanX && a.PanY == b.PanY;
     }
 
     public float GetProgress(){
@@ -616,6 +657,11 @@ public abstract class FractalCPU : Fractal
             job = new BuddhabrotJob(in p, buddhabrotThreads).Start();
             buddhaJob = job;
             backend = "CPU " + job.ThreadCount + " threads";
+        }else if (rp.parallel && BuddhabrotWebWorkers.IsAvailable && OrbitExport.HoldsWebWorkers){
+            // The Web Worker pool serves one accumulation at a time, and an export holds it: this view samples on
+            // the main thread (starting a job would end the export's job).
+            Debug.Log("[YAFE] " + FractalName + " " + modeName + ": an export uses the Web Workers; the main thread samples.");
+            backend = "main thread (an export uses the Web Workers)";
         }else if (rp.parallel && BuddhabrotWebWorkers.IsAvailable){
             web = BuddhabrotWebWorkers.Start(in p);
             if (web != 0){

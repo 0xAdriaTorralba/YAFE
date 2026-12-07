@@ -180,6 +180,52 @@ namespace YAFE.Compute.Tests {
             return s / (3.0 * a.Length);
         }
 
+        /// <summary>
+        /// The look of an orbit image of a view centred on the real axis: the mean brightness of the halo band
+        /// 1.7 &lt;= |z| &lt; 2 away from the real axis (|y| &gt; 0.2, no figure there), the 99th percentile of the brightness
+        /// inside |z| &lt; 2 (the figure), and the brightest pixel outside |z| &gt; 2.02 (no orbit point lies there).
+        /// Brightness of a pixel: its brightest channel. pixels: row 0 at the bottom, the pixel mapping of k.
+        /// </summary>
+        private static void Look(in KernelParams k, Color32[] pixels, out double ring, out int figure, out int outside) {
+            var inside = new List<int>();
+            double sum = 0.0;
+            int n = 0;
+            outside = 0;
+            double dx = k.ViewWidth / k.Width, dy = k.ViewHeight / k.Height;
+            for (int y = 0; y < k.Height; y++) {
+                double cy = k.PixelY(y) + 0.5 * dy;
+                for (int x = 0; x < k.Width; x++) {
+                    double cx = k.PixelX(x) + 0.5 * dx;
+                    double r = Math.Sqrt(cx * cx + cy * cy);
+                    Color32 c = pixels[y * k.Width + x];
+                    int v = Math.Max(c.r, Math.Max(c.g, c.b));
+                    if (r < 2.0) inside.Add(v);
+                    if (r > 2.02) outside = Math.Max(outside, v);
+                    if (r >= 1.7 && r < 2.0 && Math.Abs(cy) > 0.2) {
+                        sum += v;
+                        n++;
+                    }
+                }
+            }
+            inside.Sort();
+            ring = n > 0 ? sum / n : 0.0;
+            figure = inside.Count > 0 ? inside[(int)(0.99 * (inside.Count - 1))] : 0;
+        }
+
+        /// <summary>
+        /// Review of 48accbf: the default look is a dark background with a bright figure. The halo of the escaping
+        /// orbits fills the escape radius; at the default tone it stays dark (measured with the JS port: Buddhabrot
+        /// 12 of 255, Nebulabrot 31) and the figure bright (99th percentile 230 and 249).
+        /// </summary>
+        private static void AssertDefaultLook(string what, in KernelParams k, Color32[] pixels, double maxRing) {
+            Look(in k, pixels, out double ring, out int figure, out int outside);
+            Debug.Log("[YAFE-TEST] look of " + what + ": halo band " + ring.ToString("F1") + "/255, figure (99th percentile) " + figure +
+                      "/255, brightest pixel outside |z| = 2: " + outside);
+            Assert.LessOrEqual(ring, maxRing, what + ": the halo inside the escape radius is too bright");
+            Assert.GreaterOrEqual(figure, 150, what + ": the figure is too dark");
+            Assert.AreEqual(0, outside, what + ": counts outside the escape radius");
+        }
+
         private static void Save(Component fractal, string name) {
             File.WriteAllBytes(Path.Combine(OutDir(), name + ".png"), Texture(fractal).EncodeToPNG());
         }
@@ -328,6 +374,9 @@ namespace YAFE.Compute.Tests {
             int w = Texture(mandelbrot).width, h = Texture(mandelbrot).height, asym = 0;
             for (int y = 0; y < h / 2; y++) for (int x = 0; x < w; x++) if (!final[y * w + x].Equals(final[(h - 1 - y) * w + x])) asym++;
             Assert.Less(asym, final.Length / 100, "the image is not symmetric");
+            // The default tone: a dark halo and a bright figure.
+            Assert.AreEqual(BuddhabrotTone.Default, Prop<BuddhabrotTone>(mandelbrot, "OrbitTone"));
+            AssertDefaultLook("the Buddhabrot of the default view", Params(mandelbrot), final, 40.0);
             // Finished: the render state of a finished image.
             Assert.AreEqual(1f, (float)mandelbrot.GetType().GetMethod("GetProgress").Invoke(mandelbrot, null), 1e-6f);
             Assert.AreEqual(1, Prop<int>(mandelbrot, "ImageBlock"));
@@ -567,8 +616,20 @@ namespace YAFE.Compute.Tests {
         private IEnumerator NebulabrotBody() {
             SetField(Rp(mandelbrot), "parallel", true);
             SetField(mandelbrot, "buddhabrotMaxSeconds", 300f);
-            SetField(Fp(mandelbrot), "maxIters", 500);
+            SetView(mandelbrot, -0.5, 0.0, 2.0);
+            // The default view (100 iterations, limits 100/45/20): no blue disk (review of 48accbf).
+            SetField(Fp(mandelbrot), "maxIters", 100);
             SetAlgorithm("Nebulabrot");
+            Draw(mandelbrot);
+            var first = new Run { what = "Nebulabrot default view (threads)" };
+            yield return Follow(first, 300f);
+            Assert.AreEqual("converged", first.stop, "Nebulabrot 100");
+            CollectionAssert.AreEqual(new[] { 100, 45, 20 }, new[] { Current(mandelbrot).Params.Limit0, Current(mandelbrot).Params.Limit1,
+                                                                  Current(mandelbrot).Params.Limit2 }, "limits of the default view");
+            AssertDefaultLook("the Nebulabrot of the default view", Params(mandelbrot), Pixels(mandelbrot), 60.0);
+            Save(mandelbrot, "nebulabrot-100-final");
+
+            SetField(Fp(mandelbrot), "maxIters", 500);
             Draw(mandelbrot);
             var run = new Run { what = "Nebulabrot 500 (threads)" };
             yield return Follow(run, 300f);
@@ -739,22 +800,29 @@ namespace YAFE.Compute.Tests {
             gamma.value = 2f;
         }
 
-        // Export of an orbit image (for the report; the export code is not part of this work and is only called here).
-        // "Screen" saves the texture of the view, so it saves the orbit image once the accumulation has ended. 1080p
-        // and larger render the view again in tiles (CpuFractalTiles); the test compares that file with the 1080p
-        // export of the escape-time algorithm and logs the result.
+        // Export of an orbit image, through the export button (ExportListener) as a user starts it. "Screen" saves the
+        // texture of the view. 1080p accumulates the orbits again at 1920x1080 (CpuFractalTiles forwards to
+        // OrbitExportTiles): a grey orbit image of the wider export view, symmetric about the real axis, black outside
+        // the escape radius, with the dark halo and the bright figure of the default tone, and the escape-time
+        // export of the same view is not that image. 8K is above the size limit of orbit exports (4K on desktop):
+        // the file is the orbit image of the screen. A view with the escape-time algorithm exports its escape-time
+        // image.
         [UnityTest]
         [Timeout(LongTestMs)]
-        public IEnumerator Buddhabrot_Export_ScreenSavesTheOrbitImage() {
+        public IEnumerator Buddhabrot_Export_AccumulatesAtTheExportSize() {
             yield return Guarded(ExportBody);
         }
 
         private IEnumerator ExportBody() {
             Type pipeline = Type.GetType("YAFE.Export.ExportPipeline, YAFE.Export");
             Type selection = Type.GetType("YAFE.Export.ExportSelection, YAFE.Export");
+            Type geometry = Type.GetType("YAFE.Export.ExportGeometry, YAFE.Export");
+            Type orbitExport = Type.GetType("YAFE.Export.OrbitExport, YAFE.Export");
             Type listenerType = Type.GetType("ExportListener, Assembly-CSharp");
             Assert.IsNotNull(pipeline, "ExportPipeline");
             Assert.IsNotNull(selection, "ExportSelection");
+            Assert.IsNotNull(geometry, "ExportGeometry");
+            Assert.IsNotNull(orbitExport, "OrbitExport");
             Assert.IsNotNull(listenerType, "ExportListener");
             FieldInfo sink = pipeline.GetField("TestSink");
             PropertyInfo busy = pipeline.GetProperty("Busy");
@@ -774,6 +842,7 @@ namespace YAFE.Compute.Tests {
                 SetAlgorithm("Buddhabrot");
                 Draw(mandelbrot);
                 yield return WaitFinished(mandelbrot, 300f);
+                KernelParams screen = Params(mandelbrot);
 
                 // Screen: the file is the orbit image of the texture.
                 Assert.IsTrue((bool)select.Invoke(null, new object[] { "screen" }));
@@ -782,23 +851,71 @@ namespace YAFE.Compute.Tests {
                 var decoded = new Texture2D(2, 2);
                 Assert.IsTrue(decoded.LoadImage(files[0].Value), "the Screen file decodes");
                 Assert.AreEqual(0, Differing(Pixels(mandelbrot), decoded.GetPixels32()), "the Screen export is the orbit image of the view");
-                UnityEngine.Object.Destroy(decoded);
                 File.WriteAllBytes(Path.Combine(OutDir(), "export-screen-buddhabrot.png"), files[0].Value);
 
-                // 1080p: a new render of the view in tiles, in orbit mode and then with the escape-time algorithm.
+                // 1080p: a new accumulation at 1920x1080, with the view's noise target and its time limit (60 s here).
+                SetField(mandelbrot, "buddhabrotMaxSeconds", 60f);
                 Assert.IsTrue((bool)select.Invoke(null, new object[] { "1080p" }));
+                float t0 = Time.realtimeSinceStartup;
                 Call(listener, "OnClick");
-                yield return WaitUntil(() => files.Count >= 2 && !(bool)busy.GetValue(null), 120f, "no 1080p export");
+                Assert.IsTrue((bool)busy.GetValue(null), "the 1080p export did not start");
+                yield return WaitUntil(() => files.Count >= 2 && !(bool)busy.GetValue(null), 300f, "no 1080p export");
+                float exportSeconds = Time.realtimeSinceStartup - t0;
+                object orbit = orbitExport.GetProperty("Last").GetValue(null);
+                Assert.IsNotNull(orbit, "the 1080p export of an orbit view is not an orbit accumulation");
+                string stop = Prop<string>(orbit, "Stop");
+                double noise = Prop<double>(orbit, "Noise");
+                Assert.AreEqual(1920, Prop<int>(orbit, "Width"));
+                Assert.AreEqual(1080, Prop<int>(orbit, "Height"));
+                Assert.That(stop == "converged" || stop == "time limit", "stop of the export accumulation: " + stop);
+                if (stop == "converged") Assert.LessOrEqual(noise, (double)(float)Field(mandelbrot, "buddhabrotTargetNoise"));
+                Assert.GreaterOrEqual(Prop<int>(orbit, "Snapshots"), 1);
+                StringAssert.Contains("threads", Prop<string>(orbit, "Backend"));
+                Assert.AreEqual(Prop<BuddhabrotTone>(mandelbrot, "OrbitTone"), (BuddhabrotTone)Field(Prop<object>(orbit, "View"), "Tone"),
+                                "the export uses the tone of the view");
+                File.WriteAllBytes(Path.Combine(OutDir(), "export-1080p-buddhabrot.png"), files[1].Value);
+                Assert.IsTrue(decoded.LoadImage(files[1].Value), "the 1080p file decodes");
+                Assert.AreEqual(1920, decoded.width);
+                Assert.AreEqual(1080, decoded.height);
+                Color32[] px = decoded.GetPixels32();
+                int coloured = 0, asym = 0;
+                foreach (Color32 c in px) if (c.r != c.g || c.g != c.b) coloured++;
+                Assert.AreEqual(0, coloured, "a Buddhabrot export is grey (the escape-time colours would show here)");
+                // Every orbit point counts at its mirror image too, and the export takes the exact totals of the
+                // threads once they have ended: mirrored pixels are equal (rounding at a row edge aside).
+                for (int y = 0; y < 540; y++) for (int x = 0; x < 1920; x++) if (!px[y * 1920 + x].Equals(px[(1079 - y) * 1920 + x])) asym++;
+                Debug.Log("[YAFE-TEST] export 1080p Buddhabrot: " + asym + " pixels differ from their mirror image");
+                Assert.LessOrEqual(asym, px.Length / 100000, "the 1080p orbit image is not symmetric about the real axis");
+                var full = (KernelParams)geometry.GetMethod("CpuExportParams").Invoke(null, new object[] { screen, 1920, 1080 });
+                AssertDefaultLook("the 1080p Buddhabrot export", in full, px, 40.0);
+                Debug.Log("[YAFE-TEST] export 1080p Buddhabrot: stop=" + stop + " noise=" + noise.ToString("F4") + " samples=" + Prop<long>(orbit, "Samples") +
+                          " snapshots=" + Prop<int>(orbit, "Snapshots") + " backend=" + Prop<string>(orbit, "Backend") +
+                          " accumulateMs=" + Prop<double>(orbit, "AccumulateMs").ToString("F0") + " exportSeconds=" + exportSeconds.ToString("F1") +
+                          " bytes=" + files[1].Value.Length);
+
+                // 8K: above the size limit, the file is the orbit image of the screen at its own size.
+                Assert.IsTrue((bool)select.Invoke(null, new object[] { "8k" }));
+                Call(listener, "OnClick");
+                yield return WaitUntil(() => files.Count >= 3 && !(bool)busy.GetValue(null), 60f, "no 8K export");
+                object fallback = orbitExport.GetProperty("LastScreen").GetValue(null);
+                Assert.IsNotNull(fallback, "8K did not use the screen image");
+                Assert.AreEqual(7680, Prop<int>(fallback, "RequestedWidth"));
+                StringAssert.Contains("is above the 3840x2160 limit of orbit exports", Prop<string>(fallback, "Description"));
+                Assert.IsTrue(decoded.LoadImage(files[2].Value), "the 8K file decodes");
+                Assert.AreEqual(Texture(mandelbrot).width, decoded.width, "the 8K export has the size of the screen image");
+                Assert.AreEqual(0, Differing(Pixels(mandelbrot), decoded.GetPixels32()), "the 8K export is the orbit image of the screen");
+                Assert.IsTrue(allLogs.Exists(l => l.Contains("[YAFE-Export]") && l.Contains("7680x4320 is above the 3840x2160 limit")),
+                              "log line of the 8K export");
+                UnityEngine.Object.Destroy(decoded);
+
+                // The escape-time algorithm: the export renders the escape-time image (no orbit renderer).
                 SetAlgorithm("Escape Algorithm");
                 Draw(mandelbrot);
                 yield return WaitFinished(mandelbrot, 120f);
-                Call(listener, "OnClick");
-                yield return WaitUntil(() => files.Count >= 3 && !(bool)busy.GetValue(null), 120f, "no 1080p export of the escape-time image");
-                bool same = files[1].Value.Length == files[2].Value.Length;
-                for (int i = 0; same && i < files[1].Value.Length; i++) same = files[1].Value[i] == files[2].Value[i];
-                File.WriteAllBytes(Path.Combine(OutDir(), "export-1080p-in-buddhabrot-mode.png"), files[1].Value);
-                Debug.Log("[YAFE-TEST] export: Screen = the orbit image (" + files[0].Value.Length + " bytes); 1080p in Buddhabrot mode " +
-                          (same ? "is byte-identical to" : "differs from") + " the 1080p export of the escape-time algorithm (" + files[1].Value.Length + " bytes)");
+                object tiles = Call(listener, "CreateRenderer", 1920, 1080, 0);
+                Assert.IsNull(Prop<object>(tiles, "Orbit"), "an escape-time view exported as an orbit image");
+                StringAssert.StartsWith("CPU, ", Prop<string>(tiles, "Description"));
+                ((IDisposable)tiles).Dispose();
             } finally {
                 sink.SetValue(null, null);
                 select.Invoke(null, new object[] { "screen" });

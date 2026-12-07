@@ -3,10 +3,15 @@ using UnityEngine;
 
 namespace YAFE.Compute {
 
-    /// <summary>Tone curve of an orbit image: exposure in stops and display gamma (2 = square root of the density).</summary>
+    /// <summary>
+    /// Tone curve of an orbit image: exposure in stops and display gamma (shown as t^(1/gamma); 2 = square root of
+    /// the density, 1 = linear). The default gamma 0.75 keeps the halo of the escaping orbits dark and the figure
+    /// bright: at the default view the band 1.7 &lt; |z| &lt; 2 of the Buddhabrot is about 12 of 255 and its 99th
+    /// percentile about 230 (gamma 2: 80 and 245). Measured with the JS port of the sampler.
+    /// </summary>
     public struct BuddhabrotTone : IEquatable<BuddhabrotTone> {
         public const float MinExposure = -6f, MaxExposure = 6f, MinGamma = 0.25f, MaxGamma = 6f;
-        public const float DefaultExposure = 0f, DefaultGamma = 2f;
+        public const float DefaultExposure = 0f, DefaultGamma = 0.75f;
 
         public readonly float Exposure;
         public readonly float Gamma;
@@ -135,6 +140,35 @@ namespace YAFE.Compute {
         }
 
         /// <summary>
+        /// Like <see cref="Apply"/>, into RGB24 bytes: 3 per pixel, in the pixel order of the histogram (row 0 at the
+        /// bottom). The export writes its image this way.
+        /// </summary>
+        public static void ApplyRgb24(float[] a, float[] b, int channels, double[] scales, byte[] lut, byte[] rgb, int pixels) {
+            if (a.Length < pixels * channels) throw new ArgumentException("Histogram too small.", nameof(a));
+            if (rgb.LongLength < 3L * pixels) throw new ArgumentException("Image buffer too small.", nameof(rgb));
+            if (channels == 1) {
+                double s = scales[0];
+                for (int i = 0, o = 0; i < pixels; i++, o += 3) {
+                    double v = b != null ? (double)a[i] + b[i] : a[i];
+                    byte g = Map(v * s, lut);
+                    rgb[o] = g;
+                    rgb[o + 1] = g;
+                    rgb[o + 2] = g;
+                }
+            } else {
+                double s0 = scales[0], s1 = scales[1], s2 = scales[2];
+                for (int i = 0, h = 0, o = 0; i < pixels; i++, h += channels, o += 3) {
+                    double r = b != null ? (double)a[h] + b[h] : a[h];
+                    double g = b != null ? (double)a[h + 1] + b[h + 1] : a[h + 1];
+                    double bl = b != null ? (double)a[h + 2] + b[h + 2] : a[h + 2];
+                    rgb[o] = Map(r * s0, lut);
+                    rgb[o + 1] = Map(g * s1, lut);
+                    rgb[o + 2] = Map(bl * s2, lut);
+                }
+            }
+        }
+
+        /// <summary>
         /// Noise of the image of a + b, from the difference of its two independent halves a and b. Both halves are
         /// shown with the reference curve (exposure 0, gamma 2: square root of counts / reference); the result is
         /// the RMS display error of the sum, as a fraction of white, over the pixels that have counts. The halves
@@ -185,6 +219,7 @@ namespace YAFE.Compute {
         /// orbit points in the view. The input of the importance table (BuddhabrotCellTable.FromStats).</summary>
         public readonly double[] CellCost;
         public readonly double[] CellHits;
+        /// <summary>The tone-mapped image (row 0 at the bottom); null for an image made without it (export).</summary>
         public readonly Color32[] Pixels;
         /// <summary>Reference level of every channel of A + B (see <see cref="BuddhabrotToneMap"/>).</summary>
         public readonly double[] References;
@@ -203,13 +238,15 @@ namespace YAFE.Compute {
         private byte[] lut;
         private float lutGamma = float.NaN;
 
-        public BuddhabrotImage(in BuddhabrotParams p) {
+        /// <param name="withPixels">False: no <see cref="Pixels"/> (the export tone-maps into its own buffer with
+        /// <see cref="ToneMapRgb24"/>).</param>
+        public BuddhabrotImage(in BuddhabrotParams p, bool withPixels = true) {
             Params = p;
             A = new float[p.HistogramLength];
             B = new float[p.HistogramLength];
             CellCost = new double[p.Cells];
             CellHits = new double[p.Cells];
-            Pixels = new Color32[p.Pixels];
+            Pixels = withPixels ? new Color32[p.Pixels] : null;
             References = new double[p.Channels];
             Tone = BuddhabrotTone.Default;
         }
@@ -245,7 +282,7 @@ namespace YAFE.Compute {
         /// histogram, grid and image have the sizes of this one; false (nothing changed) otherwise.
         /// </summary>
         public bool TryReset(in BuddhabrotParams p) {
-            if (p.HistogramLength != A.Length || p.Cells != CellCost.Length || p.Pixels != Pixels.Length
+            if (p.HistogramLength != A.Length || p.Cells != CellCost.Length || (Pixels != null && p.Pixels != Pixels.Length)
                 || p.Channels != References.Length) {
                 return false;
             }
@@ -256,13 +293,26 @@ namespace YAFE.Compute {
 
         /// <summary>Tone-maps the image again (only the tone changed; the reference levels stay).</summary>
         public void ToneMap(BuddhabrotTone tone) {
+            if (Pixels == null) throw new InvalidOperationException("This image has no pixels (ToneMapRgb24).");
+            BuddhabrotToneMap.Apply(A, B, Params.Channels, BuddhabrotToneMap.Scales(References, tone.Exposure), Lut(tone), Pixels);
+            Tone = tone;
+            Version++;
+        }
+
+        /// <summary>
+        /// Tone-maps A + B into <paramref name="rgb"/> (RGB24, row 0 at the bottom) with the current reference levels
+        /// (<see cref="UpdateReferences"/>). <see cref="Pixels"/> does not change.
+        /// </summary>
+        public void ToneMapRgb24(BuddhabrotTone tone, byte[] rgb) {
+            BuddhabrotToneMap.ApplyRgb24(A, B, Params.Channels, BuddhabrotToneMap.Scales(References, tone.Exposure), Lut(tone), rgb, Params.Pixels);
+        }
+
+        private byte[] Lut(BuddhabrotTone tone) {
             if (lut == null || lutGamma != tone.Gamma) {
                 lut = BuddhabrotToneMap.BuildLut(tone.Gamma);
                 lutGamma = tone.Gamma;
             }
-            BuddhabrotToneMap.Apply(A, B, Params.Channels, BuddhabrotToneMap.Scales(References, tone.Exposure), lut, Pixels);
-            Tone = tone;
-            Version++;
+            return lut;
         }
 
         /// <summary>Adds one batch of the main thread to half A (even batches) or B (odd batches).</summary>
@@ -284,7 +334,7 @@ namespace YAFE.Compute {
             Array.Clear(References, 0, References.Length);
             SamplesA = SamplesB = Hits = 0;
             Noise = double.PositiveInfinity;
-            Array.Clear(Pixels, 0, Pixels.Length);
+            if (Pixels != null) Array.Clear(Pixels, 0, Pixels.Length);
             Version++;
         }
     }

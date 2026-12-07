@@ -40,17 +40,25 @@ namespace YAFE.Compute {
             return mode == BuddhabrotMode.Nebulabrot ? 3 : 1;
         }
 
+        /// <summary>Shortest iteration limit of a Nebulabrot channel (see <see cref="Limits"/>).</summary>
+        public const int MinNebulabrotLimit = 20;
+
         /// <summary>
         /// Iteration limits of the channels. Buddhabrot and Anti-Buddhabrot: the iteration limit. Nebulabrot: the
-        /// limit (red), a tenth of it (green) and a hundredth of it (blue), the classic 5000/500/50 ratios, at least 5.
-        /// The limits never increase from one channel to the next.
+        /// limit (red), a tenth of it (green) and a hundredth of it (blue), the classic 5000/500/50 ratios, with two
+        /// lower bounds: blue counts orbits of at least <see cref="MinNebulabrotLimit"/> iterations, and green is at
+        /// least the geometric mean of red and blue. Orbits that escape within a few iterations make no figure, only
+        /// a halo that fills the escape radius; each channel is scaled to its own reference level, so a 5-iteration
+        /// channel would show that halo as a bright disk. The default 100 iterations give 100/45/20; 5000 gives
+        /// 5000/500/50. The limits never increase from one channel to the next and never exceed the iteration limit.
         /// </summary>
         public static int[] Limits(BuddhabrotMode mode, int maxIters) {
             maxIters = Math.Max(1, maxIters);
             if (mode != BuddhabrotMode.Nebulabrot) return new[] { maxIters };
-            int green = Math.Min(maxIters, Math.Max(5, maxIters / 10));
-            int blue = Math.Min(green, Math.Max(5, maxIters / 100));
-            return new[] { maxIters, green, blue };
+            int blue = Math.Min(maxIters, Math.Max(MinNebulabrotLimit, maxIters / 100));
+            int mean = (int)Math.Round(Math.Sqrt((double)maxIters * blue));
+            int green = Math.Min(maxIters, Math.Max(maxIters / 10, mean));
+            return new[] { maxIters, green, Math.Min(green, blue) };
         }
     }
 

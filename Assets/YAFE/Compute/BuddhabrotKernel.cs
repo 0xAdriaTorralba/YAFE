@@ -5,7 +5,8 @@ namespace YAFE.Compute {
     /// <summary>
     /// Pure orbit sampler of the Buddhabrot family. A batch draws its sample points c from its own random stream
     /// (<see cref="BuddhabrotRandom.ForBatch"/>), iterates z -> f(z) + c from z = 0 and adds the orbit points
-    /// z_1, z_2, ... that lie inside the escape radius to a histogram of the view:
+    /// z_2, z_3, ... that lie inside the escape radius to a histogram of the view (not z_1 = c, the sample point
+    /// itself: see <see cref="FirstCountedPoint"/>):
     ///  - Buddhabrot: orbits of the points that escape within the iteration limit;
     ///  - Anti-Buddhabrot: orbits of the points that do not escape (all limit points);
     ///  - Nebulabrot: Buddhabrot orbits, counted in every channel whose iteration limit the escape time does not pass.
@@ -80,15 +81,23 @@ namespace YAFE.Compute {
         }
 
         /// <summary>
-        /// Adds weight <paramref name="w"/> to channels 0..channels-1 of the pixel of every stored orbit point (and of
-        /// its mirror image when the accumulation mirrors). Returns the number of points that fell into the view.
+        /// Index of the first stored orbit point that a sample counts: 1 is z_2 = f(c) + c. Index 0 holds z_1 = c (the
+        /// first step from z = 0 gives c in every family), the sample point itself. Counting it would add the density
+        /// of the samples, a flat disk of the escape radius under the figure, and no orbit structure.
         /// </summary>
-        public static int Plot(in BuddhabrotParams p, double[] orbitX, double[] orbitY, int count, int channels, float w, float[] hist) {
+        public const int FirstCountedPoint = 1;
+
+        /// <summary>
+        /// Adds weight <paramref name="w"/> to channels 0..channels-1 of the pixels of the stored orbit points
+        /// first..count-1 (and of their mirror images when the accumulation mirrors). Returns the number of points that
+        /// fell into the view.
+        /// </summary>
+        public static int Plot(in BuddhabrotParams p, double[] orbitX, double[] orbitY, int first, int count, int channels, float w, float[] hist) {
             int width = p.Width, height = p.Height, stride = p.Channels;
             double x0 = p.X0, y0 = p.Y0, sx = p.ScaleX, sy = p.ScaleY;
             bool mirror = p.Mirror;
             int hits = 0;
-            for (int k = 0; k < count; k++) {
+            for (int k = first; k < count; k++) {
                 double fx = (orbitX[k] - x0) * sx;
                 if (!(fx >= 0.0 && fx < width)) continue;
                 int px = (int)fx;
@@ -122,7 +131,7 @@ namespace YAFE.Compute {
         /// sample points come from its cells and every count has the weight of its cell; without one they are uniform
         /// in the domain with weight 1. When <paramref name="cellCost"/> and <paramref name="cellHits"/> are given
         /// (length Cells), the batch adds per cell the work of its samples (<see cref="SampleCost"/> + iterations +
-        /// plotted points) and their orbit points in the view (the input of <see cref="BuddhabrotCellTable.FromStats"/>).
+        /// counted points) and their orbit points in the view (the input of <see cref="BuddhabrotCellTable.FromStats"/>).
         /// orbitX/orbitY: scratch of at least MaxIters doubles. Returns the number of orbit points that fell into the view.
         /// </summary>
         public static long RunBatch(in BuddhabrotParams p, BuddhabrotCellTable table, uint batch, int samples, float[] hist,
@@ -159,9 +168,9 @@ namespace YAFE.Compute {
                     int count = Orbit(in p, cx, cy, orbitX, orbitY, out int escapeIter);
                     cost += escapeIter > 0 ? escapeIter : p.MaxIters;
                     int channels = ChannelsTaking(in p, escapeIter > 0, escapeIter);
-                    if (channels > 0 && count > 0) {
-                        hits = Plot(in p, orbitX, orbitY, count, channels, w, hist);
-                        cost += count;
+                    if (channels > 0 && count > FirstCountedPoint) {
+                        hits = Plot(in p, orbitX, orbitY, FirstCountedPoint, count, channels, w, hist);
+                        cost += count - FirstCountedPoint;
                     }
                 }
                 if (stats) {

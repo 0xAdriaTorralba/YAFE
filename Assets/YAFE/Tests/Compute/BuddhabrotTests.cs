@@ -76,12 +76,22 @@ namespace YAFE.Compute.Tests {
         }
 
         [Test]
-        public void Nebulabrot_LimitsAreTheClassicRatios_AndNeverIncrease() {
+        public void Nebulabrot_Limits_ClassicRatiosWithABlueFloor_AndNeverIncrease() {
+            // Classic 5000/500/50 where the bounds do not apply; blue at least 20 iterations and green at least the
+            // geometric mean of red and blue below that (the default 100 iterations: 100/45/20).
             CollectionAssert.AreEqual(new[] { 5000, 500, 50 }, BuddhabrotModes.Limits(BuddhabrotMode.Nebulabrot, 5000));
-            CollectionAssert.AreEqual(new[] { 100, 10, 5 }, BuddhabrotModes.Limits(BuddhabrotMode.Nebulabrot, 100));
-            CollectionAssert.AreEqual(new[] { 10, 5, 5 }, BuddhabrotModes.Limits(BuddhabrotMode.Nebulabrot, 10));
+            CollectionAssert.AreEqual(new[] { 2000, 200, 20 }, BuddhabrotModes.Limits(BuddhabrotMode.Nebulabrot, 2000));
+            CollectionAssert.AreEqual(new[] { 1000, 141, 20 }, BuddhabrotModes.Limits(BuddhabrotMode.Nebulabrot, 1000));
+            CollectionAssert.AreEqual(new[] { 100, 45, 20 }, BuddhabrotModes.Limits(BuddhabrotMode.Nebulabrot, 100));
+            CollectionAssert.AreEqual(new[] { 50, 32, 20 }, BuddhabrotModes.Limits(BuddhabrotMode.Nebulabrot, 50));
+            CollectionAssert.AreEqual(new[] { 10, 10, 10 }, BuddhabrotModes.Limits(BuddhabrotMode.Nebulabrot, 10));
             CollectionAssert.AreEqual(new[] { 3, 3, 3 }, BuddhabrotModes.Limits(BuddhabrotMode.Nebulabrot, 3));
             CollectionAssert.AreEqual(new[] { 100 }, BuddhabrotModes.Limits(BuddhabrotMode.Buddhabrot, 100));
+            for (int n = 1; n <= 20000; n += n < 200 ? 1 : 97) {
+                int[] l = BuddhabrotModes.Limits(BuddhabrotMode.Nebulabrot, n);
+                Assert.AreEqual(n, l[0]);
+                Assert.IsTrue(l[1] <= l[0] && l[2] <= l[1] && l[2] >= Math.Min(n, BuddhabrotModes.MinNebulabrotLimit), "limits of " + n);
+            }
             Assert.AreEqual(3, BuddhabrotModes.ChannelsOf(BuddhabrotMode.Nebulabrot));
             Assert.AreEqual(1, BuddhabrotModes.ChannelsOf(BuddhabrotMode.AntiBuddhabrot));
         }
@@ -259,15 +269,16 @@ namespace YAFE.Compute.Tests {
         public void ChannelsTaking_PerMode() {
             BuddhabrotParams b = Params(BuddhabrotMode.Buddhabrot);
             BuddhabrotParams a = Params(BuddhabrotMode.AntiBuddhabrot);
-            BuddhabrotParams n = Params(BuddhabrotMode.Nebulabrot, iters: 100);   // limits 100, 10, 5
+            BuddhabrotParams n = Params(BuddhabrotMode.Nebulabrot, iters: 100);   // limits 100, 45, 20
             Assert.AreEqual(1, BuddhabrotKernel.ChannelsTaking(in b, true, 37));
             Assert.AreEqual(0, BuddhabrotKernel.ChannelsTaking(in b, false, 0));
             Assert.AreEqual(0, BuddhabrotKernel.ChannelsTaking(in a, true, 37));
             Assert.AreEqual(1, BuddhabrotKernel.ChannelsTaking(in a, false, 0));
             Assert.AreEqual(3, BuddhabrotKernel.ChannelsTaking(in n, true, 5));
-            Assert.AreEqual(2, BuddhabrotKernel.ChannelsTaking(in n, true, 6));
-            Assert.AreEqual(2, BuddhabrotKernel.ChannelsTaking(in n, true, 10));
-            Assert.AreEqual(1, BuddhabrotKernel.ChannelsTaking(in n, true, 11));
+            Assert.AreEqual(3, BuddhabrotKernel.ChannelsTaking(in n, true, 20));
+            Assert.AreEqual(2, BuddhabrotKernel.ChannelsTaking(in n, true, 21));
+            Assert.AreEqual(2, BuddhabrotKernel.ChannelsTaking(in n, true, 45));
+            Assert.AreEqual(1, BuddhabrotKernel.ChannelsTaking(in n, true, 46));
             Assert.AreEqual(1, BuddhabrotKernel.ChannelsTaking(in n, true, 100));
             Assert.AreEqual(0, BuddhabrotKernel.ChannelsTaking(in n, false, 0));
         }
@@ -279,17 +290,52 @@ namespace YAFE.Compute.Tests {
                                               FractalFamily.Polynomial, FractalAlgorithm.Escape, false, 0.0, 0.0, 0, false);
             BuddhabrotParams p = BuddhabrotParams.FromKernel(in k, BuddhabrotMode.Buddhabrot, 1u);
             var hist = new float[p.HistogramLength];
-            double[] ox = { 0.5, -1.5, 3.0, 0.5 };
-            double[] oy = { 1.5, -0.5, 0.0, 2.5 };
-            int hits = BuddhabrotKernel.Plot(in p, ox, oy, 4, 1, 2f, hist);
-            // (0.5, 1.5) -> pixel (2, 3), mirror (0.5, -1.5) -> (2, 0); (-1.5, -0.5) -> (0, 1), mirror -> (0, 2);
-            // (3, 0) is outside; (0.5, 2.5) is outside, its mirror (0.5, -2.5) too.
+            double[] ox = { 1.5, 0.5, -1.5, 3.0, 0.5 };
+            double[] oy = { 0.5, 1.5, -0.5, 0.0, 2.5 };
+            int hits = BuddhabrotKernel.Plot(in p, ox, oy, 1, 5, 1, 2f, hist);
+            // Point 0 is before the first counted point. (0.5, 1.5) -> pixel (2, 3), mirror (0.5, -1.5) -> (2, 0);
+            // (-1.5, -0.5) -> (0, 1), mirror -> (0, 2); (3, 0) is outside; (0.5, 2.5) is outside, its mirror too.
             Assert.AreEqual(4, hits);
             Assert.AreEqual(2f, hist[3 * 4 + 2]);
             Assert.AreEqual(2f, hist[0 * 4 + 2]);
             Assert.AreEqual(2f, hist[1 * 4 + 0]);
             Assert.AreEqual(2f, hist[2 * 4 + 0]);
             Assert.AreEqual(8.0, Sum(hist), 0.0);
+            // From point 0: (1.5, 0.5) -> pixel (3, 2), mirror -> (3, 1).
+            Assert.AreEqual(6, BuddhabrotKernel.Plot(in p, ox, oy, 0, 5, 1, 2f, hist));
+            Assert.AreEqual(2f, hist[2 * 4 + 3]);
+            Assert.AreEqual(2f, hist[1 * 4 + 3]);
+        }
+
+        [Test]
+        public void RunBatch_CountsTheOrbitFromZ2_NotTheSamplePoint() {
+            // z_1 = c is the sample point itself. Within 2 iterations, an escaping orbit stores only z_1, so the
+            // Buddhabrot of 2 iterations counts nothing; within 1 iteration, a bounded orbit stores only z_1, so the
+            // Anti-Buddhabrot of 1 iteration counts nothing. (Counting z_1 would give a flat disk of the escape radius.)
+            BuddhabrotParams b2 = Params(BuddhabrotMode.Buddhabrot, iters: 2);
+            float[] h = Batch(in b2, null, 5u, 20000, out long hits);
+            Assert.AreEqual(0L, hits, "Buddhabrot, 2 iterations");
+            Assert.AreEqual(0.0, Sum(h), 0.0);
+            BuddhabrotParams a1 = Params(BuddhabrotMode.AntiBuddhabrot, iters: 1);
+            h = Batch(in a1, null, 5u, 20000, out hits);
+            Assert.AreEqual(0L, hits, "Anti-Buddhabrot, 1 iteration");
+            Assert.AreEqual(0.0, Sum(h), 0.0);
+            // Within 3 iterations, z_2 of the orbits that escape at step 3 counts. Every z_2 lies inside the escape
+            // radius, so it and its mirror image are in this view: 2 hits per such sample (replayed stream).
+            BuddhabrotParams b3 = Params(BuddhabrotMode.Buddhabrot, iters: 3);
+            Batch(in b3, null, 5u, 20000, out hits);
+            var ox = new double[b3.MaxIters];
+            var oy = new double[b3.MaxIters];
+            BuddhabrotRandom rng = BuddhabrotRandom.ForBatch(b3.Seed, 5u);
+            long expected = 0;
+            for (int s = 0; s < 20000; s++) {
+                double u = rng.NextDouble(), v = rng.NextDouble();
+                double cx = b3.DomainX + u * b3.DomainWidth, cy = b3.DomainY + v * b3.DomainHeight;
+                BuddhabrotKernel.Orbit(in b3, cx, cy, ox, oy, out int escape);
+                if (escape == 3) expected += 2;
+            }
+            Assert.Greater(expected, 0L);
+            Assert.AreEqual(expected, hits, "Buddhabrot, 3 iterations");
         }
 
         [Test]
@@ -580,6 +626,40 @@ namespace YAFE.Compute.Tests {
             Assert.Greater(coloured, image.Pixels.Length / 20);
         }
 
+        [Test]
+        public void Image_ToneMapRgb24_GivesThePixelsOfToneMap() {
+            // The export writes RGB24 (3 bytes per pixel, row 0 at the bottom) from an image without Pixels.
+            foreach (BuddhabrotMode mode in new[] { BuddhabrotMode.Buddhabrot, BuddhabrotMode.Nebulabrot }) {
+                BuddhabrotParams p = Params(mode, 64, 48, 200);
+                var shown = new BuddhabrotImage(in p);
+                var export = new BuddhabrotImage(in p, false);
+                Assert.IsNull(export.Pixels);
+                var ox = new double[p.MaxIters];
+                var oy = new double[p.MaxIters];
+                for (uint b = 0; b < 6; b++) {
+                    shown.RunBatch(null, b, 3000, ox, oy);
+                    export.RunBatch(null, b, 3000, ox, oy);
+                }
+                var tone = new BuddhabrotTone(0.5f, 0.75f);
+                shown.Update(tone);
+                export.UpdateReferences();
+                var rgb = new byte[3 * p.Pixels];
+                export.ToneMapRgb24(tone, rgb);
+                int lit = 0;
+                for (int i = 0; i < p.Pixels; i++) {
+                    Color32 c = shown.Pixels[i];
+                    if (rgb[3 * i] != c.r || rgb[3 * i + 1] != c.g || rgb[3 * i + 2] != c.b) {
+                        Assert.Fail(mode + ": pixel " + i + " is " + rgb[3 * i] + "," + rgb[3 * i + 1] + "," + rgb[3 * i + 2] + ", ToneMap gives " + c);
+                    }
+                    if (c.r > 0) lit++;
+                }
+                Assert.Greater(lit, p.Pixels / 10, mode + ": the image has counts");
+                Assert.Throws<InvalidOperationException>(() => export.ToneMap(tone));
+                Assert.IsTrue(export.TryReset(Params(mode, 64, 48, 200, 3u)), "an image without Pixels resets");
+                Assert.Throws<ArgumentException>(() => export.ToneMapRgb24(tone, new byte[3 * p.Pixels - 1]));
+            }
+        }
+
         // ---- desktop threads ----
 
         [Test]
@@ -617,6 +697,37 @@ namespace YAFE.Compute.Tests {
             Assert.Less(watch.ElapsedMilliseconds, 1000, "cancel latency");
             Assert.AreEqual(before, BuddhabrotJob.LiveThreads);
             Assert.Throws<ArgumentException>(() => job.SetTable(BuddhabrotCellTable.FromWeights(new[] { 1.0, 2.0 }, 1)));
+        }
+
+        [Test]
+        public void Job_Unpooled_KeepsItsExactTotalsAfterTheEnd() {
+            // An export cancels its job, waits for the threads and collects once more: whole batches only, nothing
+            // written during the copy, so every count has its mirror image.
+            BuddhabrotParams p = Params(BuddhabrotMode.Buddhabrot, 96, 64, 200);
+            var job = new BuddhabrotJob(in p, 2, false).Start();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (job.Samples < 50000 && watch.ElapsedMilliseconds < 20000) Thread.Sleep(10);
+            job.Cancel();
+            while (!job.IsCompleted && watch.ElapsedMilliseconds < 30000) Thread.Sleep(1);
+            Assert.IsTrue(job.IsCompleted);
+            Assert.IsNull(job.Error);
+            var image = new BuddhabrotImage(in p);
+            job.Collect(image);
+            Assert.AreEqual(job.Samples, image.Samples, "the totals of every finished batch");
+            Assert.Greater(Sum(image.A), 0.0);
+            Assert.Greater(Sum(image.B), 0.0);
+            var again = new BuddhabrotImage(in p);
+            job.Collect(again);
+            CollectionAssert.AreEqual(image.A, again.A, "no thread writes after the end");
+            CollectionAssert.AreEqual(image.B, again.B);
+            Assert.IsTrue(p.Mirror);
+            for (int y = 0; y < p.Height; y++) {
+                for (int x = 0; x < p.Width; x++) {
+                    int i = y * p.Width + x, m = (p.Height - 1 - y) * p.Width + x;
+                    Assert.AreEqual(image.A[i], image.A[m], "half A at " + x + "," + y);
+                    Assert.AreEqual(image.B[i], image.B[m], "half B at " + x + "," + y);
+                }
+            }
         }
 
         // ---- reference data of the JS port check ----

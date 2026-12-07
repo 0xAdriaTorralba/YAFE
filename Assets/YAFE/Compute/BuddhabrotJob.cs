@@ -12,6 +12,8 @@ namespace YAFE.Compute {
     /// histograms into a <see cref="BuddhabrotImage"/>: threads 0, 2, 4, ... into half A and threads 1, 3, 5, ... into
     /// half B, so the two halves are independent estimates of the same image (noise estimate). It reads the
     /// histograms while the threads write them; a count can be one batch late, which only matters for the display.
+    /// An unpooled job keeps its histograms after its threads have ended: a Collect after <see cref="IsCompleted"/>
+    /// gives the exact totals of the finished batches (an export cancels the job, waits and collects once more).
     /// The batch size follows the time per batch (about <see cref="TargetBatchMs"/>), so a cancel ends every thread
     /// within a few milliseconds. Not usable on WebGL: managed threads do not run there (BuddhabrotWebWorkers).
     /// </summary>
@@ -33,6 +35,7 @@ namespace YAFE.Compute {
         }
 
         private readonly Worker[] workers;
+        private readonly bool pooled;
         private readonly CancellationTokenSource cts = new CancellationTokenSource();
         private BuddhabrotCellTable table;
         private int nextBatch = -1;
@@ -42,8 +45,14 @@ namespace YAFE.Compute {
 
         private static int liveThreads;
 
-        public BuddhabrotJob(in BuddhabrotParams p, int threads = 0) {
+        /// <param name="threads">Sampler threads (0 = <see cref="DefaultThreadCount"/>; at least 2).</param>
+        /// <param name="pooled">The threads take their histograms from a pool and give them back (a view restarts
+        /// with histograms of the same size). False for a one-off job such as an export: the histograms stay with
+        /// the job after its threads end (a last Collect reads the exact totals) and go to the garbage collector
+        /// with it.</param>
+        public BuddhabrotJob(in BuddhabrotParams p, int threads = 0, bool pooled = true) {
             Params = p;
+            this.pooled = pooled;
             ThreadCount = threads > 0 ? Math.Max(2, threads) : DefaultThreadCount;
             workers = new Worker[ThreadCount];
             for (int i = 0; i < ThreadCount; i++) workers[i] = new Worker();
@@ -148,7 +157,7 @@ namespace YAFE.Compute {
             BuddhabrotParams p = Params;
             float[] hist = null;
             try {
-                hist = HistogramPool.Rent(p.HistogramLength);
+                hist = pooled ? HistogramPool.Rent(p.HistogramLength) : new float[p.HistogramLength];
                 double[] cellCost = new double[p.Cells], cellHits = new double[p.Cells];
                 double[] orbitX = new double[p.MaxIters], orbitY = new double[p.MaxIters];
                 w.CellCost = cellCost;
@@ -178,9 +187,13 @@ namespace YAFE.Compute {
                 Interlocked.CompareExchange(ref error, e, null);
                 cts.Cancel();
             } finally {
-                // The histogram goes back to the pool for the next job; this job is over and no image reads it again.
-                Volatile.Write(ref w.Hist, null);
-                if (hist != null) HistogramPool.Return(hist);
+                // A pooled histogram goes back to the pool for the next job; this job is over and no image reads it
+                // again. An unpooled one stays: it holds whole batches only (the token is checked between batches),
+                // so a Collect after the end reads the exact totals.
+                if (pooled) {
+                    Volatile.Write(ref w.Hist, null);
+                    if (hist != null) HistogramPool.Return(hist);
+                }
                 // LiveThreads first: once IsCompleted is true, the count of live threads is already down.
                 Interlocked.Decrement(ref liveThreads);
                 Interlocked.Decrement(ref running);
