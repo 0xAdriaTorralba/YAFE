@@ -23,6 +23,9 @@ namespace YAFE.Compute.Tests {
 
         private const string SceneName = "FractalsUIScene";
         private const string CpuPageName = "Page 1 - 2D Fractals CPU";
+        // A test waits up to 300 s for one render on a busy machine, and the test framework stops a test after
+        // 180 s. The tests with slow renders set this limit for the whole test.
+        private const int LongTestMs = 900000;
         private const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         private readonly List<string> errors = new List<string>();
         private readonly List<string> allLogs = new List<string>();
@@ -184,6 +187,7 @@ namespace YAFE.Compute.Tests {
 
         // Acceptance: the result is the same image as the one-pass render (today's render) and as the kernel.
         [UnityTest]
+        [Timeout(LongTestMs)]
         public IEnumerator Progressive_FinalImage_EqualsTheOnePassRenderAndTheKernel() {
             yield return Guarded(FinalImageBody);
         }
@@ -224,6 +228,7 @@ namespace YAFE.Compute.Tests {
         // Acceptance: the render of a new view shows quickly as coarse passes. Until the first pass is complete the
         // texture keeps the image before it; then every state is a complete image of the new view.
         [UnityTest]
+        [Timeout(LongTestMs)]
         public IEnumerator Progressive_ShowsCoarseImagesOfTheNewView_ThenTheFinalImage() {
             yield return Guarded(CoarseImagesBody);
         }
@@ -309,6 +314,7 @@ namespace YAFE.Compute.Tests {
         // A render that ends soon shows only its final image (no flash of blocks). The limit is set very high
         // here, so every render counts as "ends soon".
         [UnityTest]
+        [Timeout(LongTestMs)]
         public IEnumerator Progressive_NoCoarseImage_WhenTheRenderEndsSoon() {
             yield return Guarded(NoCoarseBody);
         }
@@ -344,6 +350,7 @@ namespace YAFE.Compute.Tests {
         // Acceptance: cancelling a render in the middle of a pass still works. The render that follows gives the
         // exact image of its own view, and the texture always tells which view it shows.
         [UnityTest]
+        [Timeout(LongTestMs)]
         public IEnumerator Progressive_RestartInTheMiddleOfAPass_GivesTheExactImage() {
             yield return Guarded(RestartBody);
         }
@@ -401,6 +408,7 @@ namespace YAFE.Compute.Tests {
         // Julia: the orbit overlay restores a clean copy of the finished image. A coarse image of a newer render
         // must not be replaced by that copy.
         [UnityTest]
+        [Timeout(LongTestMs)]
         public IEnumerator Progressive_JuliaOverlay_DoesNotBringBackTheImageBeforeTheRender() {
             yield return Guarded(JuliaOverlayBody);
         }
@@ -469,49 +477,59 @@ namespace YAFE.Compute.Tests {
                 new MeasureCase { name = "henriksen-1000", cx = -0.5, cy = 0.0, half = 2.0, iters = 1000, algorithm = "Henriksen Algorithm" },
             };
             bool all = Environment.GetEnvironmentVariable("YAFE_MEASURE") == "1";
-            // Other programs on the machine change the times a lot: every render is repeated, and the median counts.
+            // Other programs on the machine change the times a lot. Every render is repeated and the median
+            // counts. The four modes take turns in every repeat, so a busy minute changes all of them.
             int repeats = all ? 5 : 1;
+            const int Modes = 4;   // threads one-pass, threads progressive, single-thread one-pass, single-thread progressive
             StringBuilder report = new StringBuilder();
             report.AppendLine("case\tbackend\tmode\ttotal_ms_median\tfirst_image_ms_median\ttotal_ms_min\tfirst_image_ms_min\tfirst_block\tpasses\trepeats");
             object fp = Fp(mandelbrot);
             for (int index = 0; index < cases.Length; index++) {
                 MeasureCase c = cases[index];
                 if (!all && index != 1) continue;
-                SetField(fp, "maxIters", c.iters);
                 SetField(fp, "algorithm", c.algorithm);
-                foreach (bool parallel in new[] { true, false }) {
-                    foreach (bool progressive in new[] { false, true }) {
-                        List<double> totals = new List<double>(), firsts = new List<double>();
-                        int block = 0;
-                        for (int repeat = 0; repeat < repeats; repeat++) {
-                            // An image of another view first, as before a pan or a zoom.
-                            Configure(mandelbrot, true, false, 0f);
-                            SetView(mandelbrot, 0.3, 0.5, 0.2);
-                            Draw(mandelbrot);
-                            yield return WaitFinished(mandelbrot, 300f);
+                List<double>[] totals = new List<double>[Modes], firsts = new List<double>[Modes];
+                int[] block = new int[Modes], passes = new int[Modes];
+                for (int mode = 0; mode < Modes; mode++) {
+                    totals[mode] = new List<double>();
+                    firsts[mode] = new List<double>();
+                }
+                for (int repeat = 0; repeat < repeats; repeat++) {
+                    for (int mode = 0; mode < Modes; mode++) {
+                        // An image of another view first, as before a pan or a zoom. It is not measured, so it
+                        // has few iterations.
+                        SetField(fp, "maxIters", 100);
+                        Configure(mandelbrot, true, false, 0f);
+                        SetView(mandelbrot, 0.3, 0.5, 0.2);
+                        Draw(mandelbrot);
+                        yield return WaitFinished(mandelbrot, 300f);
 
-                            Configure(mandelbrot, parallel, progressive, 0f);
-                            SetView(mandelbrot, c.cx, c.cy, c.half);
-                            Draw(mandelbrot);
-                            yield return WaitFinished(mandelbrot, 600f);
-                            totals.Add(Prop<double>(mandelbrot, "LastRenderMs"));
-                            firsts.Add(Prop<double>(mandelbrot, "LastFirstImageMs"));
-                            block = Math.Max(block, Prop<int>(mandelbrot, "LastFirstImageBlock"));
-                        }
-                        totals.Sort();
-                        firsts.Sort();
-                        double total = totals[totals.Count / 2], first = firsts[firsts.Count / 2];
-                        string line = string.Format(CultureInfo.InvariantCulture, "{0}\t{1}\t{2}\t{3:F1}\t{4:F1}\t{5:F1}\t{6:F1}\t{7}\t{8}\t{9}",
-                                                    c.name, parallel ? "threads" : "single-thread", progressive ? "progressive" : "one-pass",
-                                                    total, first, totals[0], firsts[0], block, Prop<int>(mandelbrot, "LastRenderPasses"), repeats);
-                        report.AppendLine(line);
-                        Debug.Log("[YAFE-MEASURE] " + line.Replace('\t', ' '));
-                        if (!progressive) {
-                            Assert.AreEqual(1, block, c.name + ": a one-pass render has no coarse image");
-                        } else if (total > 400.0) {
-                            Assert.Greater(block, 1, c.name + ": a slow progressive render shows a coarse image first");
-                            Assert.Less(first, total * 0.5, c.name + ": first image after " + first + " ms of " + total + " ms");
-                        }
+                        SetField(fp, "maxIters", c.iters);
+                        Configure(mandelbrot, mode < 2, mode % 2 == 1, 0f);
+                        SetView(mandelbrot, c.cx, c.cy, c.half);
+                        Draw(mandelbrot);
+                        yield return WaitFinished(mandelbrot, 600f);
+                        totals[mode].Add(Prop<double>(mandelbrot, "LastRenderMs"));
+                        firsts[mode].Add(Prop<double>(mandelbrot, "LastFirstImageMs"));
+                        block[mode] = Math.Max(block[mode], Prop<int>(mandelbrot, "LastFirstImageBlock"));
+                        passes[mode] = Prop<int>(mandelbrot, "LastRenderPasses");
+                    }
+                }
+                for (int mode = 0; mode < Modes; mode++) {
+                    bool parallel = mode < 2, progressive = mode % 2 == 1;
+                    totals[mode].Sort();
+                    firsts[mode].Sort();
+                    double total = totals[mode][totals[mode].Count / 2], first = firsts[mode][firsts[mode].Count / 2];
+                    string line = string.Format(CultureInfo.InvariantCulture, "{0}\t{1}\t{2}\t{3:F1}\t{4:F1}\t{5:F1}\t{6:F1}\t{7}\t{8}\t{9}",
+                                                c.name, parallel ? "threads" : "single-thread", progressive ? "progressive" : "one-pass",
+                                                total, first, totals[mode][0], firsts[mode][0], block[mode], passes[mode], repeats);
+                    report.AppendLine(line);
+                    Debug.Log("[YAFE-MEASURE] " + line.Replace('\t', ' '));
+                    if (!progressive) {
+                        Assert.AreEqual(1, block[mode], c.name + ": a one-pass render has no coarse image");
+                    } else if (total > 400.0) {
+                        Assert.Greater(block[mode], 1, c.name + ": a slow progressive render shows a coarse image first");
+                        Assert.Less(first, total * 0.5, c.name + ": first image after " + first + " ms of " + total + " ms");
                     }
                 }
             }

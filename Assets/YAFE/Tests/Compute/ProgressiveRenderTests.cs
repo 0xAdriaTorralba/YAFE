@@ -448,9 +448,10 @@ namespace YAFE.Compute.Tests {
             }
             Assert.GreaterOrEqual(job.PassesDone, 1, "the first pass did not end");
             Assert.IsFalse(job.IsCompleted, "the job ended before the cancel; this test needs a slower render");
+            int doneAtCancel = job.PixelsDone;
             job.Cancel();
             w.Restart();
-            while (!job.IsCompleted && w.ElapsedMilliseconds < 20000) {
+            while (!job.IsCompleted && w.ElapsedMilliseconds < 60000) {
                 System.Threading.Thread.Sleep(1);
             }
             Assert.IsTrue(job.IsCompleted, "job did not stop after Cancel()");
@@ -459,7 +460,10 @@ namespace YAFE.Compute.Tests {
             Assert.IsNull(job.Error);
             Assert.Less(job.PixelsDone, p.Width * p.Height);
             Assert.Less(job.PassesDone, plan.Length);
-            Assert.Less(w.ElapsedMilliseconds, 5000, "a cancelled job stops after the rows in work");
+            // The cancellation is checked before every row, so each thread ends only the row it has in work.
+            // The limit is in rows and not in seconds: the time depends on the other work of the machine.
+            int threads = 4 * Environment.ProcessorCount + 8;
+            Assert.LessOrEqual(job.PixelsDone - doneAtCancel, threads * p.Width, "pixels rendered after the cancel");
         }
 
         [Test]
