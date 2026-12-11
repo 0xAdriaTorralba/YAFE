@@ -38,7 +38,7 @@ namespace YAFE.UI {
 
             h.header = UIFactory.CreateRect("Header", h.card);
             h.title = UIFactory.CreateText("Title", h.header, "Help", style, 20f, UIStyle.TextPrimary, TextAlignmentOptions.MidlineLeft);
-            h.title.enableWordWrapping = false;
+            h.title.textWrappingMode = TextWrappingModes.NoWrap;
             h.closeButton = (YafeButton)UIFactory.CreateIconButton("Help Close Button", h.header, ProceduralIcons.Get("close"), null, style, h.Hide);
             Tooltip.Attach(h.closeButton.gameObject, "Close", Shortcuts.LabelFor(UiAction.Close));
 

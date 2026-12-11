@@ -44,8 +44,8 @@ namespace YAFE.UI {
         }
 
         static void OnSceneLoaded(Scene scene, LoadSceneMode mode) {
-            if (FindObjectOfType<ExportBridge>() != null) return;
-            if (FindObjectOfType<TabGroupMain>(true) == null) return; // only the app scene
+            if (FindFirstObjectByType<ExportBridge>() != null) return;
+            if (FindFirstObjectByType<TabGroupMain>(FindObjectsInactive.Include) == null) return; // only the app scene
             new GameObject(ObjectName).AddComponent<ExportBridge>();
         }
 
@@ -57,7 +57,7 @@ namespace YAFE.UI {
         // Screen rectangles in pixels, origin bottom left (Unity screen space), of the visible export rows.
         public void ReportLayout() {
             var corners = new Vector3[4];
-            foreach (var t in FindObjectsOfType<RectTransform>()) {
+            foreach (var t in FindObjectsByType<RectTransform>(FindObjectsSortMode.None)) {
                 if (System.Array.IndexOf(Rows, t.name) < 0 || !t.gameObject.activeInHierarchy) continue;
                 Canvas canvas = t.GetComponentInParent<Canvas>();
                 Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;

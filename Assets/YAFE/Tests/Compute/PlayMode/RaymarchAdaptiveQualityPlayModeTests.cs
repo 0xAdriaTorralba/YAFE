@@ -55,7 +55,7 @@ namespace YAFE.Compute.Tests {
             yield return Frames(60);
 
             Component raymarch = null;
-            foreach (Camera c in Object.FindObjectsOfType<Camera>()) {
+            foreach (Camera c in Object.FindObjectsByType<Camera>(FindObjectsSortMode.None)) {
                 Component r = c.GetComponent("RaymarchController");
                 if (r != null && c.isActiveAndEnabled) raymarch = r;
             }

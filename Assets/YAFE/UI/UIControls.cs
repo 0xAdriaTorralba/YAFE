@@ -106,7 +106,7 @@ namespace YAFE.UI {
             var b = rt.gameObject.AddComponent<YafeButton>();
             var label = UIFactory.CreateText("Label", rt, text, style, fontSize, UIStyle.TextPrimary, TextAlignmentOptions.Center);
             UIFactory.Stretch(label.rectTransform, 8f, 0f, 8f, 0f);
-            label.enableWordWrapping = false;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
             UIStyle.Type(label, style, fontSize, UIStyle.TextPrimary, true);
             b.Setup(bg, label, kind, style);
             if (onClick != null) b.onClick.AddListener(() => onClick());
@@ -318,7 +318,7 @@ namespace YAFE.UI {
             UIFactory.AddImage(edge, UIStyle.Border, Sprites.Outline(UIStyle.RadiusSmall, 1f), false);
             label = UIFactory.CreateText("Text", box, "", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
             UIFactory.Stretch(label.rectTransform);
-            label.enableWordWrapping = false;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
             label.overflowMode = TextOverflowModes.Overflow;
             box.gameObject.SetActive(false);
         }

@@ -111,13 +111,13 @@ namespace YAFE.UI {
         // ---- sources ----
 
         static FractalCPU CpuView(bool juliaView) {
-            return juliaView ? (FractalCPU)UnityEngine.Object.FindObjectOfType<JuliaCPU>()
-                             : UnityEngine.Object.FindObjectOfType<MandelbrotCPU>();
+            return juliaView ? (FractalCPU)UnityEngine.Object.FindFirstObjectByType<JuliaCPU>()
+                             : UnityEngine.Object.FindFirstObjectByType<MandelbrotCPU>();
         }
 
         static FractalGPU GpuView(bool juliaView) {
-            return juliaView ? (FractalGPU)UnityEngine.Object.FindObjectOfType<JuliaGPU>()
-                             : UnityEngine.Object.FindObjectOfType<MandelbrotGPU>();
+            return juliaView ? (FractalGPU)UnityEngine.Object.FindFirstObjectByType<JuliaGPU>()
+                             : UnityEngine.Object.FindFirstObjectByType<MandelbrotGPU>();
         }
 
         // The camera picture of the 3D page (the RawImage with the tag "Mandelbulb").

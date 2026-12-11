@@ -71,7 +71,7 @@ namespace YAFE.Tests.UI.PlayMode {
         static Component Find(string typeName) {
             var type = Type.GetType(typeName + ", Assembly-CSharp");
             Assert.IsNotNull(type, typeName + " type not found");
-            var found = UnityEngine.Object.FindObjectsOfType(type, true);
+            var found = UnityEngine.Object.FindObjectsByType(type, FindObjectsInactive.Include, FindObjectsSortMode.None);
             Assert.IsNotEmpty(found, typeName + " not found in the scene");
             return (Component)found[0];
         }
@@ -177,7 +177,7 @@ namespace YAFE.Tests.UI.PlayMode {
             // The camera that renders: the one whose RaymarchController is active and enabled (as in the app).
             Component cam = null;
             string cameras = "";
-            foreach (var c in UnityEngine.Object.FindObjectsOfType(Type.GetType("SimpleCameraController, Assembly-CSharp"), true)) {
+            foreach (var c in UnityEngine.Object.FindObjectsByType(Type.GetType("SimpleCameraController, Assembly-CSharp"), FindObjectsInactive.Include, FindObjectsSortMode.None)) {
                 var comp = (Component)c;
                 var rm = comp.GetComponent("RaymarchController") as Behaviour;
                 bool renders = rm != null && rm.isActiveAndEnabled;

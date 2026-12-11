@@ -97,7 +97,7 @@ namespace YAFE.UI {
 
             title = UIFactory.CreateText("Title", card, "", style, 20f, UIStyle.TextPrimary);
             UIStyle.Type(title, style, 20f, UIStyle.TextPrimary, true);
-            title.enableWordWrapping = false;
+            title.textWrappingMode = TextWrappingModes.NoWrap;
 
             pictureFrame = UIFactory.CreateRect("Picture Frame", card);
             UIFactory.AddImage(pictureFrame, Well, style.uiSprite, false);
@@ -123,7 +123,7 @@ namespace YAFE.UI {
                 var button = seg.gameObject.AddComponent<YafeButton>();
                 var label = UIFactory.CreateText("Label", seg, "", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
                 UIFactory.Stretch(label.rectTransform, 6f, 0f, 6f, 0f);
-                label.enableWordWrapping = false;
+                label.textWrappingMode = TextWrappingModes.NoWrap;
                 button.Setup(bg, label, YafeButton.Kind.Quiet, style);
                 NoNavigation(button);
                 button.onClick.AddListener(() => Choose(index));
@@ -222,7 +222,7 @@ namespace YAFE.UI {
             label = UIFactory.CreateText("Label", rt, "", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
             UIFactory.Stretch(label.rectTransform, 8f, 0f, 8f, 0f);
             UIStyle.Type(label, style, 16f, UIStyle.TextPrimary, true);
-            label.enableWordWrapping = false;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
             return button;
         }
 

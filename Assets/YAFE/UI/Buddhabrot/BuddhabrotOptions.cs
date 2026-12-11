@@ -32,7 +32,7 @@ namespace YAFE.UI {
         /// <summary>The Mandelbrot view of the CPU page.</summary>
         public static MandelbrotCPU View(Transform root) {
             var view = root != null ? root.GetComponentInChildren<MandelbrotCPU>(true) : null;
-            return view != null ? view : Object.FindObjectOfType<MandelbrotCPU>(true);
+            return view != null ? view : Object.FindFirstObjectByType<MandelbrotCPU>(FindObjectsInactive.Include);
         }
 
         /// <summary>True while the view renders orbit images (the rows show).</summary>

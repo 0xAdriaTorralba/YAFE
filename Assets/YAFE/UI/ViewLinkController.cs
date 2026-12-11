@@ -48,7 +48,7 @@ namespace YAFE.UI {
 
         static void OnSceneLoaded(Scene scene, LoadSceneMode mode) {
             if (Instance != null) return;
-            if (FindObjectOfType<TabGroupMain>(true) == null) return; // only the app scene
+            if (FindFirstObjectByType<TabGroupMain>(FindObjectsInactive.Include) == null) return; // only the app scene
             RegisterRows();
             new GameObject(ObjectName).AddComponent<ViewLinkController>();
         }
@@ -181,7 +181,7 @@ namespace YAFE.UI {
         }
 
         static void SelectTab(int tab) {
-            var group = FindObjectOfType<TabGroupMain>();
+            var group = FindFirstObjectByType<TabGroupMain>();
             if (group == null || group.tabButtons == null) return;
             var buttons = group.tabButtons.OrderBy(b => b.transform.GetSiblingIndex()).ToList();
             if (tab >= 1 && tab - 1 < buttons.Count && group.selectedTab != buttons[tab - 1]) group.OnTabSelected(buttons[tab - 1]);
@@ -236,9 +236,9 @@ namespace YAFE.UI {
         }
 
         static void ApplyCpuViews(ViewLinkState s) {
-            var controller = FindObjectOfType<InterfaceController>(true);
-            var m = FindObjectOfType<MandelbrotCPU>(true);
-            var j = FindObjectOfType<JuliaCPU>(true);
+            var controller = FindFirstObjectByType<InterfaceController>(FindObjectsInactive.Include);
+            var m = FindFirstObjectByType<MandelbrotCPU>(FindObjectsInactive.Include);
+            var j = FindFirstObjectByType<JuliaCPU>(FindObjectsInactive.Include);
             if (controller == null || m == null || j == null) return;
             if (s.cr.HasValue && s.ci.HasValue) controller.SelectJuliaSeed(s.cr.Value, s.ci.Value); // resets the Julia view
             if (s.mx.HasValue || s.my.HasValue || s.mz.HasValue) {
@@ -252,9 +252,9 @@ namespace YAFE.UI {
         }
 
         static void ApplyGpuViews(ViewLinkState s) {
-            var controller = FindObjectOfType<InterfaceControllerGPU>(true);
-            var m = FindObjectOfType<MandelbrotGPU>(true);
-            var j = FindObjectOfType<JuliaGPU>(true);
+            var controller = FindFirstObjectByType<InterfaceControllerGPU>(FindObjectsInactive.Include);
+            var m = FindFirstObjectByType<MandelbrotGPU>(FindObjectsInactive.Include);
+            var j = FindFirstObjectByType<JuliaGPU>(FindObjectsInactive.Include);
             if (controller == null || m == null || j == null) return;
             var camM = m.GetComponent<CameraMovementController>();
             var camJ = j.GetComponent<CameraMovementController>();
@@ -331,15 +331,15 @@ namespace YAFE.UI {
         }
 
         static void ReadCpuViews(ViewLinkState s) {
-            var m = FindObjectOfType<MandelbrotCPU>(true);
-            var j = FindObjectOfType<JuliaCPU>(true);
+            var m = FindFirstObjectByType<MandelbrotCPU>(FindObjectsInactive.Include);
+            var j = FindFirstObjectByType<JuliaCPU>(FindObjectsInactive.Include);
             if (m != null) { s.mx = m.rp.panX; s.my = m.rp.panY; s.mz = m.rp.xmax; }
             if (j != null) { s.jx = j.rp.panX; s.jy = j.rp.panY; s.jz = j.rp.xmax; s.cr = j.reZ; s.ci = j.imZ; }
         }
 
         static void ReadGpuViews(ViewLinkState s) {
-            var m = FindObjectOfType<MandelbrotGPU>(true);
-            var j = FindObjectOfType<JuliaGPU>(true);
+            var m = FindFirstObjectByType<MandelbrotGPU>(FindObjectsInactive.Include);
+            var j = FindFirstObjectByType<JuliaGPU>(FindObjectsInactive.Include);
             var camM = m != null ? m.GetComponent<CameraMovementController>() : null;
             var camJ = j != null ? j.GetComponent<CameraMovementController>() : null;
             if (camM != null) { s.mx = -camM.GetPositionX(); s.my = -camM.GetPositionY(); s.mz = camM.GetZoom(); }

@@ -365,7 +365,7 @@ namespace YAFE.UI {
 
         TextMeshProUGUI NewLabel(RectTransform row, OptionDescriptor d) {
             var t = UIFactory.CreateText("Label", row, OptionSections.DisplayLabel(d.id, d.label), style, fontSize, UIStyle.TextPrimary);
-            t.enableWordWrapping = false;
+            t.textWrappingMode = TextWrappingModes.NoWrap;
             t.overflowMode = TextOverflowModes.Ellipsis;
             return t;
         }
@@ -408,7 +408,7 @@ namespace YAFE.UI {
             UIStyle.Type(row.label, p.style, p.fontSize, row.label.color);
             row.label.enableAutoSizing = false;
             // Label column rows: a long label takes a second line instead of an ellipsis (two lines fit a row).
-            row.label.enableWordWrapping = labelFraction < 0.5f;
+            row.label.textWrappingMode = (labelFraction < 0.5f) ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
             control.anchorMin = new Vector2(labelFraction, 0f);
             control.anchorMax = new Vector2(1f, 1f);
             control.offsetMin = Vector2.zero;
@@ -454,7 +454,7 @@ namespace YAFE.UI {
                 var bg = UIFactory.AddImage(root, Color.white, style.uiSprite);
                 button = root.gameObject.AddComponent<YafeButton>();
                 label = UIFactory.CreateText("Title", root, title.ToUpperInvariant(), style, 16f, UIStyle.TextSecondary);
-                label.enableWordWrapping = false;
+                label.textWrappingMode = TextWrappingModes.NoWrap;
                 chevron = UIFactory.AddIcon(root, "chevron-down", UIStyle.TextSecondary, 16f, "Chevron");
                 // Chrome colours: secondary text at rest, primary text and a fill on hover.
                 button.secondForeground = chevron;
@@ -779,7 +779,7 @@ namespace YAFE.UI {
                 drt.sizeDelta = new Vector2(0f, h);
                 drt.anchoredPosition = Vector2.zero;
                 UIStyle.Type(dropdown.captionText, p.style, p.fontSize, UIStyle.TextPrimary);
-                dropdown.captionText.enableWordWrapping = false;
+                dropdown.captionText.textWrappingMode = TextWrappingModes.NoWrap;
                 dropdown.captionText.overflowMode = TextOverflowModes.Ellipsis;
                 if (dropdown.itemText != null) UIStyle.Type(dropdown.itemText, p.style, p.fontSize, UIStyle.TextPrimary);
                 float itemH = Mathf.Max(h, p.rowHeight * 0.8f);
@@ -977,7 +977,7 @@ namespace YAFE.UI {
             var img = UIFactory.AddImage(brt, Color.white, style.uiSprite);
             row.button = brt.gameObject.AddComponent<YafeButton>();
             row.label = UIFactory.CreateText("Label", brt, OptionSections.DisplayLabel(d.id, d.label), style, fontSize, UIStyle.TextPrimary, TextAlignmentOptions.Center);
-            row.label.enableWordWrapping = false;
+            row.label.textWrappingMode = TextWrappingModes.NoWrap;
             string icon = IconFor(d.id);
             if (icon != null) row.icon = UIFactory.AddIcon(brt, icon, UIStyle.TextPrimary, 18f);
             row.button.secondForeground = row.icon;

@@ -104,7 +104,7 @@ namespace YAFE.Compute.Tests {
         private static Component Find(string typeName) {
             Type type = Type.GetType(typeName + ", Assembly-CSharp");
             Assert.IsNotNull(type, typeName + " type not found");
-            UnityEngine.Object[] found = UnityEngine.Object.FindObjectsOfType(type, true);
+            UnityEngine.Object[] found = UnityEngine.Object.FindObjectsByType(type, FindObjectsInactive.Include, FindObjectsSortMode.None);
             Assert.IsNotEmpty(found, typeName + " not found in the scene");
             return (Component)found[0];
         }
@@ -843,7 +843,7 @@ namespace YAFE.Compute.Tests {
             sink.SetValue(null, (Action<byte[], string>)((data, name) => files.Add(new KeyValuePair<string, byte[]>(name, data))));
             try {
                 Component listener = null;
-                foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(listenerType, true)) {
+                foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsByType(listenerType, FindObjectsInactive.Include, FindObjectsSortMode.None)) {
                     var c = (Component)o;
                     if ((GameObject)Field(c, "GOfractal") == mandelbrot.gameObject) listener = c;
                 }

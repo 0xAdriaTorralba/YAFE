@@ -61,7 +61,7 @@ namespace YAFE.UI {
         }
 
         static void OnSceneLoaded(Scene scene, LoadSceneMode mode) {
-            if (UnityEngine.Object.FindObjectOfType<TabGroupMain>(true) == null) return;   // only the app scene
+            if (UnityEngine.Object.FindFirstObjectByType<TabGroupMain>(FindObjectsInactive.Include) == null) return;   // only the app scene
             // The saved palettes decide (a test, or another tab of the browser, can have changed them).
             PaletteStore.Instance.Load();
             Push(null, null);
@@ -101,11 +101,11 @@ namespace YAFE.UI {
             Colormaps.SetCustomPalettes(names, tables);
             FractalCatalog.SetCustomPalettes(names, tables);
             linkCodes.Clear();
-            foreach (var listener in UnityEngine.Object.FindObjectsOfType<FractalParametersListener>(true)) {
+            foreach (var listener in UnityEngine.Object.FindObjectsByType<FractalParametersListener>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
                 try { listener.RefreshColormapOptions(renamedFrom, renamedTo); }
                 catch (Exception e) { Debug.LogWarning("[Palettes] CPU colormap list: " + e); }
             }
-            foreach (var listener in UnityEngine.Object.FindObjectsOfType<FractalParametersListenerGPU>(true)) {
+            foreach (var listener in UnityEngine.Object.FindObjectsByType<FractalParametersListenerGPU>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
                 try { listener.RefreshColormapOptions(renamedFrom, renamedTo); }
                 catch (Exception e) { Debug.LogWarning("[Palettes] GPU colormap list: " + e); }
             }

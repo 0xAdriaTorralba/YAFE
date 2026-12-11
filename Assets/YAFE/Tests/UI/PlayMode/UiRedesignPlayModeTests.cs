@@ -77,7 +77,7 @@ namespace YAFE.Tests.UI.PlayMode {
             Component layout = null;
             float start = Time.realtimeSinceStartup;
             while (Time.realtimeSinceStartup - start < 30f) {
-                var all = UnityEngine.Object.FindObjectsOfType(type, true);
+                var all = UnityEngine.Object.FindObjectsByType(type, FindObjectsInactive.Include, FindObjectsSortMode.None);
                 layout = all.Length > 0 ? (Component)all[0] : null;
                 if (layout != null && Get<object>(layout, "ActivePage").ToString() == "Cpu2D") break;
                 yield return null;
@@ -322,7 +322,7 @@ namespace YAFE.Tests.UI.PlayMode {
             float start = Time.realtimeSinceStartup;
             while (Time.realtimeSinceStartup - start < 30f) {
                 readout = null;
-                foreach (var t in UnityEngine.Object.FindObjectsOfType<TMP_Text>()) {
+                foreach (var t in UnityEngine.Object.FindObjectsByType<TMP_Text>(FindObjectsSortMode.None)) {
                     if (t.name == "Status Readout" && t.isActiveAndEnabled && t.text.Contains("iterations")) { readout = t; break; }
                 }
                 // The readout updates four times a second; the link's 300 iterations reach it after the link.
@@ -352,10 +352,10 @@ namespace YAFE.Tests.UI.PlayMode {
             Component layout = null;
             yield return OpenCpu(l => layout = l);
             var bad = new List<string>();
-            foreach (var t in UnityEngine.Object.FindObjectsOfType<TMP_Text>(true)) CheckNoEmoji(t.text, t.name, bad);
-            foreach (var t in UnityEngine.Object.FindObjectsOfType<Text>(true)) CheckNoEmoji(t.text, t.name, bad);
+            foreach (var t in UnityEngine.Object.FindObjectsByType<TMP_Text>(FindObjectsInactive.Include, FindObjectsSortMode.None)) CheckNoEmoji(t.text, t.name, bad);
+            foreach (var t in UnityEngine.Object.FindObjectsByType<Text>(FindObjectsInactive.Include, FindObjectsSortMode.None)) CheckNoEmoji(t.text, t.name, bad);
             var tooltip = AppType("Tooltip");
-            foreach (var tip in UnityEngine.Object.FindObjectsOfType(tooltip, true)) {
+            foreach (var tip in UnityEngine.Object.FindObjectsByType(tooltip, FindObjectsInactive.Include, FindObjectsSortMode.None)) {
                 CheckNoEmoji((string)tooltip.GetField("text").GetValue(tip), ((Component)tip).name + " tooltip", bad);
             }
             CheckNoEmoji(HelpText(), "help", bad);
