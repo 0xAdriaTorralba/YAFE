@@ -8,7 +8,10 @@ using YAFE.Compute;
 [DefaultExecutionOrder(-50)]
 public class JuliaCPU : FractalCPU
 {
+    // Clean copy of the finished image, for the orbit overlay. Valid from the end of a render until the texture
+    // gets the first image of the next render.
     private Color32[] originalImage;
+    private bool originalValid;
 
     private int numImages = 1;
 
@@ -36,7 +39,21 @@ public class JuliaCPU : FractalCPU
 
     protected override void OnRenderComplete(){
         // Clean copy of the image; the orbit overlay is drawn on top of it and removed with RestoreImage().
-        originalImage = (Color32[]) pixels.Clone();
+        if (originalImage == null || originalImage.Length != pixels.Length){
+            originalImage = new Color32[pixels.Length];
+        }
+        Array.Copy(pixels, originalImage, pixels.Length);
+        originalValid = true;
+    }
+
+    protected override void OnImageReplaced(){
+        // The texture shows a newer render now (maybe a coarse pass): the clean copy is of the image before it
+        // and must not come back.
+        originalValid = false;
+    }
+
+    private bool HasOriginal {
+        get { return originalValid && originalImage != null && originalImage.Length == rp.tex2D.width * rp.tex2D.height; }
     }
 
     /// <summary>Draws a segment clipped to the texture (bounded work for any length; see LineRaster).</summary>
@@ -47,7 +64,7 @@ public class JuliaCPU : FractalCPU
 
     /// <summary>Draws the orbit of the point (reZ, imZ) under the current family, starting at pixel (x, y).</summary>
     public void CalculateImageAndDrawImage(double reZ, double imZ, int x, int y){
-        if (originalImage != null && originalImage.Length == rp.tex2D.width * rp.tex2D.height){
+        if (HasOriginal){
             rp.tex2D.SetPixels32(originalImage);
         }
         FractalFamily family = FractalKernel.FamilyFromName(fp.family);
@@ -71,7 +88,7 @@ public class JuliaCPU : FractalCPU
     }
 
     public void RestoreImage(){
-        if (originalImage != null && originalImage.Length == rp.tex2D.width * rp.tex2D.height){
+        if (HasOriginal){
             rp.tex2D.SetPixels32(originalImage);
             rp.tex2D.Apply(false);
         }

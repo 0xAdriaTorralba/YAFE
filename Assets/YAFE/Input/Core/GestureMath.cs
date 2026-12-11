@@ -66,6 +66,29 @@ namespace YAFE.Input {
             offsetFraction = new Vector2((float)ox, (float)oy);
         }
 
+        // Size on screen of one block of an image, measured in pixels of a full-resolution image of the window 'view'.
+        // The image was drawn for 'imageWindow' in blocks of 'block' pixels (1 = full resolution; a coarse pass of a
+        // progressive render has larger blocks). Not below 1: the screen shows no finer detail than its own pixels.
+        public static double ScreenBlock(int block, ViewWindow imageWindow, ViewWindow view) {
+            double b = block < 1 ? 1.0 : block;
+            if (view.hx == 0.0) return b;
+            double s = b * System.Math.Abs(imageWindow.hx / view.hx);
+            return s < 1.0 ? 1.0 : s;
+        }
+
+        // True when image A shows at least the detail of image B on a view of the window 'view'. 'slack' lets A be that
+        // many times coarser (1 = not coarser at all; 0 = never true).
+        public static bool ShowsDetailOf(int blockA, ViewWindow windowA, int blockB, ViewWindow windowB, ViewWindow view, double slack) {
+            return ScreenBlock(blockA, windowA, view) <= ScreenBlock(blockB, windowB, view) * slack;
+        }
+
+        // Draw order of two preview images, given their ScreenBlock values: true when the back image must go in front.
+        // A newer image goes in front when it shows about the same detail or more. An older image goes in front only
+        // when it shows clearly more detail. The two rules exclude each other, so the order does not flip back and forth.
+        public static bool BackGoesInFront(double frontScreenBlock, double backScreenBlock, bool backIsNewer, double slack) {
+            return backIsNewer ? backScreenBlock <= frontScreenBlock * slack : backScreenBlock * slack < frontScreenBlock;
+        }
+
         // Thresholds are given for a 160 dpi screen; this scales them to the device (1x .. 4x).
         public static float DpiScale(float dpi) {
             return dpi > 0f ? Mathf.Clamp(dpi / 160f, 1f, 4f) : 1f;

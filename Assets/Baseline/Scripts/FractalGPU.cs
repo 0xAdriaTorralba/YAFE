@@ -228,16 +228,17 @@ public abstract class FractalGPU : Fractal
         Redraw();
     }
 
-    // Due to some shaders stuff, it is needed to substract (-) the pan instead of add them to correctly
-    // visualise the coordinates.
+    // The shaders draw c = (uv - 0.5) * zoom - pan (YAFE2DCommon.cginc): the view is zoom wide, so its
+    // half-width is zoom / 2, not rp.xmax (= zoom). The read-out must use the same scale, or a click picks a
+    // point twice as far from the centre as the point under the pointer.
     public new double GetViewPortX(double x){
-        return rp.xmin + ((double) x / rp.pwidth) * rp.viewPortWidth - rp.panX;
+        return 0.5 * (rp.xmin + ((double) x / rp.pwidth) * rp.viewPortWidth) - rp.panX;
     }
 
     /// Imaginary part of the drawn point. Burning Ship is drawn with the imaginary axis flipped
     /// (ship upright), so the read-out flips it back and reports the c that is drawn.
     public new double GetViewPortY(double y){
-        double viewY = rp.ymin + ((double) y / rp.pheight) * rp.viewPortHeight - rp.panY;
+        double viewY = 0.5 * (rp.ymin + ((double) y / rp.pheight) * rp.viewPortHeight) - rp.panY;
         return FractalShaderSetup.ImaginaryFromView(settings, viewY);
     }
 

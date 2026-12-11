@@ -125,6 +125,30 @@ public class FractalParametersListenerGPU : MonoBehaviour
     public void OnSliderEnd(){
     }
 
+    /// The list of custom palettes changed (colour palette editor, YAFE.UI.PaletteRuntime). Fills the colormap list
+    /// again and keeps the selected colour mode by its name. A renamed palette stays selected; a deleted palette
+    /// gives the first colour mode. The fractals get the palette again, so changed colours show at once.
+    public void RefreshColormapOptions(string renamedFrom = null, string renamedTo = null){
+        if (dropdownColormap == null || fractalMandelbrot == null || fractalJulia == null){
+            return;   // Start did not run yet (the page was never open); Start fills the list.
+        }
+        string before = fractalMandelbrot.Settings.colorMode;
+        string wanted = before;
+        if (renamedFrom != null && string.Equals(before, renamedFrom)){
+            wanted = renamedTo;
+        }
+        List<string> names = FractalCatalog.ColorModeNames();
+        int index = Mathf.Max(0, names.IndexOf(wanted));
+        PopulateDropdown(dropdownColormap, names, names[index]);
+        if (!string.Equals(names[index], before)){
+            // As a choice of the user: the fractals, the options panel and the saved colormap name follow.
+            dropdownColormap.onValueChanged.Invoke(index);
+        }else{
+            fractalMandelbrot.UpdateColormap(before);
+            fractalJulia.UpdateColormap(before);
+        }
+    }
+
     private void DropdownValueChanged(TMP_Dropdown dropdown){
         string caption = dropdown.options[dropdown.value].text;
         if (dropdown == dropdownAlgorithm){

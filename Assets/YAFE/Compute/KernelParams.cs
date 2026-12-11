@@ -41,6 +41,12 @@ namespace YAFE.Compute {
         public readonly double CIm;
         public readonly int Colormap;
         public readonly bool Smooth;
+        /// <summary>
+        /// Colours of a custom palette (Colormap is Colormaps.CustomBase or more), else null. The constructor
+        /// takes the table from the colormap index, so a copy made with the public constructor (the export does
+        /// that) keeps the palette. The table is not part of <see cref="ToArray"/>: WebWorkerRenderer sends it.
+        /// </summary>
+        public readonly PaletteLut Lut;
 
         /// <summary>Number of doubles in <see cref="ToArray"/>. The jslib reads the same layout.</summary>
         public const int PackedLength = 19;
@@ -69,6 +75,7 @@ namespace YAFE.Compute {
             CIm = cIm;
             Colormap = colormap;
             Smooth = smooth;
+            Lut = Colormaps.CustomLut(colormap);
         }
 
         /// <summary>
@@ -98,6 +105,19 @@ namespace YAFE.Compute {
         public KernelParams WithMaxIters(int maxIters) {
             return new KernelParams(Width, Height, XMin, YMin, ViewWidth, ViewHeight, PanX, PanY, maxIters, Threshold,
                                     Degree, Detail, Family, Algorithm, Julia, CRe, CIm, Colormap, Smooth);
+        }
+
+        /// <summary>
+        /// True when both renders draw the same fractal with the same colours and image size: every parameter
+        /// is equal but the view (XMin, YMin, ViewWidth, ViewHeight, PanX, PanY). An image of one render is then
+        /// a valid preview of the other. A custom palette gets another colormap index when its colours change, so
+        /// the comparison of Colormap covers the palette colours.
+        /// </summary>
+        public bool SameFractalAs(in KernelParams other) {
+            return Width == other.Width && Height == other.Height && MaxIters == other.MaxIters
+                && Threshold == other.Threshold && Degree == other.Degree && Detail == other.Detail
+                && Family == other.Family && Algorithm == other.Algorithm && Julia == other.Julia
+                && CRe == other.CRe && CIm == other.CIm && Colormap == other.Colormap && Smooth == other.Smooth;
         }
 
         public double PixelX(int px) {

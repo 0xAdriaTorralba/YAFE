@@ -6,7 +6,10 @@
         "YAFE.UI.Core",
         "UnityEngine.TestRunner",
         "YAFE.Input.Core",
-        "UnityEngine.UI"
+        "UnityEngine.UI",
+        "Unity.TextMeshPro",
+        "YAFE.GPU",
+        "YAFE.GPU.TestShared"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
