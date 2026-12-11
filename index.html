@@ -20,9 +20,12 @@
          (ResponsiveCanvas / SafeAreaFitter), so this page has no fixed size and no mobile warning. -->
     <div id="unity-container">
       <canvas id="unity-canvas" tabindex="-1"></canvas>
-      <div id="unity-loading-bar">
+      <!-- Loading screen in the app style (Assets/YAFE/UI/DESIGN.md): Ground background, wordmark, accent bar. -->
+      <div id="unity-loading-bar" role="progressbar" aria-label="Loading YAFE" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div id="unity-loading-title">YAFE</div>
+        <div id="unity-loading-subtitle">Yet Another Fractal Explorer</div>
         <div id="unity-progress-bar-empty"><div id="unity-progress-bar-full"></div></div>
+        <div id="unity-loading-status">Loading 0 %</div>
       </div>
       <div id="unity-warning"></div>
     </div>
@@ -30,18 +33,16 @@
       var canvas = document.querySelector("#unity-canvas");
       var loadingBar = document.querySelector("#unity-loading-bar");
       var progressBarFull = document.querySelector("#unity-progress-bar-full");
+      var loadingStatus = document.querySelector("#unity-loading-status");
       var warningBanner = document.querySelector("#unity-warning");
 
       function unityShowBanner(msg, type) {
         function update() { warningBanner.style.display = warningBanner.children.length ? 'block' : 'none'; }
         var div = document.createElement('div');
         div.textContent = msg;
+        div.className = 'banner ' + (type == 'error' || type == 'warning' ? type : 'info');
         warningBanner.appendChild(div);
-        if (type == 'error') div.style = 'background: red; color: white; padding: 10px;';
-        else {
-          if (type == 'warning') div.style = 'background: yellow; padding: 10px;';
-          setTimeout(function () { warningBanner.removeChild(div); update(); }, 5000);
-        }
+        if (type != 'error') setTimeout(function () { warningBanner.removeChild(div); update(); }, 5000);
         update();
       }
 
@@ -71,7 +72,10 @@
       script.src = loaderUrl;
       script.onload = function () {
         createUnityInstance(canvas, config, function (progress) {
-          progressBarFull.style.width = 100 * progress + "%";
+          var percent = Math.round(100 * progress);
+          progressBarFull.style.width = percent + "%";
+          loadingBar.setAttribute("aria-valuenow", String(percent));
+          loadingStatus.textContent = percent >= 100 ? "Starting" : "Loading " + percent + " %";
         }).then(function (unityInstance) {
           loadingBar.style.display = "none";
           window.unityInstance = unityInstance;
