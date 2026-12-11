@@ -328,7 +328,7 @@ namespace YAFE.Input {
                     && fingers.Count == 0 && !gestureActive && Contains(t.position) && IsTopmostAt(t.position)) {
                     quickTap = t.position;
                 }
-                if (t.phase == TouchPhase.Began) {
+                if (GestureMath.StartsThisFrame(t.phase, seenLastFrame.Contains(t.fingerId))) {
                     if (Contains(t.position) && IsTopmostAt(t.position) && !fingers.Contains(t.fingerId)) {
                         fingers.Add(t.fingerId);
                         lastPos[t.fingerId] = t.position;

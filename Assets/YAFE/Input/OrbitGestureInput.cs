@@ -23,6 +23,7 @@ namespace YAFE.Input {
         private float startTime, travel, lastTapTime = -1f;
         private Vector2 startPos, lastTapPos;
         private int maxFingers;
+        private HashSet<int> seenLastFrame = new HashSet<int>(), seenThisFrame = new HashSet<int>();
 
         void Awake() {
             rt = (RectTransform)transform;
@@ -66,11 +67,12 @@ namespace YAFE.Input {
 
         void Update() {
             int count = UnityEngine.Input.touchCount;
-            if (count == 0 && fingers.Count == 0) return;
+            if (count == 0 && fingers.Count == 0) { seenLastFrame.Clear(); return; }
             var current = new Dictionary<int, Vector2>();
             for (int i = 0; i < count; i++) {
                 var t = UnityEngine.Input.GetTouch(i);
-                if (t.phase == TouchPhase.Began && StartsHere(t.position) && !fingers.Contains(t.fingerId)) {
+                seenThisFrame.Add(t.fingerId);
+                if (GestureMath.StartsThisFrame(t.phase, seenLastFrame.Contains(t.fingerId)) && StartsHere(t.position) && !fingers.Contains(t.fingerId)) {
                     fingers.Add(t.fingerId);
                     lastPos[t.fingerId] = t.position;
                     if (fingers.Count == 1) { startTime = Time.unscaledTime; startPos = t.position; travel = 0f; maxFingers = 1; }
@@ -79,6 +81,7 @@ namespace YAFE.Input {
                     current[t.fingerId] = t.position;
                 }
             }
+            var swap = seenLastFrame; seenLastFrame = seenThisFrame; seenThisFrame = swap; seenThisFrame.Clear();
             maxFingers = Mathf.Max(maxFingers, current.Count);
 
             var controller = ActiveController();
