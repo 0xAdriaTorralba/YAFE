@@ -67,6 +67,7 @@ namespace YAFE.Input {
     }
 
     // GPU views: CameraMovementController holds zoom and position; the shader subtracts the pan (centre = -position).
+    // The shader draws c = (uv - 0.5) * zoom - pan, so the camera zoom is the view WIDTH: half size = zoom / 2.
     public class GpuViewTarget : IFractalViewTarget {
         readonly CameraMovementController camera;
         readonly InterfaceControllerGPU controller;
@@ -75,11 +76,11 @@ namespace YAFE.Input {
             this.camera = camera; this.controller = controller; this.fractal = fractal;
         }
         public ViewWindow GetWindow() {
-            double z = camera.GetZoom();
-            return new ViewWindow(-camera.GetPositionX(), -camera.GetPositionY(), z, z);
+            double h = 0.5 * camera.GetZoom();
+            return new ViewWindow(-camera.GetPositionX(), -camera.GetPositionY(), h, h);
         }
         public void SetWindow(ViewWindow w, bool final) {
-            camera.SetZoom(w.hx);
+            camera.SetZoom(2.0 * w.hx);
             camera.SetPosition(-w.cx, -w.cy);
             if (!final) camera.SnapToTarget();
         }
@@ -91,11 +92,11 @@ namespace YAFE.Input {
             if (controller != null) controller.SelectJuliaSeed(re, YAFE.GPU.FractalShaderSetup.ImaginaryFromView(fractal.Settings, im));
         }
         public ViewWindow GetDisplayedWindow() {
-            double z = camera.GetDisplayedZoom();
-            return new ViewWindow(-camera.GetDisplayedPositionX(), -camera.GetDisplayedPositionY(), z, z);
+            double h = 0.5 * camera.GetDisplayedZoom();
+            return new ViewWindow(-camera.GetDisplayedPositionX(), -camera.GetDisplayedPositionY(), h, h);
         }
-        // Same limits as CameraMovementController.Clamp.
-        public ViewWindow ClampWindow(ViewWindow w) { return GestureMath.ClampWindow(w, camera.MinZoom, 2.0, 2.0); }
+        // Same limits as CameraMovementController.Clamp (zoom MinZoom..2 = half size MinZoom/2..1; centre +-2).
+        public ViewWindow ClampWindow(ViewWindow w) { return GestureMath.ClampWindow(w, 0.5 * camera.MinZoom, 1.0, 2.0); }
         public bool RenderFinished { get { return true; } }
         public Texture CurrentTexture { get { return null; } }
         public int RenderSerial { get { return 0; } }
