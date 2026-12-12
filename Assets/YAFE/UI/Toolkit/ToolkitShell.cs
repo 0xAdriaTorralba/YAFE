@@ -80,17 +80,27 @@ namespace YAFE.UI.Toolkit {
             BuildDocument();
             YAFE.Input.FractalGestureInput.Tapped += OnViewTapped;
             YAFE.Input.OrbitGestureInput.Tapped += OnViewTapped;
+            YAFE.Input.FractalGestureInput.SeedHoldStarted += OnSeedHold;
+            YAFE.Input.FractalGestureInput.ZoomLimitReached += OnZoomLimit;
+            BookmarkController.Saved += OnBookmarkSaved;
             OptionsPanelRegistry.Changed += OnRegistryChanged;
+            lastExport = YAFE.Export.ExportPipeline.Last;
+            ShellPointer.Probe = OverShell;
         }
 
         void OnDestroy() {
             if (ReferenceEquals(BookmarkController.ShellSurface, library)) BookmarkController.ShellSurface = null;
             if (ReferenceEquals(PaletteRuntime.ShellEditor, paletteHook)) PaletteRuntime.ShellEditor = null;
+            if (PaletteRuntime.Previewing) PaletteRuntime.PreviewOff();
             foreach (var t in new[] { paletteBarTex, paletteSatTex, paletteValTex }) if (t != null) Destroy(t);
             foreach (var kv in savedPictures.Values) if (kv.Value != null) Destroy(kv.Value);
             YAFE.Input.FractalGestureInput.Tapped -= OnViewTapped;
             YAFE.Input.OrbitGestureInput.Tapped -= OnViewTapped;
+            YAFE.Input.FractalGestureInput.SeedHoldStarted -= OnSeedHold;
+            YAFE.Input.FractalGestureInput.ZoomLimitReached -= OnZoomLimit;
+            BookmarkController.Saved -= OnBookmarkSaved;
             OptionsPanelRegistry.Changed -= OnRegistryChanged;
+            if (ShellPointer.Probe == (Func<Vector2, bool>)OverShell) ShellPointer.Probe = null;
             if (ReferenceEquals(ResponsiveLayout.Host, this)) ResponsiveLayout.Host = null;
             if (settings != null) Destroy(settings);
             if (Instance == this) Instance = null;
@@ -169,6 +179,7 @@ namespace YAFE.UI.Toolkit {
                 if (Panel == ShellPanel.Export) SyncExport();
             }
             SyncPalette();
+            WatchExport();
             UpdateToast();
             UpdateViews(layout, rc);
         }
@@ -389,6 +400,40 @@ namespace YAFE.UI.Toolkit {
             d.set(!d.get());
         }
 
+        // ---- haptics ([43] M4; YAFE.Platform.Haptics plays them on iOS only) ----
+
+        YAFE.Export.ExportResult lastExport;
+        float nextLimitHaptic;
+
+        void OnSeedHold() { ShellHaptics.ImpactLight(); }
+
+        // A pinch or a double tap that hits the zoom limit; at most one feedback per 0.6 s (a pinch can stay there).
+        void OnZoomLimit() {
+            if (Time.unscaledTime < nextLimitHaptic) return;
+            nextLimitHaptic = Time.unscaledTime + 0.6f;
+            ShellHaptics.ImpactLight();
+        }
+
+        void OnBookmarkSaved(string id) { ShellHaptics.Success(); }
+
+        // Every export ends with a new ExportPipeline.Last (also the exports the uGUI buttons start).
+        void WatchExport() {
+            var last = YAFE.Export.ExportPipeline.Last;
+            if (ReferenceEquals(last, lastExport)) return;
+            lastExport = last;
+            if (last != null && last.Succeeded) ShellHaptics.Success();
+        }
+
+        // ShellPointer.Probe: a control of the shell under the screen point (pixels, origin at the bottom left).
+        bool OverShell(Vector2 px) {
+            if (root == null || root.panel == null || !isActiveAndEnabled) return false;
+            Vector2 p = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(px.x, Screen.height - px.y));
+            var picked = root.panel.Pick(p);
+            // The root and the full-screen layers let the pointer through to the views.
+            return picked != null && picked != root && picked != chromeLayer && picked != panelLayer && picked != overlayLayer
+                && picked != doc.rootVisualElement && picked.pickingMode == PickingMode.Position;
+        }
+
         // ---- keys (pointer) ----
 
         void HandleKeys() {
@@ -406,6 +451,8 @@ namespace YAFE.UI.Toolkit {
             if (UguiOverlayOpen() || TextFieldFocused()) return;
             if (Panel == ShellPanel.Palette && paletteSession != null) PaletteKeys();
             var page = Page;
+            // F1 (every page) and H (not on the 3D page: H is its shadows key) open and close the help.
+            if (UnityEngine.Input.GetKeyDown(KeyCode.F1) || (page != YafePage.Gpu3D && UnityEngine.Input.GetKeyDown(KeyCode.H))) { ToggleHelp(); return; }
             if (page == YafePage.Welcome) return;
             // F hides the controls on every page (DIRECTION.md); the 3D fog is on G. U does the same.
             bool f = UnityEngine.Input.GetKeyDown(KeyCode.F);
@@ -496,7 +543,7 @@ namespace YAFE.UI.Toolkit {
 
         // "immersive 1", "panel options View|Colour|Compute", "panel export", "panel none", "detent medium|large",
         // "mode Both|Mandelbrot|Julia", "swap", "sidebar 1", "page Cpu2D|Gpu2D|Gpu3D", "welcome 1|0",
-        // "panel library Saved|Gallery|Palettes", "panel palette", "export now", "export size screen|1080p|4k|8k",
+        // "panel library Saved|Gallery|Palettes", "panel palette", "panel help", "export now", "export size screen|1080p|4k|8k",
         // "export view Mandelbrot|Julia".
         public void Command(string text) {
             var p = (text ?? "").Trim().Split(' ');
@@ -508,6 +555,7 @@ namespace YAFE.UI.Toolkit {
                     else if (a == "export") OpenExport();
                     else if (a == "library") OpenLibrary(p.Length > 2 && Enum.TryParse(p[2], out LibrarySection ls) ? ls : LibrarySection.Saved);
                     else if (a == "palette") OpenPaletteEditor(p.Length > 2 ? string.Join(" ", p, 2, p.Length - 2) : null);
+                    else if (a == "help") OpenHelp();
                     else ClosePanel();
                     break;
                 case "export":
@@ -529,8 +577,10 @@ namespace YAFE.UI.Toolkit {
         [Serializable]
         class StateDump {
             public string sizeClass, panel, tab, detent, mode, page, section, exportSize, exportView, exportFormat, palette, paletteStatus;
-            public bool touch, immersive, sidebar, chrome, optionsBuilt, dialog, exportBusy, paletteDirty;
-            public int rows, relayouts, libraryRows, paletteStops;
+            public string place, colormap;
+            public bool touch, immersive, sidebar, chrome, optionsBuilt, dialog, exportBusy, paletteDirty, previewing, uguiHelp;
+            public int rows, relayouts, libraryRows, paletteStops, paletteCount, exportSizes;
+            public int hapticSelection, hapticLight, hapticSuccess;
             public float width, height, scale, sheetHeight;
             public float[] safe;
         }
@@ -547,7 +597,12 @@ namespace YAFE.UI.Toolkit {
                 exportSize = YAFE.Export.ExportSelection.Selected.Id, exportView = Page == YafePage.Gpu3D ? "3D" : exportJulia ? "Julia" : "Mandelbrot",
                 exportFormat = FormatName(), exportBusy = YAFE.Export.ExportPipeline.Busy,
                 palette = paletteSession != null ? paletteSession.Working.name : "", paletteStops = paletteSession != null ? paletteSession.Working.Count : 0,
-                paletteDirty = paletteSession != null && paletteSession.Dirty, paletteStatus = paletteSession != null ? paletteSession.Status : ""
+                paletteDirty = paletteSession != null && paletteSession.Dirty, paletteStatus = paletteSession != null ? paletteSession.Status : "",
+                place = CurrentPlaceId ?? "", colormap = PaletteRuntime.ColormapOf(Page) ?? "", previewing = PaletteRuntime.Previewing,
+                uguiHelp = ResponsiveLayout.Instance != null && ResponsiveLayout.Instance.HelpOpen,
+                paletteCount = PaletteCount(Page), exportSizes = ExportSizeRowCount,
+                hapticSelection = ShellHaptics.Count(HapticKind.Selection), hapticLight = ShellHaptics.Count(HapticKind.ImpactLight),
+                hapticSuccess = ShellHaptics.Count(HapticKind.Success)
             };
             Debug.Log("[Toolkit] state " + JsonUtility.ToJson(d));
         }

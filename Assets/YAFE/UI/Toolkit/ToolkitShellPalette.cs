@@ -31,6 +31,10 @@ namespace YAFE.UI.Toolkit {
         bool hsvValid, paletteDragging, barPressed;
         float paletteDragOffset;
         Vector2 barDown;
+        // Live preview (decision 2 of M4) and the status toast (decision 3).
+        int previewVersion = -1;
+        float previewNext;
+        string paletteToastShown = "";
 
         public bool PaletteOpen { get { return Panel == ShellPanel.Palette; } }
         public PaletteEditSession PaletteSession { get { return paletteSession; } }
@@ -219,6 +223,8 @@ namespace YAFE.UI.Toolkit {
             Guard(() => {
                 if (!paletteSession.Save()) return;
                 string n = paletteSession.Working.name;
+                PaletteRuntime.PreviewOff(n);   // the page keeps the colours, now as the saved palette
+                previewVersion = -1;
                 if (PaletteRuntime.UseOnPage(palettePage, n)) paletteSession.Say("Saved '" + n + "'. The page uses it now.", false);
             });
         }
@@ -377,7 +383,27 @@ namespace YAFE.UI.Toolkit {
             SyncPalette();
         }
 
+        // The page shows the changes that are not saved yet (a new palette: once it differs from the default) as a temporary colormap (PaletteRuntime.PreviewOn), at most
+        // every 0.15 s (GPU) or 0.3 s (CPU, which draws the whole view again). Back, discard, Revert and a page change end
+        // the preview: the page goes back to the colormap it had before. Save ends it with the saved palette.
+        void UpdatePreview() {
+            if (paletteSession == null) return;
+            bool page2D = palettePage == YafePage.Cpu2D || palettePage == YafePage.Gpu2D;
+            bool want = Panel == ShellPanel.Palette && palettePage == Page && page2D && paletteSession.HasUnsavedWork;
+            if (!want) {
+                if (PaletteRuntime.Previewing) PaletteRuntime.PreviewOff();
+                previewVersion = -1;
+                return;
+            }
+            if (previewVersion == paletteSession.Version || Time.unscaledTime < previewNext) return;
+            previewNext = Time.unscaledTime + (palettePage == YafePage.Cpu2D ? 0.3f : 0.15f);
+            previewVersion = paletteSession.Version;
+            try { PaletteRuntime.PreviewOn(palettePage, paletteSession.Working); }
+            catch (Exception e) { Debug.LogWarning("[Toolkit] palette preview: " + e.Message); }
+        }
+
         void SyncPalette() {
+            UpdatePreview();
             if (paletteSession == null || Panel != ShellPanel.Palette) return;
             if (palettePage != Page) {
                 // Another page is shown (a shared link, the page menu): the editor belongs to its page.
@@ -431,11 +457,14 @@ namespace YAFE.UI.Toolkit {
             paletteSat.SetValue(Mathf.Round(sat * 100f));
             paletteVal.SetValue(Mathf.Round(val * 100f));
             ShadeTracks();
-            string status = s.Status;
-            bool warn = s.StatusIsWarning;
-            if (string.IsNullOrEmpty(status) && s.Dirty) { status = "Not saved"; warn = true; }
-            paletteStatus.text = status;
-            paletteStatus.EnableInClassList("tk-warn", warn);
+            // The footer says only "Not saved" (decision 3 of M4); the messages of the session come as a toast.
+            string status = s.Status ?? "";
+            if (status != paletteToastShown) {
+                paletteToastShown = status;
+                if (status.Length > 0) ShowToast(status, s.StatusIsWarning);
+            }
+            paletteStatus.text = s.Dirty ? "Not saved" : "";
+            paletteStatus.EnableInClassList("tk-warn", s.Dirty);
         }
 
         void ShadeTracks() {

@@ -72,8 +72,9 @@ namespace YAFE.UI.Toolkit {
             var available = ExportSelection.Available;
             foreach (var p in ExportPresets.All) {
                 bool can = available.Contains(p);
-                // 16K is a desktop-app size: the row shows in the browser (greyed), not on phones.
-                if (!can && ExportSelection.Platform == ExportPlatform.Mobile && p != ExportPresets.UHD8K) continue;
+                // Decision 5 of M4: compact screens show only the sizes this device can export; regular screens show
+                // the others greyed ("desktop app only").
+                if (!can && ShellLayout.IsCompact(Class)) continue;
                 var row = Tk.Pass("Tk Export Size " + p.Id, "tk-radio");
                 var ck = Tk.Pass("Check", "tk-ck");
                 row.Add(ck);
@@ -81,7 +82,10 @@ namespace YAFE.UI.Toolkit {
                 row.Add(Tk.Text(can ? Dims(p) : "desktop app only", "tk-px"));
                 if (can) {
                     string id = p.Id;
-                    Tk.OnClick(row, () => { ExportSelection.Select(id); Debug.Log("[Toolkit] export size " + id); SyncExport(); });
+                    Tk.OnClick(row, () => {
+                        if (ExportSelection.Selected.Id != id) ShellHaptics.Selection();
+                        ExportSelection.Select(id); Debug.Log("[Toolkit] export size " + id); SyncExport();
+                    });
                 } else {
                     row.AddToClassList("tk-disabled");
                 }
@@ -102,7 +106,10 @@ namespace YAFE.UI.Toolkit {
             return s.x > 0 ? s.x.ToString(CultureInfo.InvariantCulture) + " × " + s.y.ToString(CultureInfo.InvariantCulture) : "as shown";
         }
 
-        string SizeSignature() { return Page + "|" + ExportSelection.Platform + "|" + (exportJulia ? "j" : "m") + "|" + Dims(ExportPresets.Screen); }
+        string SizeSignature() { return Page + "|" + Class + "|" + ExportSelection.Platform + "|" + (exportJulia ? "j" : "m") + "|" + Dims(ExportPresets.Screen); }
+
+        // The size rows the export panel shows (DumpState "exportSizes").
+        int ExportSizeRowCount { get { return exportSizeRows.Count; } }
 
         // The size of the Screen export: the image of the view (2D) or the screen (3D).
         Vector2Int ScreenExportSize() {

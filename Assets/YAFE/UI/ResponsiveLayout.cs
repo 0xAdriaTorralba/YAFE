@@ -222,6 +222,9 @@ namespace YAFE.UI {
         public bool HelpOpen { get { return help != null && help.IsOpen; } }
 
         public void ToggleHelp() {
+            // The UI Toolkit shell has its own help ([43] M4): the uGUI overlay does not open while the shell is on.
+            var shell = YAFE.UI.Toolkit.ToolkitShell.Instance;
+            if (shell != null) { shell.ToggleHelp(); return; }
             var rc = ResponsiveCanvas.Instance;
             if (help == null || rc == null) return;
             if (help.IsOpen) { help.Hide(); return; }

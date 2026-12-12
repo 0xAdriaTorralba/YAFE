@@ -90,6 +90,7 @@ namespace YAFE.UI {
         /// True for the name of a built-in colormap of the CPU page or a built-in colour mode of the GPU page.
         public static bool IsBuiltInName(string name) {
             if (string.IsNullOrEmpty(name)) return false;
+            if (string.Equals(name, PreviewName, StringComparison.OrdinalIgnoreCase)) return true;   // reserved too
             foreach (string n in Colormaps.Names) {
                 if (string.Equals(n, name, StringComparison.OrdinalIgnoreCase)) return true;
             }
@@ -105,6 +106,7 @@ namespace YAFE.UI {
             var names = store.Names();
             var tables = new List<Color32[]>(names.Count);
             for (int i = 0; i < names.Count; i++) tables.Add(store.Get(i).BuildLut());
+            if (previewTable != null) { names.Add(PreviewName); tables.Add(previewTable); }
             Colormaps.SetCustomPalettes(names, tables);
             FractalCatalog.SetCustomPalettes(names, tables);
             linkCodes.Clear();
@@ -142,6 +144,56 @@ namespace YAFE.UI {
             if (index < 0) return false;
             if (d.value != index) d.value = index;   // runs the page listener
             return true;
+        }
+
+        // ---------------------------------------------------------------- live preview ([43] M4)
+
+        // While the shell's palette editor has changes that are not saved, the page shows them: the working gradient is
+        // a temporary colormap (PreviewName, after the saved palettes) and the page uses it. PreviewOff goes back to
+        // the colormap the page had before (Back, discard, Revert) or to the saved palette (Save). The preview is not
+        // in the store: it is never saved, and a reload of the app starts without it.
+        public const string PreviewName = "Editing (preview)";
+
+        static Color32[] previewTable;
+        static string previewBefore;
+        static YafePage previewPage;
+
+        public static bool Previewing { get { return previewTable != null; } }
+        public static YafePage PreviewPage { get { return previewPage; } }
+        // The colormap of the page before the preview started (null when no preview runs).
+        public static string PreviewBefore { get { return previewTable != null ? previewBefore : null; } }
+
+        /// Shows the gradient on the 2D page as the temporary colormap. False when the page has no colormap list.
+        public static bool PreviewOn(YafePage page, PaletteGradient gradient) {
+            if (gradient == null || (page != YafePage.Cpu2D && page != YafePage.Gpu2D)) return false;
+            if (previewTable != null && previewPage != page) PreviewOff();
+            bool first = previewTable == null;
+            if (first) {
+                string current = ColormapOf(page);
+                if (current == null) return false;
+                previewBefore = current;
+                previewPage = page;
+            }
+            previewTable = gradient.BuildLut();
+            Push(null, null);
+            if (!UseOnPage(page, PreviewName)) {
+                previewTable = null;
+                Push(null, null);
+                return false;
+            }
+            return true;
+        }
+
+        /// Ends the preview. use: the colormap the page shows after it (null: the colormap from before the preview).
+        public static void PreviewOff(string use = null) {
+            if (previewTable == null) return;
+            string target = string.IsNullOrEmpty(use) ? previewBefore : use;
+            // First the real colormap (the preview is still in the list), then the list without the preview: the page
+            // keeps its colormap and is not drawn with the first colormap in between.
+            if (!UseOnPage(previewPage, target)) UseOnPage(previewPage, previewBefore);
+            previewTable = null;
+            previewBefore = null;
+            Push(null, null);
         }
 
         // ---------------------------------------------------------------- shared-view links

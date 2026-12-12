@@ -184,6 +184,8 @@ Label { padding: 0; margin: 0; white-space: nowrap; }
 .tk-toast { position: absolute; background-color: var(--ground); border-width: 1px; border-color: var(--border); border-radius: var(--r-ctl); padding: 8px 16px; transition-property: opacity; transition-duration: 160ms; }
 .tk-toast > Label { font-size: var(--fs-m); white-space: normal; -unity-text-align: middle-center; }
 .tk-toast.tk-faded { opacity: 0; }
+.tk-toast.tk-warn { border-color: var(--warn); }
+.tk-toast.tk-warn > Label { color: var(--warn); }
 
 /* ---- M2: hinted rows (OptionHints) ---- */
 
@@ -349,3 +351,18 @@ Label { padding: 0; margin: 0; white-space: nowrap; }
 .tk-enote { font-size: var(--fs-s); color: var(--text2); white-space: normal; margin-top: 10px; }
 .tk-note { font-size: var(--fs-s); color: var(--text2); white-space: normal; margin: 4px 0 4px 0; }
 .tk-pfoot > .tk-btn { flex-shrink: 0; }
+
+/* ---- M4: current place, colormap in use, help ---- */
+.tk-place.tk-sel .tk-nm, .tk-card.tk-sel .tk-nm { color: var(--accent); }
+.tk-place.tk-sel > .tk-thumb, .tk-place.tk-sel > .tk-pbar { border-width: 2px; border-color: var(--accent); }
+.tk-card.tk-sel > .tk-cardpic { border-width: 2px; border-color: var(--accent); }
+.tk-here { font-size: var(--fs-s); color: var(--accent); margin-top: 2px; -unity-font-definition: url("/Assets/Fonts/Ubuntu-Medium.ttf"); }
+.tk-libcap { margin: 12px 0 2px 0; }
+.tk-help-scroll { flex-grow: 1; flex-shrink: 1; }
+.tk-help-sec { font-size: var(--fs-s); letter-spacing: 1px; color: var(--text2); margin: 16px 0 4px 0; -unity-font-definition: url("/Assets/Fonts/Ubuntu-Medium.ttf"); }
+.tk-help-row { flex-direction: row; align-items: flex-start; padding: 6px 0; border-bottom-width: 1px; border-color: var(--line); }
+.tk-help-key { min-width: 120px; max-width: 160px; flex-shrink: 0; margin-right: 12px; font-size: var(--fs-m); color: var(--accent); white-space: normal; -unity-font-definition: url("/Assets/Fonts/Ubuntu-Medium.ttf"); }
+.tk-help-text { flex-grow: 1; flex-shrink: 1; font-size: var(--fs-m); color: var(--text); white-space: normal; }
+.tk-helpcard { position: absolute; background-color: var(--ground); border-width: 1px; border-color: var(--border); border-radius: 14px; padding: 0; overflow: hidden; }
+.tk-helphead { flex-direction: row; align-items: center; padding: 12px 8px 8px 20px; }
+.tk-helphead > .tk-ttl { flex-grow: 1; }
