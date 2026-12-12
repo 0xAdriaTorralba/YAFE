@@ -15,8 +15,8 @@ namespace YAFE.UI.Toolkit {
     public enum Detent { Closed, Medium, Large }
 
     // Which panel is open. Library is the Saved sheet of compact screens (regular screens show the library in the
-    // sidebar); Palette is the palette editor (sheet or inspector).
-    public enum ShellPanel { None, Options, Export, Welcome, Library, Palette }
+    // sidebar); Palette is the palette editor (sheet or inspector); Help is the help sheet (compact) or card (regular).
+    public enum ShellPanel { None, Options, Export, Welcome, Library, Palette, Help }
 
     // Type scale and control sizes in points: touch 13 / 15 / 17 / 22, pointer 13 / 14 / 15 / 20.
     public struct TypeScale {

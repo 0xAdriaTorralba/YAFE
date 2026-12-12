@@ -50,6 +50,7 @@ namespace YAFE.UI.Toolkit {
             BuildRegular();
             BuildWelcome();
             BuildPaletteEditor();
+            BuildHelp();
             toast = Tk.Pass("Tk Toast", "tk-toast", "tk-faded");
             toastLabel = Tk.Text("");
             toast.Add(toastLabel);
@@ -111,7 +112,7 @@ namespace YAFE.UI.Toolkit {
             var t = Tk.El("Tk Tab " + label, "tk-tab");
             t.Add(ToolkitIcons.Icon(icon));
             t.Add(Tk.Text(label));
-            Tk.OnClick(t, click, down);
+            Tk.OnClick(t, () => { ShellHaptics.Selection(); click(); }, down);
             toolbarIn.Add(t);
             tabs[label] = t;
         }
@@ -167,6 +168,9 @@ namespace YAFE.UI.Toolkit {
             pageButtonRegular.Add(ToolkitIcons.Icon("chevd", "tk-s18"));
             Tk.OnClick(pageButtonRegular, () => OpenPageMenu(pageButtonRegular));
             islandLeft.Add(pageButtonRegular);
+            helpButtonRegular = Tk.IconButton("Tk Help Button", "help", ToggleHelp);
+            helpButtonRegular.tooltip = "Help (F1)";
+            islandLeft.Add(helpButtonRegular);
             chromeLayer.Add(islandLeft);
 
             islandRight = Tk.El("Tk Island Right", "tk-island");
@@ -269,11 +273,6 @@ namespace YAFE.UI.Toolkit {
         void ToggleExport() {
             if (Panel == ShellPanel.Export) ClosePanel();
             else OpenExport();
-        }
-
-        void ToggleHelp() {
-            var l = ResponsiveLayout.Instance;
-            if (l != null) l.ToggleHelp();
         }
 
         static string PageName(YafePage p) {
@@ -395,6 +394,7 @@ namespace YAFE.UI.Toolkit {
             Tk.SetOn(tabs["Colour"], colourOn);
             Tk.SetOn(tabs["Saved"], Panel == ShellPanel.Library);
             Tk.SetOn(tabs["Export"], Panel == ShellPanel.Export);
+            Tk.SetOn(helpButtonRegular, Panel == ShellPanel.Help);
             Tk.SetOn(colourButton, colourOn);
             Tk.SetOn(inspectorButton, Panel == ShellPanel.Options);
             Tk.SetOn(exportButton, Panel == ShellPanel.Export);
@@ -406,7 +406,7 @@ namespace YAFE.UI.Toolkit {
         }
 
         void LayoutCompact(float W, float H, float sat, float sab, float sal, float sar, bool land, YafePage page) {
-            foreach (var e in new[] { islandLeft, islandRight, bottomHud, juliaChip, inspector, sidebar, exportPopover }) Tk.SetShown(e, false);
+            foreach (var e in new[] { islandLeft, islandRight, bottomHud, juliaChip, inspector, sidebar, exportPopover, helpCard }) Tk.SetShown(e, false);
             Tk.SetShown(navBar, true);
             bool open = Panel != ShellPanel.None;
             float tb = land ? 44f : 56f;
@@ -429,12 +429,13 @@ namespace YAFE.UI.Toolkit {
 
             Tk.SetShown(sheet, open);
             bool opts = Panel == ShellPanel.Options, export = Panel == ShellPanel.Export, welcomeOn = Panel == ShellPanel.Welcome;
-            bool lib = Panel == ShellPanel.Library, pal = Panel == ShellPanel.Palette;
+            bool lib = Panel == ShellPanel.Library, pal = Panel == ShellPanel.Palette, helpOn = Panel == ShellPanel.Help;
             if (open) {
                 if (opts) MoveOptionsTo(sheetBody);
                 if (options.Scroll.parent == sheetBody) Tk.SetShown(options.Scroll, opts);
                 Tk.SetShown(sheetTabs, opts);
-                Tk.SetShown(sheetTitle, export);
+                Tk.SetShown(sheetTitle, export || helpOn);
+                sheetTitle.text = helpOn ? "Help" : "Export image";
                 Tk.SetShown(sheetClose, !pal);
                 if (land) {
                     sheet.RemoveFromClassList("tk-animate");
@@ -473,10 +474,13 @@ namespace YAFE.UI.Toolkit {
             LayoutLibraryCompact(open && lib, sab);
             LayoutExport(sheetBody, open && export);
             LayoutPalette(sheetHead, sheetBody, open && pal, sab, land ? sar : 0f);   // the side panel reaches the bottom edge too
+            LayoutHelp(true, open && helpOn, W, H, sat, sab, sal, sar);
             Tk.SetShown(sheetHead, Panel != ShellPanel.Welcome);   // the welcome has no tabs and no close (mockup i)
             LayoutWelcome(true, H, sab, sat, sar, land);
 
-            bool hudShown = !(land && open) && Panel != ShellPanel.Library && Panel != ShellPanel.Palette;
+            // The hud sits above the sheet: a tall sheet (the large detent) leaves no room for it under the nav bar.
+            bool hudRoom = !open || land || H - SheetHeightFor(Panel, H, sat, sab) - 12f - 44f >= sat + 44f + 8f;
+            bool hudShown = !(land && open) && hudRoom && Panel != ShellPanel.Library && Panel != ShellPanel.Palette && Panel != ShellPanel.Help;
             Tk.SetShown(hud, hudShown);
             Tk.Place(hud, 12f + sal, null, 12f + sar, tb + sab + 12f);
             bool d3 = page == YafePage.Gpu3D;
@@ -554,6 +558,7 @@ namespace YAFE.UI.Toolkit {
             LayoutLibraryCompact(false, sab);
             LayoutExport(exportPopover, Panel == ShellPanel.Export);
             LayoutPalette(inspectorPalHead, inspectorBody, Panel == ShellPanel.Palette, sab);
+            LayoutHelp(false, Panel == ShellPanel.Help, W, H, sat, sab, sal, sar);
             LayoutWelcome(false, H, sab);
         }
 
@@ -562,7 +567,7 @@ namespace YAFE.UI.Toolkit {
         float SheetHeightFor(ShellPanel p, float H, float sat, float sab) {
             float large = ShellLayout.LargeHeight(H, sat);
             if (p == ShellPanel.Welcome) return WelcomeHeight(H, sab);
-            if (SheetDetent == Detent.Large || p == ShellPanel.Library) return large;
+            if (SheetDetent == Detent.Large || p == ShellPanel.Library || p == ShellPanel.Help) return large;
             if (p == ShellPanel.Palette) return Mathf.Min(large, Mathf.Round(H * 0.64f));
             if (p == ShellPanel.Export) return Mathf.Max(ShellLayout.MediumHeight(H), Mathf.Min(large, 560f + sab));
             return ShellLayout.DetentHeight(SheetDetent, H, sat);
@@ -584,8 +589,7 @@ namespace YAFE.UI.Toolkit {
         void RefreshLibrary() {
             var b = BookmarkController.Instance;
             savedCount.text = b != null && b.Store != null ? b.Store.Count.ToString(CultureInfo.InvariantCulture) : "";
-            var store = PaletteStore.Instance;
-            paletteCount.text = store != null ? store.Count.ToString(CultureInfo.InvariantCulture) : "";
+            paletteCount.text = PaletteCount(Page).ToString(CultureInfo.InvariantCulture);
         }
 
         // Positions that follow other elements every frame: the hud above the moving sheet, the export popover under its
@@ -796,8 +800,9 @@ namespace YAFE.UI.Toolkit {
             }
         }
 
-        void ShowToast(string text) {
+        void ShowToast(string text, bool warn = false) {
             toastLabel.text = text;
+            toast.EnableInClassList("tk-warn", warn);
             float w = Mathf.Min(420f, ScreenPt.x - 32f);
             float top = ShellLayout.IsCompact(Class) ? SafePt.yMin + 44f + 12f : SafePt.yMin + 12f + 54f + 12f;
             Tk.Place(toast, (ScreenPt.x - w) * 0.5f, top, null, null, w, null);

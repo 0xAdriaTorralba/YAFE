@@ -132,103 +132,21 @@ namespace YAFE.UI {
             return UIStyle.Tag(UIStyle.TextSecondary) + s + "</color>\n";
         }
 
-        // Touch screens show the touch gestures first; keyboard and mouse follow (a touch laptop has both).
+        // The help of the page as rich text (HelpTopics, the texts of the uGUI interface).
         public static string Content(YafePage page, bool touch) {
             var sb = new System.Text.StringBuilder();
-            if (touch) {
-                AppendTouch(sb, page, true);
-                sb.Append("\n");
-            }
-            if (page != YafePage.Welcome) {
-                sb.Append(Heading("Shortcuts"));
-                foreach (var e in Shortcuts.Table) {
-                    if (e.action == UiAction.ResetView && page == YafePage.Gpu3D) { sb.Append(Row("R", "Reset the camera")); continue; }
-                    string keys = e.action == UiAction.Help && page != YafePage.Gpu3D ? e.label + " or H" : e.label;
-                    sb.Append(Row(keys, e.description));
-                }
-                sb.Append(Note("The buttons at the edge of the screen do the same. Point at a button to see its name and key."));
-                sb.Append("\n");
-            }
-            switch (page) {
-                case YafePage.Cpu2D:
-                    sb.Append(Heading("Mouse"));
-                    sb.Append(Row("Left click", "On the Mandelbrot set: pick the Julia constant c"));
-                    sb.Append(Row("Wheel", "Zoom around the pointer (trackpad scroll too)"));
-                    sb.Append(Row("Right click", "Zoom in; with Left Shift, zoom out"));
-                    sb.Append(Row("Middle drag", "Pan"));
-                    sb.Append(Row("Hold left", "On the Julia set (or P): draw orbits"));
-                    sb.Append("\n");
-                    sb.Append(Heading("Keyboard"));
-                    sb.Append(Row("R", "Reset the view under the pointer"));
-                    sb.Append(Row("Tab", "Next input field (Left Shift + Tab: previous); Enter applies"));
-                    break;
-                case YafePage.Gpu2D:
-                    sb.Append(Heading("Mouse"));
-                    sb.Append(Row("Hold left", "On the Mandelbrot set: move the Julia constant c"));
-                    sb.Append(Row("Wheel", "Zoom"));
-                    sb.Append(Row("Middle drag", "Pan"));
-                    sb.Append("\n");
-                    sb.Append(Heading("Keyboard (pointer over a view)"));
-                    sb.Append(Row("W A S D", "Pan (the arrow keys too)"));
-                    sb.Append(Row("+  −", "Zoom"));
-                    sb.Append(Row("R", "Reset the view"));
-                    sb.Append(Row("Z", "Deep zoom mode"));
-                    sb.Append(Row("[  ]", "Palette offset"));
-                    sb.Append(Row(",  .", "Palette density"));
-                    sb.Append(Row("C", "Colour cycling"));
-                    sb.Append(Row("I", "Inside colouring"));
-                    sb.Append(Row("T", "Orbit trap angle"));
-                    sb.Append(Row("O  P", "Phoenix parameter p"));
-                    sb.Append(Note("The rendering keys work when the fractal has these options."));
-                    break;
-                case YafePage.Gpu3D:
-                    sb.Append(Heading("Mouse"));
-                    sb.Append(Row("Right drag", "Look around"));
-                    sb.Append(Row("Wheel", "Movement speed"));
-                    sb.Append("\n");
-                    sb.Append(Heading("Keyboard"));
-                    sb.Append(Row("W A S D", "Move"));
-                    sb.Append(Row("Q  E", "Move down, up"));
-                    sb.Append(Row("Left Shift", "Move faster"));
-                    sb.Append(Row("H", "Shadows"));
-                    sb.Append(Row("O", "Ambient occlusion"));
-                    sb.Append(Row("G", "Fog"));
-                    sb.Append(Row("C", "Colouring"));
-                    sb.Append(Row("V", "Adaptive quality"));
-                    sb.Append(Row("[  ]", "Surface precision (epsilon)"));
-                    sb.Append(Row(",  .", "Fractal parameter"));
-                    sb.Append(Note("The rendering keys work when the fractal has these options. F1 shows this help."));
-                    break;
-                default:
-                    sb.Append(Heading("Welcome"));
-                    sb.Append("Pick a tab at the top: 2D Fractals CPU, 2D Fractals GPU or 3D Fractals GPU.\n");
-                    break;
-            }
-            if (!touch) {
-                sb.Append("\n");
-                AppendTouch(sb, page, false);
+            var sections = HelpTopics.Sections(page, touch, false);
+            for (int i = 0; i < sections.Count; i++) {
+                if (i > 0) sb.Append("\n");
+                var s = sections[i];
+                sb.Append(Heading(s.title));
+                foreach (var r in s.rows) sb.Append(Row(r.keys, r.text));
+                foreach (var l in s.lines) sb.Append(l).Append("\n");
+                foreach (var n in s.notes) sb.Append(Note(n));
             }
             sb.Append("\n");
-            sb.Append(Note("Tap or click anywhere to close."));
+            sb.Append(Note(HelpTopics.CloseNote));
             return sb.ToString();
-        }
-
-        static void AppendTouch(System.Text.StringBuilder sb, YafePage page, bool touch) {
-            sb.Append(Heading(touch ? "Touch" : "Touch (touch screens)"));
-            if (page == YafePage.Gpu3D) {
-                sb.Append(Row("Drag", "Orbit the camera around the fractal"));
-                sb.Append(Row("Pinch", "Move closer or further away"));
-                sb.Append(Row("Twist", "Turn around the fractal (two fingers)"));
-                sb.Append(Row("2-finger drag", "Move the camera"));
-                sb.Append(Row("Double tap", "Reset the camera"));
-            } else {
-                sb.Append(Row("Drag", "Pan"));
-                sb.Append(Row("Pinch", "Zoom around the point between your fingers"));
-                sb.Append(Row("Double tap", "Zoom in at that point"));
-                sb.Append(Row("Tap", "On the Mandelbrot set: pick the Julia constant c"));
-                sb.Append(Note("In portrait the Mandelbrot | Julia switch shows one view at a time; the Julia button flashes when c changes."));
-            }
-            sb.Append(Note("Long-press a button to see its name."));
         }
     }
 }

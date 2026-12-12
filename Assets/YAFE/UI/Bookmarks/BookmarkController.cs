@@ -353,6 +353,9 @@ namespace YAFE.UI {
             returnToList = false;
         }
 
+        // A new bookmark is saved and stored (its id). The UI Toolkit shell plays the success feedback ([43] M4).
+        public static event Action<string> Saved;
+
         void FinishSave(string text) {
             var state = saveState;
             saveState = null;
@@ -383,6 +386,7 @@ namespace YAFE.UI {
             }
             bool stored = Persist();
             if (stored) Notify("Saved bookmark '" + BookmarkText.ForDisplay(b.name) + "'.", true, !returnToList);
+            if (stored) Saved?.Invoke(b.id);
             if (returnToList && Alive(Overlay)) {
                 Overlay.ShowList(BookmarkOverlay.Tab.Mine, Store);
             }

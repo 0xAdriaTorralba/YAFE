@@ -51,6 +51,7 @@ public class SimpleCameraController : MonoBehaviour
     }
     
     CameraState m_TargetCameraState = new CameraState();
+    bool m_RightDragOnView;   // the right button went down over the 3D view (not over the shell)
     CameraState m_InterpolatingCameraState = new CameraState();
 
     [Header("Movement Settings")]
@@ -128,21 +129,27 @@ public class SimpleCameraController : MonoBehaviour
             #endif
         }
 
-        // Hide and lock cursor when right mouse button pressed
+        // Hide and lock cursor when right mouse button pressed. A press that starts over a control of the UI Toolkit
+        // shell is for the shell: no lock and no rotation until the button is up again ([43] M4).
         if (Input.GetMouseButtonDown(1))
         {
-            Cursor.lockState = CursorLockMode.Locked;
+            m_RightDragOnView = !YAFE.UI.Toolkit.ShellPointer.IsOver(Input.mousePosition);
+            if (m_RightDragOnView)
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+            }
         }
 
         // Unlock and show cursor when right mouse button released
         if (Input.GetMouseButtonUp(1))
         {
+            m_RightDragOnView = false;
             Cursor.visible = true;
             Cursor.lockState = CursorLockMode.None;
         }
 
         // Rotation
-        if (Input.GetMouseButton(1))
+        if (m_RightDragOnView && Input.GetMouseButton(1))
         {
             var mouseMovement = new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y") * (invertY ? 1 : -1));
             

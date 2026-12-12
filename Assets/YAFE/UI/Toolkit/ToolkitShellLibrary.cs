@@ -99,7 +99,7 @@ namespace YAFE.UI.Toolkit {
                 switch (Section) {
                     case LibrarySection.Saved: { var b = BookmarkController.Instance; return b != null ? b.Store.Count : 0; }
                     case LibrarySection.Gallery: return BookmarkGallery.Places.Count;
-                    default: { var p = PaletteStore.Instance; return p != null ? p.Count : 0; }
+                    default: return PaletteCount(Page);
                 }
             }
         }
@@ -108,13 +108,16 @@ namespace YAFE.UI.Toolkit {
         int LibrarySignature(bool compact) {
             unchecked {
                 int h = (int)Section * 31 + (compact ? 7 : 3) + (Touch ? 11 : 0);
-                if (Section == LibrarySection.Saved) {
+                if (Section == LibrarySection.Gallery) {
+                    h = h * 31 + (CurrentPlaceId ?? "-").GetHashCode();
+                } else if (Section == LibrarySection.Saved) {
                     var b = BookmarkController.Instance;
                     if (b != null) foreach (var x in b.Store.Items) h = h * 31 + (x.id + "|" + x.name + "|" + (x.thumb ?? "").Length).GetHashCode();
                 } else if (Section == LibrarySection.Palettes) {
                     var p = PaletteStore.Instance;
                     if (p != null) for (int i = 0; i < p.Count; i++) h = h * 31 + (p.NameAt(i) + p.Get(i).Count).GetHashCode();
                     h = h * 31 + (int)Page;
+                    h = h * 31 + (PaletteRuntime.ColormapOf(Page) ?? "").GetHashCode();   // the mark of the colormap in use
                 }
                 return h;
             }
@@ -123,6 +126,7 @@ namespace YAFE.UI.Toolkit {
         void UpdateLibrary() {
             bool compact = ShellLayout.IsCompact(Class);
             if (!LibraryShown) return;
+            if (Section == LibrarySection.Gallery) CurrentPlaceId = FindCurrentPlace();
             if (compact && Section == LibrarySection.Palettes) Section = LibrarySection.Saved;
             int sig = LibrarySignature(compact);
             if (sig == librarySignature && libraryCompactBuilt == compact) return;
@@ -158,9 +162,22 @@ namespace YAFE.UI.Toolkit {
                     create.Insert(0, ToolkitIcons.Icon("plus", "tk-s20"));
                     create.AddToClassList("tk-btn-wide");
                     sideList.Add(create);
+                    // Decision 4 of M4: the built-in colour modes of the page, then the saved palettes. The row of the
+                    // colormap in use is marked; a tap on a built-in row uses it on the page.
+                    string inUse = PaletteRuntime.ColormapOf(Page);
+                    var builtIn = BuiltInPalettes(Page);
+                    if (builtIn.Count > 0) {
+                        sideList.Add(Tk.Text("BUILT-IN", "tk-cap", "tk-libcap"));
+                        for (int i = 0; i < builtIn.Count; i++) sideList.Add(BuiltInPaletteRow(builtIn[i], i, builtIn[i] == inUse));
+                    }
+                    sideList.Add(Tk.Text("SAVED", "tk-cap", "tk-libcap"));
                     var store = PaletteStore.Instance;
-                    if (store == null || store.Count == 0) { sideList.Add(Tk.Text("No palettes yet. Make one from a built-in colour mode, or import a file.", "tk-empty")); break; }
-                    for (int i = 0; i < store.Count; i++) sideList.Add(PaletteRow(store, i));
+                    if (store == null || store.Count == 0) { sideList.Add(Tk.Text("No saved palettes yet. Make one from a built-in colour mode, or import a file.", "tk-empty")); break; }
+                    for (int i = 0; i < store.Count; i++) {
+                        var row = PaletteRow(store, i);
+                        row.EnableInClassList("tk-sel", store.NameAt(i) == inUse);
+                        sideList.Add(row);
+                    }
                     break;
                 }
             }
@@ -197,6 +214,7 @@ namespace YAFE.UI.Toolkit {
             r.Add(Picture(PlacePicture(place.id), 56f));
             var texts = Tk.Pass("Texts", "tk-texts");
             texts.Add(Tk.Text(place.name, "tk-nm"));
+            MarkHere(r, texts, place.id);
             texts.Add(Tk.Text(place.description, "tk-ds"));
             r.Add(texts);
             string id = place.id;
@@ -215,6 +233,37 @@ namespace YAFE.UI.Toolkit {
             texts.Add(Tk.Text(store.Get(index).Count.ToString(CultureInfo.InvariantCulture) + " colour stops", "tk-ds"));
             r.Add(texts);
             Tk.OnClick(r, () => OpenPaletteEditor(name));
+            return r;
+        }
+
+        // The built-in colour modes of a page (the GPU colour modes, the CPU colormaps); none on the 3D page.
+        static List<string> BuiltInPalettes(YafePage page) {
+            var list = new List<string>();
+            if (page == YafePage.Gpu2D) foreach (var m in YAFE.GPU.FractalCatalog.ColorModes2D) list.Add(m.DisplayName);
+            else if (page == YafePage.Cpu2D) list.AddRange(YAFE.Compute.Colormaps.Names);
+            list.Sort((a, b) => { int r = Swatches.ColourModeRank(a).CompareTo(Swatches.ColourModeRank(b)); return r != 0 ? r : string.CompareOrdinal(a, b); });
+            return list;
+        }
+
+        // The Palettes count of the sidebar: built-in colour modes of the page + saved palettes.
+        static int PaletteCount(YafePage page) {
+            var store = PaletteStore.Instance;
+            return BuiltInPalettes(page).Count + (store != null ? store.Count : 0);
+        }
+
+        VisualElement BuiltInPaletteRow(string name, int index, bool inUse) {
+            var r = Tk.El("Tk Builtin Palette " + index.ToString(CultureInfo.InvariantCulture), "tk-place", "tk-prow");
+            var bar = Tk.Pass("Gradient", "tk-pbar");
+            var tex = Swatches.ColourMode(name);
+            if (tex != null) bar.style.backgroundImage = new StyleBackground(tex as Texture2D);
+            r.Add(bar);
+            var texts = Tk.Pass("Texts", "tk-texts");
+            texts.Add(Tk.Text(name, "tk-nm"));
+            texts.Add(Tk.Text(inUse ? "In use on this page" : "Built-in colour mode", "tk-ds"));
+            r.Add(texts);
+            r.EnableInClassList("tk-sel", inUse);
+            var page = Page;
+            Tk.OnClick(r, () => { if (PaletteRuntime.UseOnPage(page, name)) { ShellHaptics.Selection(); librarySignature = -1; } });
             return r;
         }
 
@@ -242,6 +291,38 @@ namespace YAFE.UI.Toolkit {
             var t = BookmarkThumbnails.Decode(b.thumb);
             savedPictures[b.id] = new KeyValuePair<string, Texture2D>(b.thumb, t);
             return t;
+        }
+
+        // ---- the current place (M4) ----
+
+        // The id of the gallery place the view shows now, or null (CurrentPlace). Updated while the gallery is shown.
+        public string CurrentPlaceId { get; private set; }
+        static List<PlaceWindow> placeWindows;
+
+        void MarkHere(VisualElement item, VisualElement texts, string id) {
+            if (id != CurrentPlaceId) return;
+            item.AddToClassList("tk-sel");
+            var here = Tk.Text("You are here", "tk-here");
+            here.name = "Tk Place Here";
+            texts.Add(here);
+        }
+
+        string FindCurrentPlace() {
+            var page = Page;
+            if (page != YafePage.Cpu2D && page != YafePage.Gpu2D) return null;
+            var s = ViewLinkController.Read();
+            if (s == null) return null;
+            if (placeWindows == null) {
+                placeWindows = new List<PlaceWindow>();
+                foreach (var p in BookmarkGallery.Places)
+                    placeWindows.Add(new PlaceWindow { id = p.id, julia = p.julia, is3D = p.is3D, x = p.x, y = p.y, half = p.half, cr = p.cr, ci = p.ci });
+            }
+            // The zoom value of the GPU page is two times the half size of the window (BookmarkGallery.ZoomValue).
+            double k = page == YafePage.Gpu2D ? 0.5 : 1.0;
+            var m = new ViewWindow2D { shown = s.mx.HasValue && s.my.HasValue && s.mz.HasValue, x = s.mx ?? 0.0, y = s.my ?? 0.0, half = (s.mz ?? 0.0) * k };
+            var j = new ViewWindow2D { shown = s.jx.HasValue && s.jy.HasValue && s.jz.HasValue, x = s.jx ?? 0.0, y = s.jy ?? 0.0, half = (s.jz ?? 0.0) * k };
+            int i = CurrentPlace.Find(placeWindows, m, j, s.cr ?? double.NaN, s.ci ?? double.NaN);
+            return i >= 0 ? placeWindows[i].id : null;
         }
 
         // ---- compact: the card grid of the Saved sheet ----
@@ -295,6 +376,7 @@ namespace YAFE.UI.Toolkit {
             if (tex != null) pic.style.backgroundImage = new StyleBackground(tex);
             c.Add(pic);
             c.Add(Tk.Text(place.name, "tk-nm"));
+            MarkHere(c, c, place.id);
             c.Add(Tk.Text(place.description, "tk-ds"));
             string id = place.id;
             Tk.OnClick(c, () => { var b = BookmarkController.Instance; if (b != null) b.OpenGalleryPlace(id); });

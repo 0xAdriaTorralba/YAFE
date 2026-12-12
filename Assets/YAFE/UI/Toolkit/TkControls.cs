@@ -108,7 +108,7 @@ namespace YAFE.UI.Toolkit {
                 var s = Tk.El((segmentPrefix ?? name) + " " + labels[i], "tk-segment");
                 if (icons != null && i < icons.Length && icons[i] != null) s.Add(ToolkitIcons.Icon(icons[i], "tk-s18"));
                 s.Add(Tk.Text(labels[i]));
-                Tk.OnClick(s, () => Select(index, true));
+                Tk.OnClick(s, () => Pick(index));
                 Add(s);
                 segments.Add(s);
             }
@@ -118,6 +118,12 @@ namespace YAFE.UI.Toolkit {
             if (i < 0 || i >= segments.Count) return;
             var l = segments[i].Q<Label>();
             if (l != null && l.text != text) l.text = text;
+        }
+
+        // A pick by the user (a click or a tap): the selection feedback, then Changed.
+        public void Pick(int index) {
+            if (index != Selected) ShellHaptics.Selection();
+            Select(index, true);
         }
 
         public void Select(int index, bool notify) {
@@ -343,10 +349,10 @@ namespace YAFE.UI.Toolkit {
             var box = Tk.Pass("Stepper", "tk-stepper");
             var minus = Tk.El(name + " Minus", "tk-step");
             minus.Add(ToolkitIcons.Icon("minus", "tk-s20"));
-            Tk.OnClick(minus, () => OnStep?.Invoke(-1));
+            Tk.OnClick(minus, () => { ShellHaptics.Selection(); OnStep?.Invoke(-1); });
             var plus = Tk.El(name + " Plus", "tk-step", "tk-step-plus");
             plus.Add(ToolkitIcons.Icon("plus", "tk-s20"));
-            Tk.OnClick(plus, () => OnStep?.Invoke(1));
+            Tk.OnClick(plus, () => { ShellHaptics.Selection(); OnStep?.Invoke(1); });
             box.Add(minus);
             box.Add(plus);
             Add(box);
@@ -421,7 +427,7 @@ namespace YAFE.UI.Toolkit {
                 cell.Add(pic);
                 var l = Tk.Text(text, "tk-pic-label");
                 cell.Add(l);
-                Tk.OnClick(cell, () => OnPick?.Invoke(index));
+                Tk.OnClick(cell, () => { ShellHaptics.Selection(); OnPick?.Invoke(index); });
                 items.Add(cell);
                 cells.Add(cell);
                 cellIndex.Add(index);
