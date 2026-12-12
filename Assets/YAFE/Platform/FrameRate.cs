@@ -2,12 +2,14 @@ using UnityEngine;
 
 namespace YAFE.Platform {
 
-    // Frame rate of the iOS app. Unity on iOS draws at 30 fps when Application.targetFrameRate is not set; the
-    // gestures and the 3D page need 60. 60 also on ProMotion screens (120 Hz), to save battery and heat: the
-    // fractal shaders are heavy. Other platforms keep their own setting (the browser uses requestAnimationFrame).
+    // Frame rate of the iOS app. Unity on iOS draws at 30 fps when Application.targetFrameRate is not set. The app asks
+    // for 120: ProMotion iPhones and iPads (120 Hz) then draw gestures at up to 120 fps, and 60 Hz screens stay at 60
+    // (iOS limits the rate to the screen). iPhones also need CADisableMinimumFrameDurationOnPhone in Info.plist
+    // (IOSPostProcess). Adrià chose 120 over a fixed 60 (Phase 4 decision): more heat and battery use on heavy views.
+    // Other platforms keep their own setting (the browser uses requestAnimationFrame).
     public static class FrameRate {
 
-        public const int IOSTarget = 60;
+        public const int IOSTarget = 120;
 
 #if UNITY_IOS && !UNITY_EDITOR
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]

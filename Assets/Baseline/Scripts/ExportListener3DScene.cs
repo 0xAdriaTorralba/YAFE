@@ -104,7 +104,7 @@ public class ExportListener3DScene : MonoBehaviour, IPointerDownHandler {
 #if UNITY_WEBGL && !UNITY_EDITOR
         return WebDownload.Download(name, "image/png", data);
 #elif UNITY_ANDROID || UNITY_IOS
-        return NativeGallery.SaveImageToGallery(data, "Fractals Album", name) == NativeGallery.Permission.Granted;
+        return ExportListener.SaveToPhotos(data, name);
 #else
         string path = StandaloneFileBrowser.SaveFilePanel("Save Image", "", name, "png");
         if (string.IsNullOrEmpty(path)) return false;
@@ -123,7 +123,7 @@ public class ExportListener3DScene : MonoBehaviour, IPointerDownHandler {
 #if UNITY_WEBGL && !UNITY_EDITOR
         save = (data, n) => WebDownload.Download(n, "image/png", data);
 #elif UNITY_ANDROID || UNITY_IOS
-        save = (data, n) => NativeGallery.SaveImageToGallery(data, "Fractals Album", n) == NativeGallery.Permission.Granted;
+        save = ExportListener.SaveToPhotos;
 #else
         if (ExportPipeline.TestSink == null){
             // Ask for the file first: the render can take a while, and a closed dialog then costs nothing.
