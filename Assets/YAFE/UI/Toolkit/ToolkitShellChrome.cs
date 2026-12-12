@@ -423,7 +423,7 @@ namespace YAFE.UI.Toolkit {
             pipLabel.text = mode == ViewMode.Julia ? "Mandelbrot" : "Julia";
 
             if (compact) LayoutCompact(W, H, sat, sab, sal, sar, land, page);
-            else LayoutRegular(W, H, sat, sab, page);
+            else LayoutRegular(W, H, sat, sab, sal, sar, page);
             UpdateFollowers();
         }
 
@@ -502,19 +502,20 @@ namespace YAFE.UI.Toolkit {
             pip.style.marginLeft = 12f;
         }
 
-        void LayoutRegular(float W, float H, float sat, float sab, YafePage page) {
+        // sal / sar: side insets (iPadOS windowed apps report the window controls in the safe area).
+        void LayoutRegular(float W, float H, float sat, float sab, float sal, float sar, YafePage page) {
             foreach (var e in new[] { navBar, toolbar, hud, sheet }) Tk.SetShown(e, false);
             bool pointer = !Touch;
             float pw = ShellLayout.InspectorWidth(pointer), sw = ShellLayout.SidebarWidth(pointer);
             bool push = ShellLayout.Pushes(W);
-            float right = Panel == ShellPanel.Options ? pw : 0f;
-            float left = SidebarOpen ? sw : 0f;
+            float right = Panel == ShellPanel.Options ? pw + sar : 0f;
+            float left = SidebarOpen ? sw + sal : 0f;
             float top = sat + 12f;
             float visW0 = W - left - right;
             bool d3 = page == YafePage.Gpu3D;
 
             Tk.SetShown(islandLeft, true);
-            Tk.Place(islandLeft, left + 12f, top, null, null);
+            Tk.Place(islandLeft, (SidebarOpen ? left : sal) + 12f, top, null, null);
             Tk.SetShown(sidebarButton, !SidebarOpen);
             Tk.SetShown(leftSep, !SidebarOpen);
             bool narrowPages = visW0 < 700f;
@@ -522,12 +523,12 @@ namespace YAFE.UI.Toolkit {
             Tk.SetShown(pageButtonRegular, narrowPages);
 
             Tk.SetShown(islandRight, true);
-            Tk.Place(islandRight, null, top, right + 12f, null);
+            Tk.Place(islandRight, null, top, (Panel == ShellPanel.Options ? right : sar) + 12f, null);
 
             float visW = push ? W - left - right : W - right;
             bool narrow = visW < 700f;
             Tk.SetShown(bottomHud, true);
-            Tk.Place(bottomHud, (push ? left : 0f) + 12f, null, right + 12f, sab + 12f);
+            Tk.Place(bottomHud, Mathf.Max(push ? left : 0f, sal) + 12f, null, Mathf.Max(right, sar) + 12f, sab + 12f);
             bottomHud.style.flexDirection = narrow ? FlexDirection.Column : FlexDirection.Row;
             bottomHud.style.alignItems = narrow ? Align.FlexStart : Align.FlexEnd;
             bottomHud.style.justifyContent = narrow ? Justify.FlexEnd : Justify.SpaceBetween;
@@ -540,13 +541,15 @@ namespace YAFE.UI.Toolkit {
             Tk.SetShown(rotateButton, d3);
 
             Tk.SetShown(inspector, Panel == ShellPanel.Options);
-            Tk.Place(inspector, null, 0f, 0f, 0f, pw, null);
+            Tk.Place(inspector, null, 0f, 0f, 0f, pw + sar, null);
             inspector.style.paddingTop = sat;
             inspector.style.paddingBottom = sab;
+            inspector.style.paddingRight = sar;
             Tk.SetShown(sidebar, SidebarOpen);
-            Tk.Place(sidebar, 0f, 0f, null, 0f, sw, null);
+            Tk.Place(sidebar, 0f, 0f, null, 0f, sw + sal, null);
             sidebar.style.paddingTop = sat;
             sidebar.style.paddingBottom = sab;
+            sidebar.style.paddingLeft = sal;
             if (SidebarOpen) RefreshLibrary();
 
             Tk.SetShown(exportPopover, Panel == ShellPanel.Export);

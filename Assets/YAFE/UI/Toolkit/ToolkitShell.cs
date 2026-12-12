@@ -45,6 +45,8 @@ namespace YAFE.UI.Toolkit {
         public int Relayouts { get; private set; }
         // Tests: a screen size in points (null = the real screen).
         public static Vector2? SimulatedScreenPt { get; set; }
+        // Tests: safe-area insets in points (x = top, y = bottom, z = left, w = right) with SimulatedScreenPt.
+        public static Vector4? SimulatedInsets { get; set; }
         Vector2 simulatedApplied;
 
         UIDocument doc;
@@ -196,6 +198,10 @@ namespace YAFE.UI.Toolkit {
                 // Tests: the shell lays out for this size; the root takes it, so right and bottom offsets follow.
                 ScreenPt = SimulatedScreenPt.Value;
                 safe = new Rect(0f, 0f, ScreenPt.x, ScreenPt.y);
+                if (SimulatedInsets.HasValue) {
+                    Vector4 i = SimulatedInsets.Value;
+                    safe = Rect.MinMaxRect(i.z, i.x, ScreenPt.x - i.w, ScreenPt.y - i.y);
+                }
                 if (root != null && simulatedApplied != ScreenPt) {
                     simulatedApplied = ScreenPt;
                     root.style.right = StyleKeyword.Auto; root.style.bottom = StyleKeyword.Auto;
@@ -403,8 +409,8 @@ namespace YAFE.UI.Toolkit {
             if (Class == SizeClass.Regular) {
                 bool pointer = !Touch;
                 bool push = ShellLayout.Pushes(W);
-                float left = PanelsVisible && SidebarOpen ? ShellLayout.SidebarWidth(pointer) : 0f;
-                float right = PanelsVisible && Panel == ShellPanel.Options ? ShellLayout.InspectorWidth(pointer) : 0f;
+                float left = PanelsVisible && SidebarOpen ? ShellLayout.SidebarWidth(pointer) + SafePt.xMin : 0f;
+                float right = PanelsVisible && Panel == ShellPanel.Options ? ShellLayout.InspectorWidth(pointer) + Mathf.Max(0f, W - SafePt.xMax) : 0f;
                 float l = push ? left : 0f, r = push ? right : 0f;
                 return new Rect(l, 0f, Mathf.Max(1f, W - l - r), H);
             }

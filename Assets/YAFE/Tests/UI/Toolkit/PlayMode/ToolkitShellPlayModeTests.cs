@@ -35,6 +35,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             ToolkitSwitch.Override = null;
             ToolkitSwitch.Reset();
             SetStatic(ShellType(), "SimulatedScreenPt", null);
+            SetStatic(ShellType(), "SimulatedInsets", null);
             SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedTouch", null);
             YafePrefs.DeleteAll();
             ViewLinkBridge.SetStartupHash(null);
@@ -231,6 +232,23 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             yield return Seconds(0.4f);
             var sidebar = Bounds(shell, "Tk Sidebar");
             Assert.AreEqual(0f, sidebar.xMin, 16f, "the sidebar is on the left");
+        }
+
+        // iPadOS windowed apps: the window controls sit in the top-left safe-area inset; the islands keep clear of it.
+        [UnityTest]
+        public IEnumerator RegularKeepsClearOfSideInsets() {
+            Component shell = null;
+            yield return OpenShell(s => shell = s);
+            SetStatic(ShellType(), "SimulatedInsets", (Vector4?)new Vector4(24f, 20f, 60f, 30f));
+            yield return Resize(shell, 1194f, 834f, true);
+            var left = Bounds(shell, "Tk Island Left");
+            Assert.GreaterOrEqual(left.xMin, 60f, "the left island clears the left inset");
+            Assert.GreaterOrEqual(left.yMin, 24f, "the left island clears the top inset");
+            var right = Bounds(shell, "Tk Island Right");
+            Assert.LessOrEqual(right.xMax, 1194f - 30f, "the right island clears the right inset");
+            var hud = Bounds(shell, "Tk Bottom Hud");
+            Assert.GreaterOrEqual(hud.xMin, 60f, "the bottom HUD clears the left inset");
+            Assert.LessOrEqual(hud.yMax, 834f - 20f, "the bottom HUD clears the bottom inset");
         }
 
         [UnityTest]
