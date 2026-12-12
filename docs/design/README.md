@@ -88,3 +88,79 @@ The shell per size class, the inspector from the option descriptors, immersive m
 
 Out of scope (next milestones): help, haptics, a live preview of the palette on the fractal while editing, crop
 restore (G2), and the removal of the uGUI interface.
+
+## Milestone 4
+
+Decisions of the M3 review (all as recommended):
+
+1. 3D camera: a right press that starts over a control of the shell does not lock the pointer and does not turn the
+   camera (`ShellPointer.Probe`, set by the shell; `SimpleCameraController` asks it on the press). Without the shell
+   the probe is empty and the camera works as before. The wheel (movement speed) is not changed.
+2. Live palette preview: while the palette editor has changes that are not saved (a new palette: once it differs
+   from the first colours), the 2D page shows them as a temporary colormap `Editing (preview)` after the saved
+   palettes (`PaletteRuntime.PreviewOn`, at most every 0.15 s on the GPU page and 0.3 s on the CPU page). Back,
+   discard, Revert and a page change end it and the page shows the colormap it had before; Save ends it with the
+   saved palette. The name is reserved, the preview is never stored.
+3. The editor footer shows only "Not saved"; the messages of the session (saved, reverted, warnings) come as a toast
+   (warnings in the warning colour).
+4. The Palettes count of the library is the built-in colour modes of the page plus the saved palettes. The Palettes
+   section lists both (BUILT-IN, SAVED); the colormap in use is marked; a built-in row uses that colour mode.
+5. Export sizes: compact screens list only the sizes the device can make; regular screens show the others greyed
+   ("desktop app only").
+
+New in the shell:
+
+- Help: phones get the large sheet (title "Help"), iPad and desktop a card in the middle of the screen. It opens
+  with the help button (nav bar on phones, left island on regular screens), F1, and H on the 2D pages (H is the
+  shadows key on the 3D page). Esc or the close button closes it. The content is `HelpTopics` (data): the uGUI
+  overlay writes the same data as rich text (unchanged text, checked byte for byte), the shell shows the shell
+  variant (F hides the controls, a tap shows or hides them, a press and hold picks the Julia constant, G is the 3D
+  fog). `ResponsiveLayout.ToggleHelp` goes to the shell while the shell is on: the uGUI help never opens.
+- Current place: the gallery row or card of the place the view shows is marked ("You are here", teal name and
+  picture border). `CurrentPlace.Find`: a Mandelbrot place matches the Mandelbrot view, a Julia place the Julia view
+  with the same constant (within 1e-3); the centre of the view must be inside the window of the place and the half
+  size ratio view / place from 1/16 to 4; the smallest matching place wins. 3D places are not marked.
+- Haptics (`ShellHaptics` → `YAFE.Platform.Haptics`, iOS only; counters for tests and checks):
+  Selection on a user change of a segmented control (sections, pages, view mode, library tabs, export view and
+  format), a toolbar tab, a stepper step, a picture choice (colour mode, 3D type) and an export size;
+  ImpactLight when a press and hold starts to pick the Julia constant and when a pinch, a double tap or the wheel
+  hits the zoom limit (`FractalGestureInput.ZoomLimitReached`, once per reach, at most every 0.6 s);
+  Success when an export finishes well (`ExportPipeline.Last`) and when a bookmark is saved
+  (`BookmarkController.Saved`).
+
+### Gate G2 readiness (switch on)
+
+uGUI that the user can still see with the switch on: none found. Help, bookmarks (list, dialogs, messages), the
+palette editor, export, options and the welcome are shell surfaces. What stays uGUI under the shell, not shown as
+controls:
+
+- The fractal views (by design) and their uGUI option controls as the data source of the shell rows
+  (`OptionsPanelBindings`: TMP dropdowns, toggles, sliders, the "Edit palettes" button, the export buttons). The
+  read-outs read the FPS and progress TMP labels. Moving these to models is clean-up after G2, not a blocker.
+- Fallback code that runs only without the shell: `PaletteEditor.Open` in the "Edit palettes" row,
+  `BookmarkOverlay` in `BookmarkController.EnsureOverlay`, the uGUI help in `ResponsiveLayout.ToggleHelp`, the uGUI
+  bookmark toast, `ResponsiveLayout.HandleShortcuts` (skipped while the shell is the view host).
+- Known gap: `SimpleCameraController` quits the app on Esc (no effect in the browser; in a desktop build Esc on the
+  3D page quits instead of closing a shell panel). It is outside this milestone (only the right-press change was
+  allowed in that file).
+
+What a default of `ui=tk` changes for the 10 old browser checks (run without `?ui=tk`):
+
+| Check | Effect | Replacement |
+| --- | --- | --- |
+| remote-check, pwa-check | none expected (no UI names; canvas size, banner, workers, offline) | — |
+| link-check | links apply as before; the share click at (1690, 1050) is expected to land on the stage and still copy (not run with the switch on) | — |
+| bookmarks-check | fails: uGUI names (`Panel Button`, `Dialog/Card/Confirm`, `Bookmark Row 0/Delete`, `Gallery Tab`, `Prompt Catcher`, `Place Row …`) | uitk-bookmarks-check |
+| palettes-check | the editor parts fail (`Palette Card`, `Palette … Button / Slider`, `Panel Button`); the worker / C# pixel compare and the link part do not use the UI | uitk-palettes-check; port the compare and link parts |
+| tile-export-check | fails: it clicks the uGUI export buttons found by `ReportLayout` (hidden under the shell) | uitk-tile-export-check |
+| buddhabrot-check | the modes / pan / cancel parts use links and log lines; the export part clicks the uGUI export button (fails); the view rects and the "750x750" log lines may change with the cell layout | port the export part to the shell export |
+| progressive-check | link and bench parts: logs only; gesture parts use a fixed view point (365, 472) and a fixed clip of the old layout; in the shell layout they can land on another part of the view or on a control; the touch part pans and pinches the main view (same gestures); a tap no longer picks c on touch | move the points to DescribeUi rects |
+| ui-revamp-touch | pan and pinch pass; step 3 (`Focus Button`, `Show Controls Button` of the uGUI rail) fails: the shell uses a tap on the view | a tap toggles immersive (shell) |
+| gpu-seed-check | desktop click picks c as before; the phone tap shows / hides the controls instead of picking c | uitk-gpu-seed-check (press and hold) |
+
+Recommendation for G2: make the ui=tk checks the main set, port the UI-free parts of palettes-check and
+buddhabrot-check and the gesture points of progressive-check, and keep the old checks with `?ui=ugui` until the uGUI
+interface is removed.
+
+Out of scope (next milestones): crop restore, the removal of the uGUI interface, haptics on the 3D orbit gestures and
+the GPU wheel zoom (`CameraMovementController`), a user setting for haptics.
