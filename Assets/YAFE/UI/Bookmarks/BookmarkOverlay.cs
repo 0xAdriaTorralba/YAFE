@@ -9,7 +9,7 @@ namespace YAFE.UI {
     // The bookmark list: a card over the page with the tabs "My bookmarks" and "Gallery", and the dialog layer.
     // A row opens its view with one tap or click. Rows of "My bookmarks" also have a rename and a delete button.
     // The controls are at least as high as the touch target of the device; the list scrolls by drag and by wheel.
-    public class BookmarkOverlay : MonoBehaviour {
+    public class BookmarkOverlay : MonoBehaviour, IBookmarkSurface {
         public const string RootName = "YAFE Bookmarks Overlay";
         // The pictures of the gallery: Resources/YAFEBookmarks/<place id>.bytes (a JPG file).
         public const string GalleryResources = "YAFEBookmarks/";
@@ -28,6 +28,10 @@ namespace YAFE.UI {
         public bool ListOpen { get; private set; }
         public Tab CurrentTab { get; private set; }
         public int RowCount { get { return rows.Count; } }
+        // IBookmarkSurface: the list is modal (the page rests while it is open); the controller shows the messages.
+        public bool ListIsModal { get { return true; } }
+        IBookmarkDialogView IBookmarkSurface.Dialog { get { return Dialog; } }
+        public bool ShowToast(string text) { return false; }
 
         class Row {
             public RectTransform root, frame, rename, delete;

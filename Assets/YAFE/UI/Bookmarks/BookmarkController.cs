@@ -34,7 +34,10 @@ namespace YAFE.UI {
         public static Func<string, string, string> TextPrompt { get; set; }
 
         public BookmarkStore Store { get; private set; }
-        public BookmarkOverlay Overlay { get; private set; }
+        // Where the list and the dialogs show: the uGUI overlay, or the UI Toolkit shell (ShellSurface).
+        public IBookmarkSurface Overlay { get; private set; }
+        // The UI Toolkit shell ([43] M3) sets its surface here while it is on; null = the uGUI overlay.
+        public static IBookmarkSurface ShellSurface { get; set; }
         // Number of times the list file was written.
         public int SavedCount { get; private set; }
         // "file" (written to disk), "ok" or "error: ..." (answer of the browser storage), "" before the first save.
@@ -43,14 +46,22 @@ namespace YAFE.UI {
         // A bookmark waits for the picture of its view (the view was not drawn completely at the save).
         public bool ThumbnailPending { get { return pendingId != null; } }
 
-        public bool OverlayOpen { get { return Overlay != null && Overlay.IsOpen; } }
-        public bool ListOpen { get { return Overlay != null && Overlay.ListOpen; } }
-        public bool DialogOpen { get { return Overlay != null && Overlay.Dialog.IsOpen; } }
-        public string DialogTitle { get { return DialogOpen ? Overlay.Dialog.Request.title : ""; } }
-        public string DialogText { get { return DialogOpen ? Overlay.Dialog.Text : ""; } }
+        // The surface for state questions: the shell's as soon as the shell exists (it can show the library before
+        // the controller has switched to it).
+        IBookmarkSurface Surface { get { return ShellSurface ?? (Alive(Overlay) ? Overlay : null); } }
+
+        // A surface or dialog that is a Unity object is gone after its Destroy (the scene ends), even though the
+        // interface reference is not null.
+        static bool Alive(object x) { return x is UnityEngine.Object u ? u != null : x != null; }
+
+        public bool OverlayOpen { get { return Surface != null && Surface.IsOpen; } }
+        public bool ListOpen { get { return Surface != null && Surface.ListOpen; } }
+        public bool DialogOpen { get { return Surface != null && Surface.Dialog.IsOpen; } }
+        public string DialogTitle { get { return DialogOpen ? Surface.Dialog.Request.title : ""; } }
+        public string DialogText { get { return DialogOpen ? Surface.Dialog.Text : ""; } }
         // The name field of the open dialog takes the keys.
-        public bool DialogFieldFocused { get { return DialogOpen && Overlay.Dialog.FieldFocused; } }
-        public string CurrentTab { get { return Overlay != null ? Overlay.CurrentTab.ToString() : ""; } }
+        public bool DialogFieldFocused { get { return DialogOpen && Surface.Dialog.FieldFocused; } }
+        public string CurrentTab { get { return Surface != null ? Surface.CurrentTab.ToString() : ""; } }
 
         // The directory of the list file. It is fixed when the controller starts, so a later change of
         // DirectoryOverride (the end of a test) cannot send a late write to another place.
@@ -59,6 +70,7 @@ namespace YAFE.UI {
         static bool rowsRegistered;
 
         UIStyle style;
+        BookmarkOverlay ugui;
         YafePage openedOnPage;
         readonly List<Behaviour> paused = new List<Behaviour>();
         bool resumeAfterEscape;
@@ -142,21 +154,38 @@ namespace YAFE.UI {
         }
 
         bool EnsureOverlay() {
-            if (Overlay != null) return true;
-            var layout = ResponsiveLayout.Instance;
-            if (layout == null) return false;
-            style = new UIStyle();
-            style.CaptureFrom(layout.transform);
-            if (style.uiSprite == null) style.uiSprite = Resources.GetBuiltinResource<Sprite>("UI/Skin/UISprite.psd");
-            Transform parent = layout.safeArea != null ? layout.safeArea : layout.transform;
-            Overlay = BookmarkOverlay.Create(parent, style);
-            Overlay.Closed += OnOverlayClosed;
-            Overlay.SaveRequested += SaveCurrentView;
-            Overlay.OpenRequested += OpenBookmark;
-            Overlay.RenameRequested += RenameBookmark;
-            Overlay.DeleteRequested += DeleteBookmark;
-            Overlay.PlaceRequested += OpenGalleryPlace;
+            var shell = ShellSurface;
+            if (shell != null) {
+                UseSurface(shell);
+                return true;
+            }
+            if (ugui == null) {
+                var layout = ResponsiveLayout.Instance;
+                if (layout == null) return false;
+                style = new UIStyle();
+                style.CaptureFrom(layout.transform);
+                if (style.uiSprite == null) style.uiSprite = Resources.GetBuiltinResource<Sprite>("UI/Skin/UISprite.psd");
+                Transform parent = layout.safeArea != null ? layout.safeArea : layout.transform;
+                ugui = BookmarkOverlay.Create(parent, style);
+                ugui.SaveRequested += SaveCurrentView;
+                ugui.OpenRequested += OpenBookmark;
+                ugui.RenameRequested += RenameBookmark;
+                ugui.DeleteRequested += DeleteBookmark;
+                ugui.PlaceRequested += OpenGalleryPlace;
+            }
+            UseSurface(ugui);
             return true;
+        }
+
+        // Switches to another surface (the shell turned on or off): the old one closes.
+        void UseSurface(IBookmarkSurface surface) {
+            if (ReferenceEquals(Overlay, surface)) return;
+            if (Alive(Overlay)) {
+                Overlay.Closed -= OnOverlayClosed;
+                if (Overlay.IsOpen || Overlay.ListOpen) Overlay.Close();
+            }
+            Overlay = surface;
+            Overlay.Closed += OnOverlayClosed;
         }
 
         // On phones and tablets in the browser the name comes from the dialog of the browser. The app does not
@@ -175,13 +204,14 @@ namespace YAFE.UI {
 
         void Open(BookmarkOverlay.Tab tab) {
             if (!EnsureOverlay()) return;
-            BeginModal();
+            // The shell's library is a panel beside the fractal, not a modal list: the page keeps its input.
+            if (Overlay.ListIsModal) BeginModal();
             Overlay.ShowList(tab, Store);
             RememberLayout();
         }
 
         public void CloseOverlay() {
-            if (Overlay != null) Overlay.Close();
+            if (Alive(Overlay)) Overlay.Close();
         }
 
         void ShowDialog(BookmarkDialogRequest request) {
@@ -310,7 +340,8 @@ namespace YAFE.UI {
 
         void DropPreview() {
             if (preview == null) return;
-            if (Overlay != null && Overlay.Dialog != null && Overlay.Dialog.IsOpen) Overlay.Dialog.SetPicture(null);
+            var dialog = Alive(Overlay) ? Overlay.Dialog : null;
+            if (Alive(dialog) && dialog.IsOpen) dialog.SetPicture(null);
             Destroy(preview);
             preview = null;
         }
@@ -318,7 +349,7 @@ namespace YAFE.UI {
         void CancelSave() {
             saveState = null;
             DropPreview();
-            if (returnToList && Overlay != null) Overlay.Refresh(Store);
+            if (returnToList && Alive(Overlay)) Overlay.Refresh(Store);
             returnToList = false;
         }
 
@@ -352,7 +383,7 @@ namespace YAFE.UI {
             }
             bool stored = Persist();
             if (stored) Notify("Saved bookmark '" + BookmarkText.ForDisplay(b.name) + "'.", true, !returnToList);
-            if (returnToList && Overlay != null) {
+            if (returnToList && Alive(Overlay)) {
                 Overlay.ShowList(BookmarkOverlay.Tab.Mine, Store);
             }
             returnToList = false;
@@ -393,7 +424,7 @@ namespace YAFE.UI {
             if (thumb.Length == 0 || !Store.SetThumb(id, thumb)) return;
             Debug.Log("[Bookmarks] picture added to " + id);
             Persist();
-            if (Overlay != null) Overlay.Refresh(Store);
+            if (Alive(Overlay)) Overlay.Refresh(Store);
         }
 
         // ---- open, rename, delete ----
@@ -433,7 +464,7 @@ namespace YAFE.UI {
                 onConfirm = text => {
                     if (!Store.Rename(id, text)) return; // an empty name: the old name stays
                     if (Persist()) Notify("Renamed the bookmark to '" + BookmarkText.ForDisplay(Store.Find(id).name) + "'.", true, false);
-                    if (Overlay != null) Overlay.Refresh(Store);
+                    if (Alive(Overlay)) Overlay.Refresh(Store);
                 }
             });
         }
@@ -452,7 +483,7 @@ namespace YAFE.UI {
                     if (!Store.Delete(id)) return;
                     if (pendingId == id) pendingId = null;
                     if (Persist()) Notify("Deleted bookmark '" + name + "'.", true, false);
-                    if (Overlay != null) Overlay.Refresh(Store);
+                    if (Alive(Overlay)) Overlay.Refresh(Store);
                 }
             });
         }
@@ -491,9 +522,11 @@ namespace YAFE.UI {
         }
 
         void ShowToast(string text) {
-            if (ResponsiveLayout.Instance == null || ResponsiveCanvas.Instance == null || !EnsureOverlay()) return;
+            if (!EnsureOverlay()) return;
+            if (Overlay.ShowToast(text)) return;   // the shell shows its own message
+            if (ResponsiveLayout.Instance == null || ResponsiveCanvas.Instance == null || ugui == null) return;
             if (toast == null) {
-                toast = UIFactory.CreateRect("YAFE Bookmarks Toast", Overlay.Root.parent);
+                toast = UIFactory.CreateRect("YAFE Bookmarks Toast", ugui.Root.parent);
                 UIFactory.AddImage(toast, UIStyle.Ground, style.uiSprite, false);
                 var edge = UIFactory.CreateRect("Edge", toast);
                 UIFactory.Stretch(edge);
@@ -564,7 +597,7 @@ namespace YAFE.UI {
                 CloseOverlay();
                 return;
             }
-            var dialog = Overlay.Dialog;
+            var dialog = Surface.Dialog;
             if (UnityEngine.Input.GetKeyDown(KeyCode.Escape)) {
                 // The Escape key that closed a dialog in this frame does not close the list too.
                 if (dialog.IsOpen) dialog.Cancel();
@@ -589,7 +622,7 @@ namespace YAFE.UI {
             if (rc == null || layout == null) return;
             var m = layout.Current;
             if (rc.Version == layoutVersion && Mathf.Approximately(m.font, layoutFont) && Mathf.Approximately(m.touch, layoutTouch)) return;
-            Overlay.Layout();
+            Surface.Layout();
             RememberLayout();
         }
 
@@ -630,10 +663,10 @@ namespace YAFE.UI {
 
         // ---- remote control (browser check and tests; SendMessage takes one argument at most) ----
 
-        public void DialogSetText(string text) { if (DialogOpen) Overlay.Dialog.SetText(text); }
-        public void DialogConfirm() { if (DialogOpen) Overlay.Dialog.Confirm(); }
-        public void DialogCancel() { if (DialogOpen) Overlay.Dialog.Cancel(); }
-        public void DialogChoose(int choice) { if (DialogOpen) Overlay.Dialog.Choose(choice); }
+        public void DialogSetText(string text) { if (DialogOpen) Surface.Dialog.SetText(text); }
+        public void DialogConfirm() { if (DialogOpen) Surface.Dialog.Confirm(); }
+        public void DialogCancel() { if (DialogOpen) Surface.Dialog.Cancel(); }
+        public void DialogChoose(int choice) { if (DialogOpen) Surface.Dialog.Choose(choice); }
 
         string IdAt(int index) {
             return index >= 0 && index < Store.Count ? Store.Items[index].id : null;
@@ -656,7 +689,7 @@ namespace YAFE.UI {
         public void DumpState() {
             var layout = ResponsiveLayout.Instance;
             var d = new StateDump {
-                count = Store.Count, saved = SavedCount, rows = Overlay != null ? Overlay.RowCount : 0,
+                count = Store.Count, saved = SavedCount, rows = Surface != null ? Surface.RowCount : 0,
                 overlay = OverlayOpen, list = ListOpen, dialog = DialogOpen, pending = ThumbnailPending,
                 focused = DialogFieldFocused, prompt = TextPromptForPlatform() != null,
                 touch = ResponsiveCanvas.Instance != null && ResponsiveCanvas.Instance.IsTouch,

@@ -81,7 +81,8 @@ namespace YAFE.UI.Toolkit {
         public static bool TryParse(string text, out float v) {
             v = 0f;
             if (string.IsNullOrWhiteSpace(text)) return false;
-            string t = text.Trim().Replace(',', '.').Replace('\u2212', '-');
+            // Units of the shown value ("196°", "35 %") may stay in the text.
+            string t = text.Trim().TrimEnd('%', '\u00B0', ' ').Replace(',', '.').Replace('\u2212', '-');
             return float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !float.IsNaN(v) && !float.IsInfinity(v);
         }
 
@@ -311,6 +312,7 @@ namespace YAFE.UI.Toolkit {
             this.name = name;
             isDelayed = true;
             selectAllOnFocus = true;
+            selectAllOnMouseUp = true;   // a click selects the value: typing replaces it
             AddToClassList("tk-vfield");
             this.RegisterValueChangedCallback(e => Submit?.Invoke(e.newValue));
             RegisterCallback<KeyDownEvent>(e => {
@@ -358,6 +360,7 @@ namespace YAFE.UI.Toolkit {
         readonly bool grid;
         readonly VisualElement items;
         readonly List<VisualElement> cells = new List<VisualElement>();
+        readonly List<int> cellIndex = new List<int>();   // the choice index of each cell (display order)
         string signature;
         public Action<int> OnPick;
         ScrollView strip;
@@ -389,16 +392,25 @@ namespace YAFE.UI.Toolkit {
             }
         }
 
-        // Rebuilds the cells when the choices change.
-        public void SetChoices(IList<string> choices, Func<int, string, Texture> picture, Func<string, string> shortName) {
+        // Rebuilds the cells when the choices change. rank: the display rank of a choice (lower first, equal ranks
+        // keep the list order); null keeps the list order. OnPick and Select use the choice index.
+        public void SetChoices(IList<string> choices, Func<int, string, Texture> picture, Func<string, string> shortName, Func<string, int> rank = null) {
             string sig = choices == null ? "" : string.Join("\n", choices);
             if (sig == signature) return;
             signature = sig;
             items.Clear();
             cells.Clear();
+            cellIndex.Clear();
             selected = -1;
             if (choices == null) return;
-            for (int i = 0; i < choices.Count; i++) {
+            var order = new List<int>();
+            for (int i = 0; i < choices.Count; i++) order.Add(i);
+            if (rank != null) {
+                var keys = new long[choices.Count];
+                for (int i = 0; i < choices.Count; i++) keys[i] = (long)rank(choices[i]) * 100000L + i;
+                order.Sort((a, b) => keys[a].CompareTo(keys[b]));
+            }
+            foreach (int i in order) {
                 int index = i;
                 string text = shortName != null ? shortName(choices[i]) : choices[i];
                 var cell = Tk.El(name + " " + text, grid ? "tk-type" : "tk-swatch");
@@ -412,14 +424,19 @@ namespace YAFE.UI.Toolkit {
                 Tk.OnClick(cell, () => OnPick?.Invoke(index));
                 items.Add(cell);
                 cells.Add(cell);
+                cellIndex.Add(index);
             }
             SizeCells();
         }
 
+        // The choices in display order (tests and checks).
+        public IList<int> DisplayOrder { get { return cellIndex; } }
+
         public void Select(int index) {
-            for (int i = 0; i < cells.Count; i++) cells[i].EnableInClassList("tk-sel", i == index);
-            if (index == selected) return;
-            selected = index;
+            int cell = cellIndex.IndexOf(index);
+            for (int i = 0; i < cells.Count; i++) cells[i].EnableInClassList("tk-sel", i == cell);
+            if (cell == selected) return;
+            selected = cell;
             if (strip == null) return;
             // The strip shows the selected swatch (it may be past the right edge).
             scrollPending = true;

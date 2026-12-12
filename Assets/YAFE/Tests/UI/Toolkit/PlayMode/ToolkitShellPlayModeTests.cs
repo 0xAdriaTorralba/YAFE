@@ -13,7 +13,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
 
     // The UI Toolkit shell ([43] phase 2b, milestone 1) in the running scene: the switch, the layout per size class
     // and the sheet detents. The shell lives in Assembly-CSharp, so it is reached by reflection.
-    public class ToolkitShellPlayModeTests {
+    public partial class ToolkitShellPlayModeTests {
 
         const string SceneName = "FractalsUIScene";
         const string ShellObject = "YAFE Toolkit Shell";
@@ -21,8 +21,17 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
         const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         const BindingFlags AnyStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
 
+        string bookmarkDir, savedPalettes;
+
         [SetUp]
         public void SetUp() {
+            // Bookmarks go to a temporary directory; the saved palettes of this machine come back after the test.
+            bookmarkDir = System.IO.Path.Combine(Application.temporaryCachePath, "yafe-tk-tests-" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(bookmarkDir);
+            SetStatic(AppType("YAFE.UI.BookmarkController"), "DirectoryOverride", bookmarkDir);
+            SetStatic(AppType("YAFE.UI.BookmarkController"), "TextPrompt", null);
+            savedPalettes = PlayerPrefs.HasKey(PaletteStore.PrefKey) ? PlayerPrefs.GetString(PaletteStore.PrefKey) : null;
+            PlayerPrefs.DeleteKey(PaletteStore.PrefKey);
             YafePrefs.DeleteAll();
             PlayerPrefs.SetInt(WelcomeKey, 1);   // the welcome has its own tests
             ViewLinkBridge.SetStartupHash(null);
@@ -41,6 +50,13 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedTouch", null);
             YafePrefs.DeleteAll();
             ViewLinkBridge.SetStartupHash(null);
+            SetStatic(AppType("YAFE.UI.BookmarkController"), "DirectoryOverride", null);
+            SetStatic(AppType("YAFE.UI.BookmarkController"), "TextPrompt", null);
+            try { System.IO.Directory.Delete(bookmarkDir, true); } catch (Exception) { }
+            if (savedPalettes != null) PlayerPrefs.SetString(PaletteStore.PrefKey, savedPalettes);
+            else PlayerPrefs.DeleteKey(PaletteStore.PrefKey);
+            PlayerPrefs.Save();
+            PaletteStore.Instance.Reload();
         }
 
         // ---- helpers ----

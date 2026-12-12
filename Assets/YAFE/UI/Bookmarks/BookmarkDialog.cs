@@ -25,7 +25,7 @@ namespace YAFE.UI {
 
     // One dialog for the bookmark list: save (name, picture, view choice), rename, delete and messages.
     // It is a layer over the list; a tap outside the dialog cancels it.
-    public class BookmarkDialog : MonoBehaviour {
+    public class BookmarkDialog : MonoBehaviour, IBookmarkDialogView {
         // Token colours (UIStyle); the names stay for the code that uses them.
         public static readonly Color Danger = UIStyle.Danger;
         static readonly Color DangerHover = UIStyle.DangerHover;
@@ -40,7 +40,7 @@ namespace YAFE.UI {
 
         // Text entry through a function: (title, current text) gives the new text, or null for "no change".
         // Used on phones in the browser: there the function is the dialog of the browser (window.prompt).
-        public Func<string, string, string> Prompt;
+        public Func<string, string, string> Prompt { get; set; }
 
         public bool IsOpen { get { return request != null; } }
         public BookmarkDialogRequest Request { get { return request; } }
