@@ -151,6 +151,9 @@ namespace YAFE.UI.Toolkit {
             box.style.minWidth = minWidth;
             box.Add(field);
             var catcher = Tk.El(field.name + " Prompt", "tk-catcher");
+            // The box is 30 pt high; the tap area reaches 44 pt (the row has the room).
+            catcher.style.top = -7f;
+            catcher.style.bottom = -7f;
             Tk.OnClick(catcher, () => {
                 if (!PaletteFiles.UsesPrompt) return;
                 string answer = PaletteFiles.Prompt(message, current());
@@ -183,6 +186,7 @@ namespace YAFE.UI.Toolkit {
                 if (paletteSession.Status.Length == 0) paletteSession.Say((Touch ? "Tap" : "Click") + " the gradient to add a colour stop. Drag a stop to move it.", false);
             }
             Panel = ShellPanel.Palette;
+            if (!wasOpen) SheetDetent = Detent.Medium;   // the 64 % sheet, also after the large library sheet
             Immersive = false;
             CloseMenu();
             paletteShown = -1;
@@ -358,7 +362,8 @@ namespace YAFE.UI.Toolkit {
 
         // ---- show ----
 
-        void LayoutPalette(VisualElement head, VisualElement body, bool on, float sab) {
+        // sar: the right inset of a side panel (iPhone landscape): the footer keeps its buttons inside the safe area.
+        void LayoutPalette(VisualElement head, VisualElement body, bool on, float sab, float sar = 0f) {
             if (!on) {
                 foreach (var e in new[] { paletteHead, (VisualElement)paletteScroll, paletteFoot }) if (e.parent != null) e.RemoveFromHierarchy();
                 return;
@@ -367,6 +372,7 @@ namespace YAFE.UI.Toolkit {
             if (paletteScroll.parent != body) body.Add(paletteScroll);
             if (paletteFoot.parent != body) body.Add(paletteFoot);
             paletteFoot.style.paddingBottom = 12f + sab;
+            paletteFoot.style.paddingRight = 16f + sar;
             paletteShown = -1;
             SyncPalette();
         }

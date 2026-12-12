@@ -653,7 +653,14 @@ namespace YAFE.UI.Toolkit {
                 safe = new[] { SafePt.xMin, SafePt.yMin, SafePt.width, SafePt.height },
                 targets = targets.ToArray(), texts = texts.ToArray()
             };
-            Debug.Log("[Toolkit] targets " + JsonUtility.ToJson(d));
+            // The browser console cuts a log line at about 8 KB: a long dump comes in parts
+            // ("[Toolkit] targets-part <i> <n> <text>"), joined by the checks.
+            string json = JsonUtility.ToJson(d);
+            const int part = 6000;
+            if (json.Length <= part) { Debug.Log("[Toolkit] targets " + json); return; }
+            int n = (json.Length + part - 1) / part;
+            for (int i = 0; i < n; i++)
+                Debug.Log("[Toolkit] targets-part " + (i + 1) + " " + n + " " + json.Substring(i * part, Mathf.Min(part, json.Length - i * part)));
         }
 
         static bool InScroll(VisualElement e) {

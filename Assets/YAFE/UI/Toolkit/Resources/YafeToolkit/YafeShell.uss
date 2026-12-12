@@ -348,3 +348,4 @@ Label { padding: 0; margin: 0; white-space: nowrap; }
 .tk-export > .tk-btn-go { margin-top: 20px; margin-bottom: 0; }
 .tk-enote { font-size: var(--fs-s); color: var(--text2); white-space: normal; margin-top: 10px; }
 .tk-note { font-size: var(--fs-s); color: var(--text2); white-space: normal; margin: 4px 0 4px 0; }
+.tk-pfoot > .tk-btn { flex-shrink: 0; }

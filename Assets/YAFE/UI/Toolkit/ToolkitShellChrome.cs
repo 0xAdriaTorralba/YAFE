@@ -472,7 +472,7 @@ namespace YAFE.UI.Toolkit {
             }
             LayoutLibraryCompact(open && lib, sab);
             LayoutExport(sheetBody, open && export);
-            LayoutPalette(sheetHead, sheetBody, open && pal, land ? 0f : sab);
+            LayoutPalette(sheetHead, sheetBody, open && pal, sab, land ? sar : 0f);   // the side panel reaches the bottom edge too
             Tk.SetShown(sheetHead, Panel != ShellPanel.Welcome);   // the welcome has no tabs and no close (mockup i)
             LayoutWelcome(true, H, sab, sat, sar, land);
 
@@ -480,9 +480,11 @@ namespace YAFE.UI.Toolkit {
             Tk.SetShown(hud, hudShown);
             Tk.Place(hud, 12f + sal, null, 12f + sar, tb + sab + 12f);
             bool d3 = page == YafePage.Gpu3D;
-            Tk.SetShown(pip, !d3 && Panel != ShellPanel.Welcome);
-            Tk.SetShown(rotateCompact, d3);
             float pipSize = land ? 88f : 104f;
+            // A tall sheet (export on a small phone, the large detent) leaves no room for the PiP above it.
+            bool pipRoom = !open || land || H - SheetHeightFor(Panel, H, sat, sab) - pipSize - 12f >= sat + 56f;
+            Tk.SetShown(pip, !d3 && Panel != ShellPanel.Welcome && pipRoom);
+            Tk.SetShown(rotateCompact, d3);
             pip.style.width = pipSize;
             pip.style.height = pipSize;
             pip.style.marginLeft = 12f;
