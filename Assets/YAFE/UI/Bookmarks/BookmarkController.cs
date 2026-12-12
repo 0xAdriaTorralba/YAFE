@@ -102,7 +102,7 @@ namespace YAFE.UI {
 
         static void OnSceneLoaded(Scene scene, LoadSceneMode mode) {
             if (Instance != null) return;
-            if (FindObjectOfType<TabGroupMain>(true) == null) return; // only the app scene
+            if (FindFirstObjectByType<TabGroupMain>(FindObjectsInactive.Include) == null) return; // only the app scene
             RegisterRows();
             new GameObject(ObjectName).AddComponent<BookmarkController>();
         }

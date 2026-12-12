@@ -429,7 +429,7 @@ namespace YAFE.UI {
                     trt.localScale = Vector3.one;
                     UIStyle.Type(title, style, m.font, on ? UIStyle.TextPrimary : UIStyle.TextSecondary, on);
                     title.alignment = TextAlignmentOptions.Center;
-                    title.enableWordWrapping = false;
+                    title.textWrappingMode = TextWrappingModes.NoWrap;
                     title.overflowMode = TextOverflowModes.Ellipsis;
                     string full = original.TextOf(title);
                     float room = w - 2f * Mathf.Round(UIStyle.Space2 * pt);
@@ -528,7 +528,7 @@ namespace YAFE.UI {
                 t.fontSizeMax = size;
                 t.fontSizeMin = Mathf.Max(10f, size * 0.6f);
                 t.alignment = TextAlignmentOptions.MidlineRight;
-                t.enableWordWrapping = false;
+                t.textWrappingMode = TextWrappingModes.NoWrap;
             }
         }
 
@@ -633,7 +633,7 @@ namespace YAFE.UI {
                 var t = title.GetComponent<TextMeshProUGUI>();
                 if (t != null) {
                     original.Save(t);
-                    t.enableWordWrapping = portrait;
+                    t.textWrappingMode = portrait ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
                     t.enableAutoSizing = true;
                     t.fontSizeMax = portrait ? 90f : 64f;
                     t.fontSizeMin = Mathf.Min(t.fontSizeMax, Mathf.Max(28f, bodyText));
@@ -668,7 +668,7 @@ namespace YAFE.UI {
                     var t = txt.GetComponent<TextMeshProUGUI>();
                     if (t != null) {
                         original.Save(t);
-                        t.enableWordWrapping = true;
+                        t.textWrappingMode = TextWrappingModes.Normal;
                         t.enableAutoSizing = true;
                         t.fontSizeMax = 38f;
                         t.fontSizeMin = Mathf.Min(38f, bodyText);
@@ -737,7 +737,7 @@ namespace YAFE.UI {
                     var t = txt.GetComponent<TextMeshProUGUI>();
                     if (t != null) {
                         original.Save(t);
-                        t.enableWordWrapping = true;
+                        t.textWrappingMode = TextWrappingModes.Normal;
                         t.enableAutoSizing = true;
                         t.fontSizeMax = 31f;
                         t.fontSizeMin = Mathf.Min(31f, bodyText);
@@ -788,7 +788,7 @@ namespace YAFE.UI {
             if (t == null || texts.ContainsKey(t)) return;
             texts[t] = new TextState {
                 size = t.fontSize, min = t.fontSizeMin, max = t.fontSizeMax, auto = t.enableAutoSizing,
-                wrap = t.enableWordWrapping, align = t.alignment, overflow = t.overflowMode, text = t.text
+                wrap = t.textWrappingMode != TextWrappingModes.NoWrap, align = t.alignment, overflow = t.overflowMode, text = t.text
             };
         }
 
@@ -819,7 +819,7 @@ namespace YAFE.UI {
             t.fontSizeMin = s.min;
             t.fontSizeMax = s.max;
             t.fontSize = s.size;
-            t.enableWordWrapping = s.wrap;
+            t.textWrappingMode = s.wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
             t.alignment = s.align;
             t.overflowMode = s.overflow;
         }

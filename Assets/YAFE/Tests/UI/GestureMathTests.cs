@@ -176,5 +176,20 @@ namespace YAFE.Tests.UI {
             Assert.AreNotEqual(1f, GestureMath.PinchFactor(Vector2.zero, new Vector2(12, 0), Vector2.zero, new Vector2(24, 0), 8f));
             Assert.AreEqual(1f, GestureMath.PinchFactor(Vector2.zero, new Vector2(12, 0), Vector2.zero, new Vector2(24, 0), 16f));
         }
+
+        [Test]
+        public void StartsThisFrame_AcceptsAFingerThatArrivesWithoutBegan() {
+            Assert.IsTrue(GestureMath.StartsThisFrame(TouchPhase.Began, false, false));
+            Assert.IsTrue(GestureMath.StartsThisFrame(TouchPhase.Began, true, true));
+            // Unity 6000.7 WebGL: second finger of a two-finger touchstart, first seen as Moved.
+            Assert.IsTrue(GestureMath.StartsThisFrame(TouchPhase.Moved, false, true));
+            Assert.IsTrue(GestureMath.StartsThisFrame(TouchPhase.Stationary, false, true));
+            // A lone finger that began elsewhere is not taken over.
+            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Moved, false, false));
+            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Moved, true, true));
+            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Stationary, true, true));
+            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Ended, false, true));
+            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Canceled, false, true));
+        }
     }
 }

@@ -134,7 +134,7 @@ namespace YAFE.Compute.Tests {
         }
 
         static Component Find(string typeName) {
-            var found = UnityEngine.Object.FindObjectsOfType(AppType(typeName), true);
+            var found = UnityEngine.Object.FindObjectsByType(AppType(typeName), FindObjectsInactive.Include, FindObjectsSortMode.None);
             Assert.IsNotEmpty(found, typeName + " not found in the scene");
             return (Component)found[0];
         }
@@ -221,7 +221,7 @@ namespace YAFE.Compute.Tests {
 
         // An active object of the scene with this name (the options rows are made at runtime).
         static GameObject FindActive(string name) {
-            foreach (var t in UnityEngine.Object.FindObjectsOfType<Transform>()) {
+            foreach (var t in UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)) {
                 if (t.name == name && t.gameObject.activeInHierarchy) return t.gameObject;
             }
             return null;

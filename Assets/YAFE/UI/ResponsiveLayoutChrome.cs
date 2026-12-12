@@ -100,7 +100,7 @@ namespace YAFE.UI {
                 UIFactory.AddImage(chip3D, UIStyle.Scrim, style.uiSprite, false);
                 chip3DText = UIFactory.CreateText("Text", chip3D, "", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
                 UIFactory.Stretch(chip3DText.rectTransform);
-                chip3DText.enableWordWrapping = false;
+                chip3DText.textWrappingMode = TextWrappingModes.NoWrap;
             }
             if (welcomePage != null) SkinWelcome(welcomePage);
         }
@@ -219,10 +219,10 @@ namespace YAFE.UI {
             var text = logs.Find("Text Logs");
             if (text != null) UIFactory.SetHidden(text.gameObject, true);
             bar.message = UIFactory.CreateText("Status Message", logs, "", style, 16f, UIStyle.TextSecondary, TextAlignmentOptions.MidlineLeft);
-            bar.message.enableWordWrapping = false;
+            bar.message.textWrappingMode = TextWrappingModes.NoWrap;
             bar.message.overflowMode = TextOverflowModes.Ellipsis;
             bar.readout = UIFactory.CreateText("Status Readout", logs, "", style, 16f, UIStyle.TextSecondary, TextAlignmentOptions.MidlineRight);
-            bar.readout.enableWordWrapping = false;
+            bar.readout.textWrappingMode = TextWrappingModes.NoWrap;
             bar.readout.overflowMode = TextOverflowModes.Overflow;
             bar.iterations = Find<Slider>(page, "Max Iterations Slider");
             bar.parallel = Find<Toggle>(page, "Parallel Toggle");
@@ -263,7 +263,7 @@ namespace YAFE.UI {
                 infoText.color = UIStyle.TextSecondary;
                 // One line in the scene's composition: the body font is a little wider than the scene's font,
                 // and the last word wrapped alone. Phone layouts set their own size and wrap (LayoutWelcome).
-                infoText.enableWordWrapping = false;
+                infoText.textWrappingMode = TextWrappingModes.NoWrap;
                 infoText.enableAutoSizing = true;
                 infoText.fontSizeMax = infoText.fontSize;
                 infoText.fontSizeMin = Mathf.Round(infoText.fontSize * 0.75f);
@@ -412,7 +412,7 @@ namespace YAFE.UI {
             chip3D.sizeDelta = new Vector2(Mathf.Max(chip3D.sizeDelta.x, h * 3f), h);
             chip3D.localScale = Vector3.one;
             UIStyle.Type(chip3DText, style, m.logFont, UIStyle.TextPrimary);
-            chip3DText.enableWordWrapping = false;
+            chip3DText.textWrappingMode = TextWrappingModes.NoWrap;
             chip3DText.overflowMode = TextOverflowModes.Overflow;
             nextReadout = 0f;
         }

@@ -40,7 +40,7 @@ namespace YAFE.UI {
                 var button = seg.gameObject.AddComponent<YafeButton>();
                 var label = UIFactory.CreateText("Label", seg, names[i], style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
                 UIFactory.Stretch(label.rectTransform);
-                label.enableWordWrapping = false;
+                label.textWrappingMode = TextWrappingModes.NoWrap;
                 button.Setup(bg, label, YafeButton.Kind.Quiet, style);
                 button.onClick.AddListener(() => c.Select((ViewChoice)index, true));
                 Tooltip.Attach(seg.gameObject, "Show the " + names[i] + " view");

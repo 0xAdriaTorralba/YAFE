@@ -372,7 +372,7 @@ namespace YAFE.UI {
             previewImage.raycastTarget = false;
 
             statusText = MakeText("Palette Status", "", TextAlignmentOptions.MidlineLeft);
-            statusText.enableWordWrapping = true;
+            statusText.textWrappingMode = TextWrappingModes.Normal;
 
             saveButton = MakeButton("Palette Save Button", "Save", Save, true);
             revertButton = MakeButton("Palette Revert Button", "Revert", () => { Session.Revert(); Refresh(false); });
@@ -398,7 +398,7 @@ namespace YAFE.UI {
         TextMeshProUGUI MakeText(string name, string text, TextAlignmentOptions align) {
             var t = UIFactory.CreateText(name, content, text, style, font, PaletteEditorStyle.Text, align);
             t.enableAutoSizing = true;
-            t.enableWordWrapping = false;
+            t.textWrappingMode = TextWrappingModes.NoWrap;
             t.overflowMode = TextOverflowModes.Ellipsis;
             return t;
         }
@@ -455,7 +455,7 @@ namespace YAFE.UI {
             var field = go.GetComponent<TMP_InputField>();
             foreach (var t in go.GetComponentsInChildren<TextMeshProUGUI>(true)) {
                 t.alignment = TextAlignmentOptions.MidlineLeft;
-                t.enableWordWrapping = false;
+                t.textWrappingMode = TextWrappingModes.NoWrap;
             }
             var ph = field.placeholder as TextMeshProUGUI;
             if (ph != null) ph.text = placeholder;

@@ -133,7 +133,7 @@ namespace YAFE.Verify {
         }
 
         static void SelectTab(int index) {
-            var group = UnityEngine.Object.FindObjectOfType<TabGroupMain>();
+            var group = UnityEngine.Object.FindFirstObjectByType<TabGroupMain>();
             if (group == null) throw new Exception("TabGroupMain not found");
             if (index == 0) {
                 if (group.selectedTab != null) group.OnTabSelected(group.selectedTab); // deselect -> welcome page

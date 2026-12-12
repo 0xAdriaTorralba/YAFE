@@ -61,7 +61,7 @@ Find the Final Degree Project memory [here](http://diposit.ub.edu/dspace/handle/
 
 ## Development setup
 
-Clone this repository and open the folder with Unity 2021.3.17f1 (the version in `ProjectSettings/ProjectVersion.txt`). Unity creates the `Library/` folder on the first import; it is not part of the repository.
+Clone this repository and open the folder with Unity 6000.7.0f1 (the version in `ProjectSettings/ProjectVersion.txt`). Install the WebGL Build Support module; the iOS app also needs iOS Build Support. Unity creates the `Library/` folder on the first import; it is not part of the repository.
 
 The old `YAFE.unitypackage` export from 2023 is no longer in the repository. It is still in the Git history (commit `73880e3` and earlier).
 

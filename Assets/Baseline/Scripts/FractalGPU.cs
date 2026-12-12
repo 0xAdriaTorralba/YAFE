@@ -50,7 +50,7 @@ public abstract class FractalGPU : Fractal
     private void ShareWithRenderers(Material shared, Material runtime){
         if (shared == null || shared == image.defaultMaterial) return;
         sceneMaterial = shared;
-        foreach (Renderer r in FindObjectsOfType<Renderer>(true)){
+        foreach (Renderer r in FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None)){
             Material[] mats = r.sharedMaterials;
             bool changed = false;
             for (int i = 0; i < mats.Length; i++){

@@ -206,7 +206,7 @@ namespace YAFE.GPU.PlayModeTests {
             yield return Frames(30);
 
             RawImage target = null;
-            foreach (RawImage img in UnityEngine.Object.FindObjectsOfType<RawImage>()) {
+            foreach (RawImage img in UnityEngine.Object.FindObjectsByType<RawImage>(FindObjectsSortMode.None)) {
                 if (img.CompareTag("Mandelbulb")) target = img;
             }
             Assert.IsNotNull(target, "RawImage tagged Mandelbulb");
@@ -386,7 +386,7 @@ namespace YAFE.GPU.PlayModeTests {
             ClickTab("Canvas/Tab Area/Tab 3 - Main");
             yield return Frames(60);
             Component raymarch = null;
-            foreach (Camera c in UnityEngine.Object.FindObjectsOfType<Camera>()) {
+            foreach (Camera c in UnityEngine.Object.FindObjectsByType<Camera>(FindObjectsSortMode.None)) {
                 Component r = c.GetComponent("RaymarchController");
                 if (r != null && c.isActiveAndEnabled) raymarch = r;
             }

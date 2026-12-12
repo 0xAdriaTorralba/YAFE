@@ -63,10 +63,10 @@ public class FractalParametersListenerGPU : MonoBehaviour
         inputFieldDegree = FindScoped<TMP_InputField>("InputFieldDegree");
         inputFieldDetail = FindScoped<TMP_InputField>("InputFieldDetail");
 
-        fractalMandelbrot = FindObjectOfType<MandelbrotGPU>(true);
-        fractalJulia = FindObjectOfType<JuliaGPU>(true);
+        fractalMandelbrot = FindFirstObjectByType<MandelbrotGPU>(FindObjectsInactive.Include);
+        fractalJulia = FindFirstObjectByType<JuliaGPU>(FindObjectsInactive.Include);
 
-        interfaceController = FindObjectOfType<InterfaceControllerGPU>(true);
+        interfaceController = FindFirstObjectByType<InterfaceControllerGPU>(FindObjectsInactive.Include);
 
         // Fill the existing dropdowns from the catalog before listening to them.
         PopulateDropdown(dropdownFamily, FractalCatalog.FamilyNames(), fractalMandelbrot.Settings.family);

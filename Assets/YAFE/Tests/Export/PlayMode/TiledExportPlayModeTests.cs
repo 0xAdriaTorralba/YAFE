@@ -111,7 +111,7 @@ namespace YAFE.Export.PlayModeTests {
         }
 
         static Component Listener3D() {
-            foreach (Button b in UnityEngine.Object.FindObjectsOfType<Button>(true)) {
+            foreach (Button b in UnityEngine.Object.FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
                 Component c = b.GetComponent("ExportListener3DScene");
                 if (c != null && b.gameObject.scene.IsValid()) {
                     Assert.IsTrue(b.gameObject.activeInHierarchy, "3D Save Button must be active");
@@ -679,7 +679,7 @@ namespace YAFE.Export.PlayModeTests {
         // ---------------------------------------------------------------- 3D
 
         static Component ActiveRaymarch() {
-            foreach (Camera c in UnityEngine.Object.FindObjectsOfType<Camera>()) {
+            foreach (Camera c in UnityEngine.Object.FindObjectsByType<Camera>(FindObjectsSortMode.None)) {
                 Component r = c.GetComponent("RaymarchController");
                 if (r != null && c.isActiveAndEnabled) return r;
             }
@@ -688,7 +688,7 @@ namespace YAFE.Export.PlayModeTests {
         }
 
         static RawImage MandelbulbImage() {
-            foreach (RawImage img in UnityEngine.Object.FindObjectsOfType<RawImage>()) {
+            foreach (RawImage img in UnityEngine.Object.FindObjectsByType<RawImage>(FindObjectsSortMode.None)) {
                 if (img.CompareTag("Mandelbulb")) return img;
             }
             Assert.Fail("no RawImage tagged Mandelbulb");
@@ -699,7 +699,7 @@ namespace YAFE.Export.PlayModeTests {
         static IEnumerator Open3DStill() {
             yield return OpenPage("Canvas/Tab Area/Tab 3 - Main", 60);
             Toggle rotation = null;
-            foreach (Toggle t in UnityEngine.Object.FindObjectsOfType<Toggle>(true)) {
+            foreach (Toggle t in UnityEngine.Object.FindObjectsByType<Toggle>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
                 if (t.name == "Automatic Cam Toggle" && t.gameObject.scene.IsValid()) rotation = t;
             }
             Assert.IsNotNull(rotation, "Automatic Cam Toggle");

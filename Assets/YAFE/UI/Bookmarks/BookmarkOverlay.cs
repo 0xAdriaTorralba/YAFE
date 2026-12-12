@@ -87,7 +87,7 @@ namespace YAFE.UI {
             header = UIFactory.CreateRect("Header", card);
             titleText = UIFactory.CreateText("Title", header, "Bookmarks", style, 20f, UIStyle.TextPrimary);
             UIStyle.Type(titleText, style, 20f, UIStyle.TextPrimary, true);
-            titleText.enableWordWrapping = false;
+            titleText.textWrappingMode = TextWrappingModes.NoWrap;
             var close = UIFactory.CreateIconButton("Close", header, BookmarkIcons.Close(), null, style, Close);
             BookmarkDialog.NoNavigation(close);
             BookmarkDialog.Settle(close);
@@ -104,7 +104,7 @@ namespace YAFE.UI {
                 var button = seg.gameObject.AddComponent<YafeButton>();
                 var label = UIFactory.CreateText("Label", seg, "", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
                 UIFactory.Stretch(label.rectTransform, 6f, 0f, 6f, 0f);
-                label.enableWordWrapping = false;
+                label.textWrappingMode = TextWrappingModes.NoWrap;
                 button.Setup(bg, label, YafeButton.Kind.Quiet, style);
                 BookmarkDialog.NoNavigation(button);
                 button.onClick.AddListener(() => SelectTab(tab));
@@ -152,7 +152,7 @@ namespace YAFE.UI {
             saveLabel = UIFactory.CreateText("Label", saveRt, "Save this view", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
             UIFactory.Stretch(saveLabel.rectTransform, 8f, 0f, 8f, 0f);
             UIStyle.Type(saveLabel, style, 16f, UIStyle.TextPrimary, true);
-            saveLabel.enableWordWrapping = false;
+            saveLabel.textWrappingMode = TextWrappingModes.NoWrap;
 
             Dialog = BookmarkDialog.Create(root, style);
             Dialog.Finished += OnDialogFinished;

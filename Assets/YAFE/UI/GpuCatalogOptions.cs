@@ -96,7 +96,7 @@ namespace YAFE.UI {
         public static RaymarchController ActiveRaymarch(Transform root) {
             RaymarchController fallback = null;
             var all = root != null ? root.GetComponentsInChildren<RaymarchController>(true)
-                                   : UnityEngine.Object.FindObjectsOfType<RaymarchController>(true);
+                                   : UnityEngine.Object.FindObjectsByType<RaymarchController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             foreach (var c in all) {
                 if (c == null) continue;
                 if (c.isActiveAndEnabled) return c;

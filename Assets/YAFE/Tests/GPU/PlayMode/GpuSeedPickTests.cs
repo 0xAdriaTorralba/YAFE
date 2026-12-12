@@ -59,7 +59,7 @@ namespace YAFE.GPU.PlayModeTests {
 
             // The gesture input of the Mandelbrot GPU view and its view target.
             object target = null;
-            foreach (UnityEngine.Object g in UnityEngine.Object.FindObjectsOfType(gestureType)) {
+            foreach (UnityEngine.Object g in UnityEngine.Object.FindObjectsByType(gestureType, FindObjectsSortMode.None)) {
                 object t = gestureType.GetField("target", Any).GetValue(g);
                 if (t != null && t.GetType().Name == "GpuViewTarget" && (bool)t.GetType().GetProperty("IsMandelbrot").GetValue(t)) {
                     target = t;

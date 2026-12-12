@@ -100,7 +100,7 @@ namespace YAFE.Tests.UI.PlayMode {
         }
 
         static Component Find(string typeName) {
-            var found = UnityEngine.Object.FindObjectsOfType(SceneType(typeName), true);
+            var found = UnityEngine.Object.FindObjectsByType(SceneType(typeName), FindObjectsInactive.Include, FindObjectsSortMode.None);
             Assert.IsNotEmpty(found, typeName + " not found in the scene");
             return (Component)found[0];
         }
@@ -241,7 +241,7 @@ namespace YAFE.Tests.UI.PlayMode {
         // The row is found also when the panel is closed, as on a phone at the start.
         Button OptionButton(string label) {
             string panel = "Options " + ActivePage();
-            foreach (var t in UnityEngine.Object.FindObjectsOfType<RectTransform>(true)) {
+            foreach (var t in UnityEngine.Object.FindObjectsByType<RectTransform>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
                 if (t.name != "Button " + label) continue;
                 bool inPanel = false;
                 for (Transform a = t.parent; a != null && !inPanel; a = a.parent) inPanel = a.name == panel;
