@@ -152,6 +152,7 @@ namespace YAFE.UI.Toolkit {
             leftSep = Tk.Pass("Sep", "tk-sep");
             islandLeft.Add(leftSep);
             pagesSeg = new TkSegmented("Tk Pages", new[] { "2D CPU", "2D GPU", "3D" }, null, "Tk Page");
+            pagesSeg.AddToClassList("tk-fit");
             pagesSeg.Changed += i => SelectPage((YafePage)(i + 1));
             islandLeft.Add(pagesSeg);
             pageButtonRegular = Tk.El("Tk Page Menu Regular", "tk-pagebtn");
@@ -184,6 +185,7 @@ namespace YAFE.UI.Toolkit {
             modeIsland = Tk.El("Tk Mode Island", "tk-island");
             modeIsland.style.position = Position.Relative;
             modeSeg = new TkSegmented("Tk Modes", new[] { "Both", "Mandelbrot", "Julia" }, new[] { "split", null, null }, "Tk Mode");
+            modeSeg.AddToClassList("tk-fit");
             modeSeg.Changed += i => SetMode((ViewMode)i);
             modeIsland.Add(modeSeg);
             rotateButton = Tk.IconButton("Tk Rotate Camera", "orbit", ToggleRotate);

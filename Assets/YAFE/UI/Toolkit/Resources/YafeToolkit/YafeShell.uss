@@ -61,7 +61,9 @@ Label { padding: 0; margin: 0; white-space: nowrap; }
 /* Segmented control: Ground track, Control thumb. Segments are 44 pt high on touch; the selected look is inset by a
    transparent 2 pt border so the visual stays slim. */
 .tk-seg { flex-direction: row; background-color: var(--ground); border-radius: var(--r-ctl); height: var(--seg); }
-.tk-seg > .tk-segment { flex-grow: 1; flex-basis: 0; flex-direction: row; align-items: center; justify-content: center; border-radius: var(--r-ctl); border-width: 2px; border-color: rgba(0, 0, 0, 0); padding: 0 10px; }
+.tk-seg > .tk-segment { flex-grow: 1; flex-basis: 0; flex-direction: row; align-items: center; justify-content: center; border-radius: var(--r-ctl); border-width: 2px; border-color: rgba(0, 0, 0, 0); padding: 0 6px; }
+/* Segments in an island take the width of their label. */
+.tk-seg.tk-fit > .tk-segment { flex-grow: 0; flex-shrink: 0; flex-basis: auto; padding: 0 12px; }
 .tk-seg > .tk-segment > Label { font-size: var(--fs-m); color: var(--text2); -unity-font-definition: url("/Assets/Fonts/Ubuntu-Medium.ttf"); }
 .tk-seg > .tk-segment.tk-sel { background-color: var(--control); }
 .tk-seg > .tk-segment.tk-sel > Label { color: var(--text); }
@@ -89,13 +91,13 @@ Label { padding: 0; margin: 0; white-space: nowrap; }
 .tk-track { height: 44px; flex-grow: 1; }
 .tk-track > .tk-rail { position: absolute; left: 0; right: 0; top: 20px; height: 4px; border-radius: 2px; background-color: var(--raised); }
 .tk-track > .tk-fill { position: absolute; left: 0; top: 20px; height: 4px; border-radius: 2px; background-color: var(--accent); }
-.tk-track > .tk-knob { position: absolute; top: 8px; width: 28px; height: 28px; margin-left: -14px; border-radius: 14px; background-color: var(--text); }
+.tk-track > .tk-knob { position: absolute; top: 8px; width: 28px; height: 28px; border-radius: 14px; background-color: var(--text); }
 .tk-pointer .tk-slider { flex-direction: row; align-items: center; padding-top: 0; }
 .tk-pointer .tk-slider > .tk-top { width: 38%; flex-shrink: 0; }
 .tk-pointer .tk-slider > .tk-top > .tk-field { display: none; }
-.tk-pointer .tk-track { height: 32px; margin: 0 10px; }
+.tk-pointer .tk-track { height: 32px; }
 .tk-pointer .tk-track > .tk-rail, .tk-pointer .tk-track > .tk-fill { top: 14px; }
-.tk-pointer .tk-track > .tk-knob { top: 6px; width: 20px; height: 20px; margin-left: -10px; border-radius: 10px; }
+.tk-pointer .tk-track > .tk-knob { top: 6px; width: 20px; height: 20px; border-radius: 10px; }
 .tk-slider > .tk-pfield { display: none; min-width: 56px; }
 .tk-pointer .tk-slider > .tk-pfield { display: flex; }
 

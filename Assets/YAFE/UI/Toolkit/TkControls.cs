@@ -164,17 +164,20 @@ namespace YAFE.UI.Toolkit {
 
         void Draw() {
             float t = max > min ? Mathf.Clamp01((value - min) / (max - min)) : 0f;
+            // The knob stays inside the rail: its left edge moves from 0 to (track - knob).
             fill.style.width = Length.Percent(t * 100f);
             knob.style.left = Length.Percent(t * 100f);
+            knob.style.translate = new Translate(Length.Percent(-t * 100f), 0f);
             string text = Tk.Num(value, format);
             if (field.text != text) field.text = text;
             if (pfield.text != text) pfield.text = text;
         }
 
         void SetFromX(float localX) {
-            float w = track.resolvedStyle.width;
-            if (w <= 0f) return;
-            float v = Mathf.Lerp(min, max, Mathf.Clamp01(localX / w));
+            float w = track.resolvedStyle.width, k = knob.resolvedStyle.width;
+            if (float.IsNaN(k)) k = 0f;
+            if (w - k <= 0f) return;
+            float v = Mathf.Lerp(min, max, Mathf.Clamp01((localX - k * 0.5f) / (w - k)));
             if (whole) v = Mathf.Round(v);
             if (Mathf.Approximately(v, value)) return;
             value = v;

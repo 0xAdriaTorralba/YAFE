@@ -210,13 +210,26 @@ namespace YAFE.UI.Toolkit {
                 safe = Rect.MinMaxRect(l, t, ScreenPt.x - r, ScreenPt.y - b);
             }
             SafePt = safe;
-            Touch = rc.IsTouch;
+            Touch = HasTouch(rc);
             var c = ShellLayout.Classify(ScreenPt.x, ScreenPt.y);
             if (c != Class) {
                 Class = c;
                 if (!userChoseMode) Mode = ShellLayout.DefaultMode(c);
             }
             if (!userChoseMode && Mode != ShellLayout.ForClass(Mode, c)) Mode = ShellLayout.ForClass(Mode, c);
+        }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern int YAFE_TK_HasTouch();
+#endif
+
+        // Touch or pointer sizes. In a browser the page says if it has a touch screen; elsewhere ResponsiveCanvas.
+        static bool HasTouch(ResponsiveCanvas rc) {
+            if (ResponsiveCanvas.SimulatedTouch.HasValue) return ResponsiveCanvas.SimulatedTouch.Value;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            try { return YAFE_TK_HasTouch() != 0; } catch (Exception) { }
+#endif
+            return rc.IsTouch;
         }
 
         void EnsureOptions(ResponsiveLayout layout) {
@@ -528,6 +541,7 @@ namespace YAFE.UI.Toolkit {
         class Target {
             public string name;
             public float x, y, w, h;
+            public bool scroll;
         }
 
         [Serializable]
@@ -558,7 +572,7 @@ namespace YAFE.UI.Toolkit {
                 if (!IsShown(e)) return;
                 var r = e.worldBound;
                 if (InScroll(e) && !VisibleInScroll(e)) return;
-                targets.Add(new Target { name = e.name, x = r.xMin, y = r.yMin, w = r.width, h = r.height });
+                targets.Add(new Target { name = e.name, x = r.xMin, y = r.yMin, w = r.width, h = r.height, scroll = InScroll(e) });
             });
             root.Query<Label>().ForEach(l => {
                 if (string.IsNullOrEmpty(l.text) || !IsShown(l)) return;
