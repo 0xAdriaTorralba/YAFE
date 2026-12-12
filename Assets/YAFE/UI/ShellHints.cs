@@ -38,16 +38,20 @@ namespace YAFE.UI {
                 case "buddhabrot:stop": return H(32, "Orbit image", tab: OptionSection.View, inset: true);
                 case "slider:Max Iterations Slider": return H(40, label: "Iterations");
                 case "slider:Degree Slider": return H(50, style: OptionStyle.Stepper, label: "Degree");
-                case "slider:Threshold Slider": return H(60, tab: OptionSection.View);
+                case "slider:Threshold Slider": { var h = H(60, tab: OptionSection.View); h.format = "0.0"; return h; }
                 case "dropdown:Colormap Dropdown": {
                     var h = H(10, "Colour mode", OptionStyle.Swatches);
                     h.noLabel = true;
                     h.thumbnail = (i, name) => Swatches.ColourMode(name);
                     h.shortName = Swatches.ShortName;
+                    // Gradients first, then the saved palettes, the orbit traps and the legacy Sin / Cos / Tan.
+                    h.rank = Swatches.ColourModeRank;
+                    h.note = "Swipe for orbit traps and Sin / Cos / Tan.";
+                    h.noteTouchOnly = true;
                     return h;
                 }
-                case "gpu:2D:paletteOffset": return H(20);
-                case "gpu:2D:paletteScale": return H(30);
+                case "gpu:2D:paletteOffset": { var h = H(20); h.format = "0.00"; return h; }
+                case "gpu:2D:paletteScale": { var h = H(30); h.format = "0.000"; return h; }
                 case "gpu:2D:cycleSpeed": return H(40, style: OptionStyle.PlayPause, label: "Colour cycling");
                 case "gpu:2D:insideMode": return H(50, style: OptionStyle.Segmented, label: "Inside");
                 case "gpu:2D:trapAngle": return H(55);
@@ -97,6 +101,27 @@ namespace YAFE.UI {
             if (n.StartsWith("Smooth ", StringComparison.Ordinal)) n = n.Substring(7);
             n = n.Replace(" (gradient)", "");
             return n;
+        }
+
+        // Display rank of a colour mode (GPU colour modes and CPU colormaps): gradients first (Fire, Ultra, Ocean, Rainbow,
+        // Grayscale, then the others), the saved palettes, the orbit traps, then the legacy Sin / Cos / Tan (mockup d).
+        public static int ColourModeRank(string name) {
+            if (string.IsNullOrEmpty(name)) return 999;
+            if (name.StartsWith("Colormap ", StringComparison.Ordinal)) {
+                if (name.EndsWith("(Sin)", StringComparison.Ordinal)) return 400;
+                if (name.EndsWith("(Cos)", StringComparison.Ordinal)) return 401;
+                if (name.EndsWith("(Tan)", StringComparison.Ordinal)) return 402;
+                return 403;
+            }
+            if (name.StartsWith("Orbit Trap", StringComparison.Ordinal)) return name.Contains("line") ? 301 : 300;
+            if (name.StartsWith(FractalCatalog.CustomPalettePrefix, StringComparison.Ordinal)) return 200;
+            if (!PaletteRuntime.IsBuiltInName(name)) {
+                var store = PaletteStore.Instance;
+                if (store != null && store.IndexOf(name) >= 0) return 200;
+            }
+            string[] preferred = { "Fire", "Ultra", "Ocean", "Rainbow", "Gray" };
+            for (int i = 0; i < preferred.Length; i++) if (name.IndexOf(preferred[i], StringComparison.OrdinalIgnoreCase) >= 0) return 100 + i;
+            return 150;
         }
 
         // A horizontal gradient of the colour mode: its palette, or the repeating rainbow of the legacy Sin / Cos / Tan.

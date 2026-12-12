@@ -28,7 +28,7 @@ namespace YAFE.UI.Toolkit {
         float dragStartY, dragStartH, dragLastY, dragLastT, dragVelocity;
         // regular
         VisualElement islandLeft, sidebarButton, leftSep, pageButtonRegular, islandRight, exportButton, colourButton, inspectorButton;
-        VisualElement bottomHud, readoutChip, modeIsland, rotateButton, juliaChip, inspector, inspectorBody, sidebar, exportPopover;
+        VisualElement bottomHud, readoutChip, modeIsland, rotateButton, juliaChip, inspector, inspectorHead, inspectorPalHead, inspectorBody, sidebar, exportPopover;
         TkSegmented pagesSeg, modeSeg, inspectorTabs;
         Label pageLabelRegular, readoutLabel, juliaLabel, savedCount, paletteCount;
         // menu and toast
@@ -45,8 +45,11 @@ namespace YAFE.UI.Toolkit {
             panelLayer.AddToClassList("tk-chrome");
             BuildCompact();
             BuildSheet();
+            BuildLibrary();
+            BuildExport();
             BuildRegular();
             BuildWelcome();
+            BuildPaletteEditor();
             toast = Tk.Pass("Tk Toast", "tk-toast", "tk-faded");
             toastLabel = Tk.Text("");
             toast.Add(toastLabel);
@@ -97,7 +100,7 @@ namespace YAFE.UI.Toolkit {
             toolbarIn = Tk.Pass("In", "tk-in");
             AddTab("Options", "sliders", () => ToggleOptions(OptionSection.View));
             AddTab("Colour", "palette", () => ToggleOptions(OptionSection.Colour));
-            AddTab("Saved", "bookmark", OpenBookmarks);
+            AddTab("Saved", "bookmark", ToggleLibrary);
             AddTab("Share", "share", () => Share(false), () => Share(true));
             AddTab("Export", "export", ToggleExport);
             toolbar.Add(toolbarIn);
@@ -170,7 +173,7 @@ namespace YAFE.UI.Toolkit {
             islandRight.Add(Tk.IconButton("Tk Reset View", "reset", ResetView));
             islandRight.Add(Tk.IconButton("Tk Share", "share", () => Share(false), "tk-s20", () => Share(true)));
             islandRight.Add(Tk.IconButton("Tk Save View", "bookmarkplus", SaveView));
-            exportButton = Tk.IconButton("Tk Export", "export", ToggleExport);
+            BuildExportButton();
             islandRight.Add(exportButton);
             islandRight.Add(Tk.Pass("Sep", "tk-sep"));
             colourButton = Tk.IconButton("Tk Colour", "palette", () => ToggleOptions(OptionSection.Colour));
@@ -202,11 +205,14 @@ namespace YAFE.UI.Toolkit {
 
             inspector = Tk.El("Tk Inspector", "tk-panel", "tk-right");
             var ih = Tk.Pass("Head", "tk-phead");
+            inspectorHead = ih;
             inspectorTabs = new TkSegmented("Tk Inspector Sections", new[] { "View", "Colour", "Compute" }, null, "Tk Inspector Section");
             inspectorTabs.Changed += i => SetTab(OptionsView.Tabs[i]);
             ih.Add(inspectorTabs);
             ih.Add(Tk.IconButton("Tk Inspector Close", "close", ClosePanel));
             inspector.Add(ih);
+            inspectorPalHead = Tk.Pass("Palette Head", "tk-phead");
+            inspector.Add(inspectorPalHead);
             inspectorBody = Tk.Pass("Body");
             inspectorBody.style.flexGrow = 1;
             inspectorBody.style.flexShrink = 1;
@@ -228,22 +234,11 @@ namespace YAFE.UI.Toolkit {
             cap.style.marginTop = 4;
             cap.style.marginBottom = 4;
             sv.Add(cap);
-            sv.Add(LibraryRow("Tk Library Saved", "bookmark", "Saved views", out savedCount, OpenBookmarks));
-            sv.Add(LibraryRow("Tk Library Gallery", "gallery", "Gallery", out var galleryCount, OpenGallery));
-            galleryCount.text = BookmarkGallery.Places.Count.ToString(CultureInfo.InvariantCulture);
-            sv.Add(LibraryRow("Tk Library Palettes", "palette", "Palettes", out paletteCount, () => OpenOptions(OptionSection.Colour)));
-            var gap = Tk.Pass("Gap");
-            gap.style.height = 8;
-            sv.Add(gap);
-            foreach (var place in BookmarkGallery.Places) sv.Add(PlaceRow(place));
+            LibraryRows(sv);
             sidebar.Add(sv);
             panelLayer.Add(sidebar);
 
-            exportPopover = Tk.El("Tk Export Popover", "tk-menu");
-            exportPopover.style.paddingLeft = 16;
-            exportPopover.style.paddingRight = 16;
-            exportPopover.style.paddingTop = 8;
-            exportPopover.style.paddingBottom = 8;
+            exportPopover = Tk.El("Tk Export Popover", "tk-menu", "tk-epop");
             panelLayer.Add(exportPopover);
 
             foreach (var e in new[] { islandLeft, islandRight, bottomHud, juliaChip, inspector, sidebar, exportPopover }) Tk.SetShown(e, false);
@@ -256,27 +251,6 @@ namespace YAFE.UI.Toolkit {
             count = Tk.Text("", "tk-n");
             r.Add(count);
             Tk.OnClick(r, click);
-            return r;
-        }
-
-        VisualElement PlaceRow(GalleryPlace place) {
-            var r = Tk.El("Tk Place " + place.id, "tk-place");
-            var img = Tk.Pass("Picture");
-            img.style.width = 56;
-            img.style.height = 56;
-            img.style.flexShrink = 0;
-            img.style.marginRight = 12;
-            img.style.borderTopLeftRadius = img.style.borderTopRightRadius = img.style.borderBottomLeftRadius = img.style.borderBottomRightRadius = 6;
-            var tex = Resources.Load<Texture2D>("YAFEBookmarks/" + place.id);
-            if (tex != null) img.style.backgroundImage = new StyleBackground(tex);
-            else img.style.backgroundColor = new Color(0.149f, 0.22f, 0.435f);
-            r.Add(img);
-            var texts = Tk.Pass("Texts", "tk-texts");
-            texts.Add(Tk.Text(place.name, "tk-nm"));
-            texts.Add(Tk.Text(place.description, "tk-ds"));
-            r.Add(texts);
-            string id = place.id;
-            Tk.OnClick(r, () => { var b = BookmarkController.Instance; if (b != null) b.OpenGalleryPlace(id); });
             return r;
         }
 
@@ -321,15 +295,16 @@ namespace YAFE.UI.Toolkit {
             OpenMenu(anchor, items, -1, i => {
                 switch (i) {
                     case 0: Share(true); Share(false); break;
-                    case 1: OpenBookmarks(); break;
-                    case 2: OpenGallery(); break;
+                    case 1: OpenLibrary(LibrarySection.Saved); break;
+                    case 2: OpenLibrary(LibrarySection.Gallery); break;
                     case 3: Screen.fullScreen = !Screen.fullScreen; break;
                 }
             });
         }
 
         // The shell menu (page menu, dropdown rows): under the anchor, inside the safe area; a press outside closes it.
-        bool OpenMenu(VisualElement anchor, IList<string> choices, int selected, Action<int> pick) {
+        // down(i): the press of item i (browser actions that need the gesture: the file dialog of Import).
+        bool OpenMenu(VisualElement anchor, IList<string> choices, int selected, Action<int> pick, Action<int> down = null) {
             CloseMenu();
             if (choices == null || choices.Count == 0) return false;
             scrim = Tk.El("Tk Menu Scrim", "tk-scrim");
@@ -346,7 +321,7 @@ namespace YAFE.UI.Toolkit {
                 if (i == selected) ck.Add(ToolkitIcons.Icon("check", "tk-s20"));
                 item.Add(ck);
                 item.Add(Tk.Text(choices[i]));
-                Tk.OnClick(item, () => { CloseMenu(); pick(index); });
+                Tk.OnClick(item, () => { CloseMenu(); pick(index); }, down != null ? () => down(index) : (Action)null);
                 sv.Add(item);
             }
             menu.Add(sv);
@@ -415,10 +390,12 @@ namespace YAFE.UI.Toolkit {
             inspectorTabs.Select(tabIndex, false);
             var mode = ShellLayout.ForClass(Mode, Class);
             modeSeg.Select((int)mode, false);
+            bool colourOn = (Panel == ShellPanel.Options && Tab == OptionSection.Colour) || Panel == ShellPanel.Palette;
             Tk.SetOn(tabs["Options"], Panel == ShellPanel.Options && Tab != OptionSection.Colour);
-            Tk.SetOn(tabs["Colour"], Panel == ShellPanel.Options && Tab == OptionSection.Colour);
+            Tk.SetOn(tabs["Colour"], colourOn);
+            Tk.SetOn(tabs["Saved"], Panel == ShellPanel.Library);
             Tk.SetOn(tabs["Export"], Panel == ShellPanel.Export);
-            Tk.SetOn(colourButton, Panel == ShellPanel.Options && Tab == OptionSection.Colour);
+            Tk.SetOn(colourButton, colourOn);
             Tk.SetOn(inspectorButton, Panel == ShellPanel.Options);
             Tk.SetOn(exportButton, Panel == ShellPanel.Export);
             pipLabel.text = mode == ViewMode.Julia ? "Mandelbrot" : "Julia";
@@ -451,23 +428,25 @@ namespace YAFE.UI.Toolkit {
             }
 
             Tk.SetShown(sheet, open);
+            bool opts = Panel == ShellPanel.Options, export = Panel == ShellPanel.Export, welcomeOn = Panel == ShellPanel.Welcome;
+            bool lib = Panel == ShellPanel.Library, pal = Panel == ShellPanel.Palette;
             if (open) {
-                MoveOptionsTo(sheetBody);
-                bool export = Panel == ShellPanel.Export, welcomeOn = Panel == ShellPanel.Welcome;
-                Tk.SetShown(sheetTabs, !export && !welcomeOn);
+                if (opts) MoveOptionsTo(sheetBody);
+                if (options.Scroll.parent == sheetBody) Tk.SetShown(options.Scroll, opts);
+                Tk.SetShown(sheetTabs, opts);
                 Tk.SetShown(sheetTitle, export);
-                Tk.SetShown(options.Scroll, !welcomeOn);
+                Tk.SetShown(sheetClose, !pal);
                 if (land) {
                     sheet.RemoveFromClassList("tk-animate");
                     Tk.Place(sheet, null, 0f, 0f, 0f, side, null);
                     Tk.SetShown(grab, false);
                     sheetHead.style.paddingTop = 12f + sat;
                     sheetHead.style.paddingRight = 8f + sar;
-                    options.Scroll.contentContainer.style.paddingRight = 16f + sar;
+                    SetSheetContentRight(16f + sar);
                 } else {
                     if (!sheetDragging) {
                         sheet.AddToClassList("tk-animate");
-                        float h = Panel == ShellPanel.Welcome ? WelcomeHeight(H, sab) : ShellLayout.DetentHeight(SheetDetent, H, sat);
+                        float h = SheetHeightFor(Panel, H, sat, sab);
                         if (sheet.resolvedStyle.display != DisplayStyle.Flex || float.IsNaN(sheet.resolvedStyle.height) || sheet.resolvedStyle.height < 1f) {
                             // Opening: start from the bottom edge so the height eases in.
                             sheet.style.height = 0f;
@@ -485,22 +464,27 @@ namespace YAFE.UI.Toolkit {
                     Tk.SetShown(grab, true);
                     sheetHead.style.paddingTop = 0f;
                     sheetHead.style.paddingRight = 8f;
-                    options.Scroll.contentContainer.style.paddingRight = 16f;
+                    SetSheetContentRight(16f);
                 }
                 options.Scroll.contentContainer.style.paddingBottom = sab + 8f;
             } else {
                 sheet.style.height = 0f;
             }
+            LayoutLibraryCompact(open && lib, sab);
+            LayoutExport(sheetBody, open && export);
+            LayoutPalette(sheetHead, sheetBody, open && pal, sab, land ? sar : 0f);   // the side panel reaches the bottom edge too
             Tk.SetShown(sheetHead, Panel != ShellPanel.Welcome);   // the welcome has no tabs and no close (mockup i)
             LayoutWelcome(true, H, sab, sat, sar, land);
 
-            bool hudShown = !(land && open);
+            bool hudShown = !(land && open) && Panel != ShellPanel.Library && Panel != ShellPanel.Palette;
             Tk.SetShown(hud, hudShown);
             Tk.Place(hud, 12f + sal, null, 12f + sar, tb + sab + 12f);
             bool d3 = page == YafePage.Gpu3D;
-            Tk.SetShown(pip, !d3 && Panel != ShellPanel.Welcome);
-            Tk.SetShown(rotateCompact, d3);
             float pipSize = land ? 88f : 104f;
+            // A tall sheet (export on a small phone, the large detent) leaves no room for the PiP above it.
+            bool pipRoom = !open || land || H - SheetHeightFor(Panel, H, sat, sab) - pipSize - 12f >= sat + 56f;
+            Tk.SetShown(pip, !d3 && Panel != ShellPanel.Welcome && pipRoom);
+            Tk.SetShown(rotateCompact, d3);
             pip.style.width = pipSize;
             pip.style.height = pipSize;
             pip.style.marginLeft = 12f;
@@ -512,7 +496,8 @@ namespace YAFE.UI.Toolkit {
             bool pointer = !Touch;
             float pw = ShellLayout.InspectorWidth(pointer), sw = ShellLayout.SidebarWidth(pointer);
             bool push = ShellLayout.Pushes(W);
-            float right = Panel == ShellPanel.Options ? pw + sar : 0f;
+            bool inspectorOn = Panel == ShellPanel.Options || Panel == ShellPanel.Palette;
+            float right = inspectorOn ? pw + sar : 0f;
             float left = SidebarOpen ? sw + sal : 0f;
             float top = sat + 12f;
             float visW0 = W - left - right;
@@ -527,7 +512,7 @@ namespace YAFE.UI.Toolkit {
             Tk.SetShown(pageButtonRegular, narrowPages);
 
             Tk.SetShown(islandRight, true);
-            Tk.Place(islandRight, null, top, (Panel == ShellPanel.Options ? right : sar) + 12f, null);
+            Tk.Place(islandRight, null, top, (inspectorOn ? right : sar) + 12f, null);
 
             float visW = push ? W - left - right : W - right;
             bool narrow = visW < 700f;
@@ -544,7 +529,9 @@ namespace YAFE.UI.Toolkit {
             Tk.SetShown(modeSeg, !d3);
             Tk.SetShown(rotateButton, d3);
 
-            Tk.SetShown(inspector, Panel == ShellPanel.Options);
+            Tk.SetShown(inspector, inspectorOn);
+            Tk.SetShown(inspectorHead, Panel == ShellPanel.Options);
+            Tk.SetShown(inspectorPalHead, Panel == ShellPanel.Palette);
             Tk.Place(inspector, null, 0f, 0f, 0f, pw + sar, null);
             inspector.style.paddingTop = sat;
             inspector.style.paddingBottom = sab;
@@ -554,23 +541,37 @@ namespace YAFE.UI.Toolkit {
             sidebar.style.paddingTop = sat;
             sidebar.style.paddingBottom = sab;
             sidebar.style.paddingLeft = sal;
-            if (SidebarOpen) RefreshLibrary();
+            if (SidebarOpen) { RefreshLibrary(); UpdateLibrary(); }
 
             Tk.SetShown(exportPopover, Panel == ShellPanel.Export);
             exportPopover.style.width = pointer ? 320f : 360f;
             exportPopover.style.maxHeight = H - top - 70f - sab;
             if (Panel == ShellPanel.Options) MoveOptionsTo(inspectorBody);
-            else if (Panel == ShellPanel.Export) MoveOptionsTo(exportPopover);
             options.Scroll.contentContainer.style.paddingRight = 16f;
             options.Scroll.contentContainer.style.paddingBottom = 8f;
-            if (Panel == ShellPanel.Export) {
-                options.Scroll.contentContainer.style.paddingLeft = 0f;
-                options.Scroll.contentContainer.style.paddingRight = 0f;
-            } else {
-                options.Scroll.contentContainer.style.paddingLeft = 16f;
-            }
-            Tk.SetShown(options.Scroll, true);
+            options.Scroll.contentContainer.style.paddingLeft = 16f;
+            Tk.SetShown(options.Scroll, Panel == ShellPanel.Options);
+            LayoutLibraryCompact(false, sab);
+            LayoutExport(exportPopover, Panel == ShellPanel.Export);
+            LayoutPalette(inspectorPalHead, inspectorBody, Panel == ShellPanel.Palette, sab);
             LayoutWelcome(false, H, sab);
+        }
+
+        // Height of the phone sheet per panel (mockups): the large detent for the library; 64 % for the palette editor
+        // (the fractal above it is the preview); max(medium, 560 + bottom inset) for the export; the welcome its own.
+        float SheetHeightFor(ShellPanel p, float H, float sat, float sab) {
+            float large = ShellLayout.LargeHeight(H, sat);
+            if (p == ShellPanel.Welcome) return WelcomeHeight(H, sab);
+            if (SheetDetent == Detent.Large || p == ShellPanel.Library) return large;
+            if (p == ShellPanel.Palette) return Mathf.Min(large, Mathf.Round(H * 0.64f));
+            if (p == ShellPanel.Export) return Mathf.Max(ShellLayout.MediumHeight(H), Mathf.Min(large, 560f + sab));
+            return ShellLayout.DetentHeight(SheetDetent, H, sat);
+        }
+
+        void SetSheetContentRight(float right) {
+            foreach (var sv in new[] { options.Scroll, libraryGrid, exportScroll, paletteScroll }) {
+                if (sv != null) sv.contentContainer.style.paddingRight = right;
+            }
         }
 
         void MoveOptionsTo(VisualElement parent) {

@@ -84,6 +84,10 @@ namespace YAFE.UI.Toolkit {
         }
 
         void OnDestroy() {
+            if (ReferenceEquals(BookmarkController.ShellSurface, library)) BookmarkController.ShellSurface = null;
+            if (ReferenceEquals(PaletteRuntime.ShellEditor, paletteHook)) PaletteRuntime.ShellEditor = null;
+            foreach (var t in new[] { paletteBarTex, paletteSatTex, paletteValTex }) if (t != null) Destroy(t);
+            foreach (var kv in savedPictures.Values) if (kv.Value != null) Destroy(kv.Value);
             YAFE.Input.FractalGestureInput.Tapped -= OnViewTapped;
             YAFE.Input.OrbitGestureInput.Tapped -= OnViewTapped;
             OptionsPanelRegistry.Changed -= OnRegistryChanged;
@@ -122,7 +126,7 @@ namespace YAFE.UI.Toolkit {
             chromeLayer = root.Q("Tk Chrome");
             panelLayer = root.Q("Tk Panels");
             overlayLayer = root.Q("Tk Overlay");
-            options = new OptionsView(OpenMenu);
+            options = new OptionsView((anchor, choices, selected, pick) => OpenMenu(anchor, choices, selected, pick));
             BuildChrome();
         }
 
@@ -159,9 +163,12 @@ namespace YAFE.UI.Toolkit {
             }
             if (Time.unscaledTime >= nextSync) {
                 nextSync = Time.unscaledTime + 0.15f;
-                if (options != null && options.Built && Panel != ShellPanel.None) options.Sync(false);
+                if (options != null && options.Built && Panel == ShellPanel.Options) options.Sync(false);
                 SyncButtons();
+                UpdateLibrary();
+                if (Panel == ShellPanel.Export) SyncExport();
             }
+            SyncPalette();
             UpdateToast();
             UpdateViews(layout, rc);
         }
@@ -253,9 +260,10 @@ namespace YAFE.UI.Toolkit {
 
         bool builtTouch;
 
+        // Only the uGUI overlays hide the shell: the shell's own library, dialogs and palette editor do not.
         static bool UguiOverlayOpen() {
             var b = BookmarkController.Instance;
-            if (b != null && (b.OverlayOpen || b.DialogOpen)) return true;
+            if (b != null && b.Overlay is BookmarkOverlay && (b.OverlayOpen || b.DialogOpen)) return true;
             var p = PaletteEditor.Instance;
             if (p != null && p.IsOpen) return true;
             var l = ResponsiveLayout.Instance;
@@ -294,6 +302,7 @@ namespace YAFE.UI.Toolkit {
 
         public void ClosePanel() {
             if (Panel == ShellPanel.Welcome) MarkWelcomeSeen();
+            if (Panel == ShellPanel.Palette) { ClosePaletteEditor(false); return; }   // unsaved changes: warns first
             Panel = ShellPanel.None;
             CloseMenu();
         }
@@ -313,6 +322,21 @@ namespace YAFE.UI.Toolkit {
             Mode = ShellLayout.ForClass(mode, Class);
         }
 
+        // The 2D view of the shared link ("w=j"): the Julia view is the main view (single-view layouts), or the link
+        // named it while both views show. ViewLinkController reads and applies it while the shell is on.
+        bool linkJulia;
+        public bool JuliaShown {
+            get {
+                var m = ShellLayout.ForClass(Mode, Class);
+                return m == ViewMode.Julia || (m == ViewMode.Both && linkJulia);
+            }
+        }
+
+        public void ApplyLinkView(bool julia) {
+            linkJulia = julia;
+            if (ShellLayout.ForClass(Mode, Class) != ViewMode.Both) Mode = julia ? ViewMode.Julia : ViewMode.Mandelbrot;
+        }
+
         public void SwapViews() {
             userChoseMode = true;
             Mode = ShellLayout.Swap(Mode == ViewMode.Both ? ViewMode.Julia : Mode);
@@ -323,8 +347,7 @@ namespace YAFE.UI.Toolkit {
 
         void ApplyTabToOptions() {
             if (options == null || !options.Built) return;
-            if (Panel == ShellPanel.Export) options.ShowExport();
-            else options.ShowTab(Tab);
+            options.ShowTab(Tab);
         }
 
         void OnViewTapped() {
@@ -350,14 +373,14 @@ namespace YAFE.UI.Toolkit {
             if (b != null) b.SaveCurrentView();
         }
 
-        static void OpenBookmarks() {
-            var b = BookmarkController.Instance;
-            if (b != null) b.OpenList();
-        }
+        void OpenGallery() { OpenLibrary(LibrarySection.Gallery); }
 
-        static void OpenGallery() {
-            var b = BookmarkController.Instance;
-            if (b != null) b.OpenGallery();
+        // The toolbar tab Saved and the key B: the library opens on saved views, or closes.
+        void ToggleLibrary() {
+            bool shown = LibraryShown && Section != LibrarySection.Palettes;
+            if (shown && ShellLayout.IsCompact(Class)) { ClosePanel(); return; }
+            if (shown && Section == LibrarySection.Saved) { SidebarOpen = false; return; }
+            OpenLibrary(LibrarySection.Saved);
         }
 
         void ToggleRotate() {
@@ -370,6 +393,8 @@ namespace YAFE.UI.Toolkit {
 
         void HandleKeys() {
             if (!UnityEngine.Input.anyKeyDown) return;
+            // The bookmark dialog takes its keys through BookmarkController (Escape cancels, Return confirms).
+            if (DialogOpen || (dialog != null && dialog.ClosedFrame == Time.frameCount)) return;
             if (UnityEngine.Input.GetKeyDown(KeyCode.Escape)) {
                 if (TextFieldFocused()) return;   // the value field reverts and blurs itself
                 if (menuOpen) { CloseMenu(); return; }
@@ -379,6 +404,7 @@ namespace YAFE.UI.Toolkit {
                 return;
             }
             if (UguiOverlayOpen() || TextFieldFocused()) return;
+            if (Panel == ShellPanel.Palette && paletteSession != null) PaletteKeys();
             var page = Page;
             if (page == YafePage.Welcome) return;
             // F hides the controls on every page (DIRECTION.md); the 3D fog is on G. U does the same.
@@ -388,7 +414,7 @@ namespace YAFE.UI.Toolkit {
             if (UnityEngine.Input.GetKeyDown(KeyCode.K)) { OpenOptions(OptionSection.Colour); return; }
             if (UnityEngine.Input.GetKeyDown(KeyCode.X)) { OpenExport(); return; }
             if (UnityEngine.Input.GetKeyDown(KeyCode.L)) { Share(true); Share(false); return; }
-            if (UnityEngine.Input.GetKeyDown(KeyCode.B)) { OpenBookmarks(); return; }
+            if (UnityEngine.Input.GetKeyDown(KeyCode.B)) { ToggleLibrary(); return; }
         }
 
         bool TextFieldFocused() {
@@ -417,7 +443,8 @@ namespace YAFE.UI.Toolkit {
                 bool pointer = !Touch;
                 bool push = ShellLayout.Pushes(W);
                 float left = PanelsVisible && SidebarOpen ? ShellLayout.SidebarWidth(pointer) + SafePt.xMin : 0f;
-                float right = PanelsVisible && Panel == ShellPanel.Options ? ShellLayout.InspectorWidth(pointer) + Mathf.Max(0f, W - SafePt.xMax) : 0f;
+                bool inspectorOn = Panel == ShellPanel.Options || Panel == ShellPanel.Palette;
+                float right = PanelsVisible && inspectorOn ? ShellLayout.InspectorWidth(pointer) + Mathf.Max(0f, W - SafePt.xMax) : 0f;
                 float l = push ? left : 0f, r = push ? right : 0f;
                 return new Rect(l, 0f, Mathf.Max(1f, W - l - r), H);
             }
@@ -468,7 +495,9 @@ namespace YAFE.UI.Toolkit {
         // ---- remote control (browser checks and tests; SendMessage takes one argument at most) ----
 
         // "immersive 1", "panel options View|Colour|Compute", "panel export", "panel none", "detent medium|large",
-        // "mode Both|Mandelbrot|Julia", "swap", "sidebar 1", "page Cpu2D|Gpu2D|Gpu3D", "welcome 1|0".
+        // "mode Both|Mandelbrot|Julia", "swap", "sidebar 1", "page Cpu2D|Gpu2D|Gpu3D", "welcome 1|0",
+        // "panel library Saved|Gallery|Palettes", "panel palette", "export now", "export size screen|1080p|4k|8k",
+        // "export view Mandelbrot|Julia".
         public void Command(string text) {
             var p = (text ?? "").Trim().Split(' ');
             string a = p.Length > 1 ? p[1] : "";
@@ -477,14 +506,21 @@ namespace YAFE.UI.Toolkit {
                 case "panel":
                     if (a == "options") OpenOptions(p.Length > 2 && Enum.TryParse(p[2], out OptionSection s) ? s : OptionSection.View);
                     else if (a == "export") OpenExport();
+                    else if (a == "library") OpenLibrary(p.Length > 2 && Enum.TryParse(p[2], out LibrarySection ls) ? ls : LibrarySection.Saved);
+                    else if (a == "palette") OpenPaletteEditor(p.Length > 2 ? string.Join(" ", p, 2, p.Length - 2) : null);
                     else ClosePanel();
+                    break;
+                case "export":
+                    if (a == "now") QuickExport();
+                    else if (a == "size" && p.Length > 2) ExportSelection_Select(p[2]);
+                    else if (a == "view" && p.Length > 2) { exportJulia = p[2] == "Julia"; exportViewChosen = true; SyncExport(); }
                     break;
                 case "detent": SetDetent(a == "large" ? Detent.Large : a == "closed" ? Detent.Closed : Detent.Medium); break;
                 case "mode": if (Enum.TryParse(a, out ViewMode vm)) SetMode(vm); break;
                 case "swap": SwapViews(); break;
                 case "sidebar": SidebarOpen = a == "1" || a == "on" || a == "true"; break;
                 case "page": if (Enum.TryParse(a, out YafePage pg)) SelectPage(pg); break;
-                case "welcome": if (a == "1" || a == "on" || a == "true") OpenWelcome(); else if (Panel == ShellPanel.Welcome) ClosePanel(); break;
+                case "welcome": if (a == "1" || a == "on" || a == "true") OpenWelcome(); else CloseWelcome(false); break;   // 0: closed and seen
                 default: Debug.LogWarning("[Toolkit] unknown command '" + text + "'"); return;
             }
             Debug.Log("[Toolkit] command " + text);
@@ -492,9 +528,9 @@ namespace YAFE.UI.Toolkit {
 
         [Serializable]
         class StateDump {
-            public string sizeClass, panel, tab, detent, mode, page;
-            public bool touch, immersive, sidebar, chrome, optionsBuilt;
-            public int rows, relayouts;
+            public string sizeClass, panel, tab, detent, mode, page, section, exportSize, exportView, exportFormat, palette, paletteStatus;
+            public bool touch, immersive, sidebar, chrome, optionsBuilt, dialog, exportBusy, paletteDirty;
+            public int rows, relayouts, libraryRows, paletteStops;
             public float width, height, scale, sheetHeight;
             public float[] safe;
         }
@@ -506,7 +542,12 @@ namespace YAFE.UI.Toolkit {
                 mode = ShellLayout.ForClass(Mode, Class).ToString(), page = Page.ToString(), touch = Touch, immersive = Immersive,
                 sidebar = SidebarOpen, chrome = ChromeShown, optionsBuilt = OptionsBuilt, rows = OptionRows, relayouts = Relayouts,
                 width = ScreenPt.x, height = ScreenPt.y, scale = Scale, sheetHeight = SheetHeight,
-                safe = new[] { SafePt.xMin, SafePt.yMin, SafePt.width, SafePt.height }
+                safe = new[] { SafePt.xMin, SafePt.yMin, SafePt.width, SafePt.height },
+                section = Section.ToString(), libraryRows = LibraryRowCount, dialog = DialogOpen,
+                exportSize = YAFE.Export.ExportSelection.Selected.Id, exportView = Page == YafePage.Gpu3D ? "3D" : exportJulia ? "Julia" : "Mandelbrot",
+                exportFormat = FormatName(), exportBusy = YAFE.Export.ExportPipeline.Busy,
+                palette = paletteSession != null ? paletteSession.Working.name : "", paletteStops = paletteSession != null ? paletteSession.Working.Count : 0,
+                paletteDirty = paletteSession != null && paletteSession.Dirty, paletteStatus = paletteSession != null ? paletteSession.Status : ""
             };
             Debug.Log("[Toolkit] state " + JsonUtility.ToJson(d));
         }
@@ -550,6 +591,12 @@ namespace YAFE.UI.Toolkit {
 
         static string F(float v) {
             return v.ToString("0.#####", CultureInfo.InvariantCulture);
+        }
+
+        void ExportSelection_Select(string id) {
+            bool ok = YAFE.Export.ExportSelection.Select(id);
+            Debug.Log("[Toolkit] export size " + (ok ? id : id + " is not available here"));
+            SyncExport();
         }
 
         [Serializable]
@@ -606,7 +653,14 @@ namespace YAFE.UI.Toolkit {
                 safe = new[] { SafePt.xMin, SafePt.yMin, SafePt.width, SafePt.height },
                 targets = targets.ToArray(), texts = texts.ToArray()
             };
-            Debug.Log("[Toolkit] targets " + JsonUtility.ToJson(d));
+            // The browser console cuts a log line at about 8 KB: a long dump comes in parts
+            // ("[Toolkit] targets-part <i> <n> <text>"), joined by the checks.
+            string json = JsonUtility.ToJson(d);
+            const int part = 6000;
+            if (json.Length <= part) { Debug.Log("[Toolkit] targets " + json); return; }
+            int n = (json.Length + part - 1) / part;
+            for (int i = 0; i < n; i++)
+                Debug.Log("[Toolkit] targets-part " + (i + 1) + " " + n + " " + json.Substring(i * part, Mathf.Min(part, json.Length - i * part)));
         }
 
         static bool InScroll(VisualElement e) {

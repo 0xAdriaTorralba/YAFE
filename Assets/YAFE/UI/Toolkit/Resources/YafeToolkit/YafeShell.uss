@@ -260,3 +260,92 @@ Label { padding: 0; margin: 0; white-space: nowrap; }
 .tk-pointer .tk-witem > .tk-icon { width: 20px; height: 20px; margin-right: 14px; }
 .tk-wbuttons { flex-direction: row; margin-top: 16px; }
 .tk-wbuttons > .tk-btn { padding-left: 8px; padding-right: 8px; }
+
+/* ---- M3: library, dialogs, palette editor, export (mockup states f, g, h) ---- */
+
+.tk-btn > .tk-icon { margin-right: 8px; }
+.tk-btn.tk-quiet { background-color: rgba(0, 0, 0, 0); }
+.tk-btn.tk-danger { background-color: #B3261E; }
+.tk-btn-wide { margin: 8px 0 8px 0; }
+.tk-btn.tk-disabled { background-color: var(--raised); }
+.tk-btn.tk-disabled .tk-icon { -unity-background-image-tint-color: var(--text3); }
+.tk-touch .tk-btn-go { height: 50px; }
+.tk-ib.tk-pressed { background-color: var(--press); }
+.tk-empty { font-size: var(--fs-m); color: var(--text2); white-space: normal; margin: 8px 0 8px 0; }
+.tk-thumb { flex-shrink: 0; border-radius: 6px; background-color: var(--raised); -unity-background-scale-mode: scale-and-crop; }
+.tk-place > .tk-thumb { margin-right: 12px; }
+.tk-place > .tk-ib { align-self: center; margin-left: 4px; }
+.tk-place .tk-nm { margin-top: 2px; }
+
+/* Palette rows of the sidebar: the gradient instead of a picture. */
+.tk-prow { align-items: center; }
+.tk-pbar { width: 56px; height: 28px; border-radius: 6px; margin-right: 12px; flex-shrink: 0; border-width: 1px; border-color: var(--border); -unity-background-scale-mode: stretch-to-fill; }
+
+/* Saved sheet (compact): two cards per line. */
+.tk-cards { flex-direction: row; flex-wrap: wrap; padding: 4px 0 16px 0; }
+.tk-cards > .tk-btn { width: 100%; }
+.tk-cards > .tk-empty { width: 100%; }
+.tk-card { margin-bottom: 16px; }
+.tk-cardpic { border-radius: 8px; }
+.tk-card .tk-nm { font-size: 15px; margin-top: 6px; white-space: normal; -unity-font-definition: url("/Assets/Fonts/Ubuntu-Medium.ttf"); }
+.tk-card .tk-ds { font-size: 13px; color: var(--text2); margin-top: 2px; white-space: normal; }
+.tk-cardline { flex-direction: row; align-items: flex-start; }
+.tk-cardline > .tk-texts { flex-grow: 1; flex-shrink: 1; }
+.tk-cardline > .tk-ib { margin-top: 2px; margin-right: -8px; }
+
+/* Dialogs of the bookmarks: a card over a dim layer. */
+.tk-dscrim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(5, 8, 20, 0.55); }
+.tk-dialog { position: absolute; background-color: var(--surface); border-width: 1px; border-color: var(--border); border-radius: var(--r-panel); padding: 16px; }
+.tk-dtitle { font-size: var(--fs-t); -unity-font-definition: url("/Assets/Fonts/Ubuntu-Medium.ttf"); white-space: normal; margin-bottom: 8px; }
+.tk-dmsg { font-size: var(--fs-m); color: var(--text2); white-space: normal; margin-bottom: 8px; }
+.tk-dpic { align-self: center; margin: 4px 0 12px 0; border-width: 1px; border-color: var(--border); }
+.tk-dchoice { margin-bottom: 12px; }
+.tk-dfield { height: 44px; margin-bottom: 16px; }
+.tk-pointer .tk-dfield { height: 36px; }
+.tk-dbuttons { flex-direction: row; }
+.tk-catcher { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.tk-vfield.tk-left > .unity-base-text-field__input, .tk-vfield.tk-left > .unity-text-field__input { -unity-text-align: middle-left; }
+
+/* Palette editor. */
+.tk-palhead { flex-direction: row; align-items: center; flex-grow: 1; }
+.tk-back { flex-direction: row; align-items: center; height: var(--btn); padding: 0 4px 0 0; flex-shrink: 0; }
+.tk-back > .tk-icon { -unity-background-image-tint-color: var(--accent); }
+.tk-back > Label { color: var(--accent); font-size: var(--fs-b); -unity-font-definition: url("/Assets/Fonts/Ubuntu-Medium.ttf"); }
+.tk-paltitle { flex-grow: 1; -unity-text-align: middle-center; font-size: var(--fs-b); -unity-font-definition: url("/Assets/Fonts/Ubuntu-Medium.ttf"); }
+.tk-gbar { height: 44px; margin-top: 14px; border-radius: var(--r-ctl); border-width: 1px; border-color: var(--border); -unity-background-scale-mode: stretch-to-fill; }
+.tk-stops { height: 44px; }
+.tk-stop { position: absolute; top: 0; width: 44px; height: 44px; margin-left: -22px; align-items: center; }
+.tk-mark { margin-top: 6px; width: 16px; height: 22px; border-width: 2px; border-color: var(--text2); border-radius: 3px; }
+.tk-stop.tk-sel > .tk-mark { border-color: var(--accent); border-width: 3px; }
+.tk-stoprow { border-top-width: 1px; }
+.tk-stopmid { flex-grow: 1; flex-direction: row; align-items: center; justify-content: center; }
+.tk-stoplab { font-size: var(--fs-b); margin-right: 8px; }
+.tk-swatchbig { width: 44px; height: 44px; border-radius: var(--r-ctl); border-width: 1px; border-color: var(--border); flex-shrink: 0; margin-right: 12px; }
+.tk-pointer .tk-swatchbig { width: 32px; height: 32px; }
+.tk-pbuttons { flex-direction: row; margin: 12px 0 12px 0; }
+.tk-pfoot { flex-direction: row; align-items: center; padding: 12px 16px 12px 16px; border-top-width: 1px; border-color: var(--line); flex-shrink: 0; }
+.tk-pstatus { flex-grow: 1; flex-shrink: 1; font-size: var(--fs-s); color: var(--text2); white-space: normal; margin-right: 8px; }
+.tk-pstatus.tk-warn { color: var(--warn); }
+.tk-grad .tk-rail { height: 12px; top: 16px; border-radius: 6px; -unity-background-scale-mode: stretch-to-fill; }
+.tk-grad .tk-fill { display: none; }
+.tk-grad .tk-knob { background-color: rgba(0, 0, 0, 0); border-width: 3px; border-color: var(--text); }
+.tk-pointer .tk-grad .tk-rail { top: 10px; }
+
+/* Export options: View, Size (radio rows), Format, the export button and a note. */
+.tk-epop { padding: 16px; }
+.tk-epop > .tk-scroll .unity-scroll-view__content-container { padding: 0; }
+.tk-elab { font-size: var(--fs-s); color: var(--text2); margin-bottom: 8px; }
+.tk-elab-gap { margin-top: 16px; margin-bottom: 0; }
+.tk-radio { min-height: var(--row); flex-direction: row; align-items: center; border-bottom-width: 1px; border-color: var(--line); }
+.tk-radio > .tk-ck { width: 24px; height: 24px; margin-right: 12px; }
+.tk-radio > .tk-ck .tk-icon { -unity-background-image-tint-color: var(--accent); }
+.tk-radio > .tk-rname { font-size: var(--fs-b); flex-grow: 1; }
+.tk-radio > .tk-px { font-size: var(--fs-m); color: var(--text2); }
+.tk-radio.tk-disabled > Label { color: var(--text3); }
+.tk-pointer .tk-radio:hover { background-color: rgba(54, 75, 142, 0.35); }
+.tk-pointer .tk-radio.tk-disabled:hover { background-color: rgba(0, 0, 0, 0); }
+.tk-export > .tk-seg { margin-top: 0; }
+.tk-export > .tk-btn-go { margin-top: 20px; margin-bottom: 0; }
+.tk-enote { font-size: var(--fs-s); color: var(--text2); white-space: normal; margin-top: 10px; }
+.tk-note { font-size: var(--fs-s); color: var(--text2); white-space: normal; margin: 4px 0 4px 0; }
+.tk-pfoot > .tk-btn { flex-shrink: 0; }

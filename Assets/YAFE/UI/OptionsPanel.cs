@@ -51,6 +51,14 @@ namespace YAFE.UI {
         public Func<string, string> shortName;
         // Stepper: the step.
         public float step = 1f;
+        // Number format of the shown value (null keeps the descriptor's format): "0.0" shows 2 as "2.0".
+        public string format;
+        // Swatches and Grid: the display rank of a choice (lower first; equal ranks keep the list order). Null keeps
+        // the list order. The choice indices stay those of the descriptor.
+        public Func<string, int> rank;
+        // A short note under the row (the swipe hint of the colour-mode strip); with noteTouchOnly only on touch screens.
+        public string note;
+        public bool noteTouchOnly;
     }
 
     public sealed class SliderOption : OptionDescriptor {

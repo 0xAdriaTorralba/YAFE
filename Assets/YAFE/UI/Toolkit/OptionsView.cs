@@ -42,13 +42,15 @@ namespace YAFE.UI.Toolkit {
             public string Group { get { return d.hints != null ? d.hints.group : null; } }
             public abstract void Sync(bool force);
             public bool Visible { get { return d.visible == null || d.visible(); } }
+            // The number format: the hint's, else the descriptor's.
+            public string Format(SliderOption o) { return d.hints != null && !string.IsNullOrEmpty(d.hints.format) ? d.hints.format : o.format; }
         }
 
         sealed class StepperRow : Row {
             public TkStepper stepper;
             public override void Sync(bool force) {
                 var o = (SliderOption)d;
-                if (o.get != null) stepper.SetValue(Tk.Num(o.get(), o.format));
+                if (o.get != null) stepper.SetValue(Tk.Num(o.get(), Format(o)));
             }
         }
 
@@ -56,7 +58,7 @@ namespace YAFE.UI.Toolkit {
             public TkPictureChoice choice;
             public override void Sync(bool force) {
                 var o = (DropdownOption)d;
-                choice.SetChoices(o.options != null ? o.options() : null, d.hints.thumbnail, d.hints.shortName);
+                choice.SetChoices(o.options != null ? o.options() : null, d.hints.thumbnail, d.hints.shortName, d.hints.rank);
                 choice.Select(o.get != null ? o.get() : -1);
             }
         }
@@ -78,7 +80,7 @@ namespace YAFE.UI.Toolkit {
                 var o = (SliderOption)d;
                 if (!slider.Dragging) {
                     float min = o.getMin != null ? o.getMin() : o.min, max = o.getMax != null ? o.getMax() : o.max;
-                    slider.SetRange(min, max, o.wholeNumbers, o.format);
+                    slider.SetRange(min, max, o.wholeNumbers, Format(o));
                     if (o.get != null) slider.SetValue(o.get());
                 }
                 ToolkitIcons.SetIcon(icon, slider.Value > 0f ? "pause" : "play");
@@ -91,7 +93,7 @@ namespace YAFE.UI.Toolkit {
                 var o = (SliderOption)d;
                 if (slider.Dragging) return;
                 float min = o.getMin != null ? o.getMin() : o.min, max = o.getMax != null ? o.getMax() : o.max;
-                slider.SetRange(min, max, o.wholeNumbers, o.format);
+                slider.SetRange(min, max, o.wholeNumbers, Format(o));
                 if (o.get != null) slider.SetValue(o.get());
             }
         }
@@ -231,6 +233,8 @@ namespace YAFE.UI.Toolkit {
             if (d is DropdownOption dp && (style == OptionStyle.Swatches || style == OptionStyle.Grid)) {
                 var choice = new TkPictureChoice(ElementName(d), style == OptionStyle.Grid, !Touch);
                 choice.OnPick = i => { dp.set?.Invoke(i); Sync(true); };
+                var h = d.hints;
+                if (!string.IsNullOrEmpty(h.note) && (Touch || !h.noteTouchOnly)) choice.Add(Tk.Text(h.note, "tk-note"));
                 return new PictureRow { d = d, e = choice, choice = choice };
             }
             if (d is DropdownOption dg && style == OptionStyle.Segmented) {

@@ -164,6 +164,8 @@ namespace YAFE.UI {
                 if (link.Is2D) {
                     var segmented = layout.ViewSwitchFor(page);
                     if (segmented != null) segmented.Select(link.juliaView ? ViewChoice.Julia : ViewChoice.Mandelbrot, false);
+                    var shell = YAFE.UI.Toolkit.ToolkitShell.Instance;
+                    if (shell != null) shell.ApplyLinkView(link.juliaView);
                 }
             } catch (Exception e) { ok = false; Debug.LogWarning("[ViewLink] views: " + e); }
 
@@ -313,7 +315,8 @@ namespace YAFE.UI {
                 s.threshold = SliderValue(root, "Threshold Slider");
                 s.degree = SliderValue(root, "Degree Slider");
                 var segmented = layout.ViewSwitchFor(page);
-                s.juliaView = segmented != null && segmented.Choice == ViewChoice.Julia;
+                var shell = YAFE.UI.Toolkit.ToolkitShell.Instance;
+                s.juliaView = shell != null ? shell.JuliaShown : segmented != null && segmented.Choice == ViewChoice.Julia;
                 if (page == YafePage.Cpu2D) ReadCpuViews(s); else ReadGpuViews(s);
             } else {
                 s.type3D = Caption(root, "Type Dropdown");

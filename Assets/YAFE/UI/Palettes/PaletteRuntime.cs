@@ -25,6 +25,10 @@ namespace YAFE.UI {
         public const string HostName = "YAFE Palettes";
         public const string EditRowLabel = "Edit palettes...";
 
+        // The palette editor of the UI Toolkit shell ([43] M3), set while the shell is on: the options row opens it
+        // instead of the uGUI editor, and the browser file and the browser check go to it while it is open.
+        public static IPaletteEditorView ShellEditor { get; set; }
+
         static bool initialised, rowsRegistered;
         static readonly Dictionary<string, string> linkCodes = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -45,7 +49,10 @@ namespace YAFE.UI {
                 rowsRegistered = true;
                 foreach (var page in new[] { YafePage.Cpu2D, YafePage.Gpu2D }) {
                     var p = page;
-                    OptionsPanelRegistry.Register(p, root => Options.Button("palettes:edit", EditRowLabel, () => PaletteEditor.Open(p)));
+                    OptionsPanelRegistry.Register(p, root => Options.Button("palettes:edit", EditRowLabel, () => {
+                        var shell = ShellEditor;
+                        if (shell == null || !shell.Open(p)) PaletteEditor.Open(p);
+                    }));
                 }
             }
         }
@@ -205,12 +212,24 @@ namespace YAFE.UI {
         }
     }
 
+    // A palette editor other than the uGUI PaletteEditor (the UI Toolkit shell): PaletteRuntime.ShellEditor.
+    public interface IPaletteEditorView {
+        bool IsOpen { get; }
+        PaletteEditSession Session { get; }
+        // Opens the editor for the page; false when it cannot (the uGUI editor opens then).
+        bool Open(YafePage page);
+        // The browser file input: "F<name>\n<text>" or "E<message>".
+        void OnBrowserFile(string payload);
+    }
+
     // Scene object of the custom palettes: receives the file of the browser file input, and has the hooks of the
     // browser check (~/yafe-work/pages-check/palettes-check.mjs: unityInstance.SendMessage("YAFE Palettes", ...)).
     public class PaletteHost : MonoBehaviour {
 
         // Browser file input (YAFEPaletteFiles.jslib): "F<name>\n<text>" or "E<message>".
         public void OnPaletteFile(string payload) {
+            var shell = PaletteRuntime.ShellEditor;
+            if (shell != null && shell.Session != null) { shell.OnBrowserFile(payload); return; }
             var editor = PaletteEditor.Instance;
             if (editor != null) editor.OnBrowserFile(payload);
         }
@@ -227,10 +246,12 @@ namespace YAFE.UI {
             sb.Append(" page=").Append(page);
             sb.Append(" colormap=").Append(PaletteRuntime.ColormapOf(page) ?? "-");
             var editor = PaletteEditor.Instance;
-            bool open = editor != null && editor.IsOpen;
+            var shell = PaletteRuntime.ShellEditor;
+            bool shellOpen = shell != null && shell.IsOpen && shell.Session != null;
+            bool open = shellOpen || (editor != null && editor.IsOpen);
             sb.Append(" editor=").Append(open ? "open" : "closed");
             if (open) {
-                var s = editor.Session;
+                var s = shellOpen ? shell.Session : editor.Session;
                 sb.Append(" working=").Append(s.Working.name).Append(" stops=").Append(s.Working.Count)
                   .Append(" selected=").Append(s.Selected)
                   .Append(" position=").Append(PaletteCodec.PositionText(s.SelectedStop.position))
