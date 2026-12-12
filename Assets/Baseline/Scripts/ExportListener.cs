@@ -157,6 +157,8 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
     private static bool SaveScreenFile(byte[] data, string name, ExportFormat format){
 #if UNITY_WEBGL && !UNITY_EDITOR
         return WebDownload.Download(name, ExportEncoder.MimeType(format), data);
+#elif UNITY_IOS && !UNITY_EDITOR
+        return SaveToPhotos(data, name);
 #elif UNITY_ANDROID || UNITY_IOS
         return NativeGallery.SaveImageToGallery(data, "Fractals Album", name) == NativeGallery.Permission.Granted;
 #else
@@ -166,6 +168,19 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
         return true;
 #endif
     }
+
+#if UNITY_IOS && !UNITY_EDITOR
+    // The iOS app saves into Photos. NativeGallery saves in the background; the result goes to the log
+    // ("[YAFE-Export] Photos: saved <name>" or the error).
+    private static bool SaveToPhotos(byte[] data, string name){
+        NativeGallery.Permission permission = NativeGallery.SaveImageToGallery(data, "Fractals Album", name, error => {
+            if (string.IsNullOrEmpty(error)) Debug.Log("[YAFE-Export] Photos: saved " + name);
+            else Debug.LogWarning("[YAFE-Export] Photos: " + name + " not saved: " + error);
+        });
+        Debug.Log("[YAFE-Export] Photos: permission " + permission + " for " + name + " (" + data.Length + " bytes)");
+        return permission == NativeGallery.Permission.Granted;
+    }
+#endif
 
     // ---------------------------------------------------------------- 1080p, 4K, 8K, 16K: tiled render
 
@@ -184,6 +199,8 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
         Func<byte[], string, bool> save = null;
 #if UNITY_WEBGL && !UNITY_EDITOR
         save = (data, n) => WebDownload.Download(n, ExportEncoder.MimeType(format), data);
+#elif UNITY_IOS && !UNITY_EDITOR
+        save = SaveToPhotos;
 #elif UNITY_ANDROID || UNITY_IOS
         save = (data, n) => NativeGallery.SaveImageToGallery(data, "Fractals Album", n) == NativeGallery.Permission.Granted;
 #else

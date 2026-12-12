@@ -8,7 +8,10 @@ using UnityEngine;
 // Batch build entry points for YAFE.
 //   Unity -batchmode -quit -projectPath <p> -buildTarget OSXUniversal -executeMethod YAFE.Build.YAFEBuild.BuildMacOS -yafeOut <dir> -logFile <log>
 //   Unity -batchmode -quit -projectPath <p> -buildTarget WebGL -executeMethod YAFE.Build.YAFEBuild.BuildWebGL -yafeOut <dir> -logFile <log>
+//   Unity -batchmode -quit -projectPath <p> -buildTarget iOS -executeMethod YAFE.Build.YAFEBuild.BuildIOS -yafeOut <dir> -yafeIosSdk simulator|device -logFile <log>
 // Optional: -yafeDevelopment (development build). Exit code 0 on success, 1 on failure.
+// BuildIOS writes the Xcode project to <dir>/xcode (Scripts/build-ios.sh then runs xcodebuild). -yafeIosSdk picks the
+// SDK of this build only (default device); the project setting stays the device SDK.
 // The scenes come from the enabled entries in EditorBuildSettings.
 namespace YAFE.Build {
 
@@ -20,6 +23,10 @@ namespace YAFE.Build {
 
         public static void BuildWebGL() {
             Build(BuildTarget.WebGL, BuildTargetGroup.WebGL, "webgl", "");
+        }
+
+        public static void BuildIOS() {
+            Build(BuildTarget.iOS, BuildTargetGroup.iOS, "xcode", "");
         }
 
         private static string Arg(string name, string fallback) {
@@ -66,6 +73,7 @@ namespace YAFE.Build {
                 }
 
                 if (target == BuildTarget.WebGL) ApplyWasmCodeOptimization(Arg("-yafeWasmOpt", "RuntimeSpeed"));
+                if (target == BuildTarget.iOS) ApplyIosSdk(Arg("-yafeIosSdk", "device"));
 
                 BuildPlayerOptions options = new BuildPlayerOptions {
                     scenes = scenes,
@@ -94,6 +102,7 @@ namespace YAFE.Build {
                     if (restoreWebGLApis) {
                         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.WebGL, true);
                     }
+                    RestoreIosSdk();
                 }
                 BuildSummary summary = report.summary;
                 Debug.Log("[YAFEBuild] result=" + summary.result + " errors=" + summary.totalErrors + " warnings=" + summary.totalWarnings +
@@ -126,6 +135,27 @@ namespace YAFE.Build {
             Debug.Log("[YAFEBuild] WebGL code optimization: " + prop.GetValue(null) + " (values: " + string.Join(", ", Enum.GetNames(prop.PropertyType)) + ")");
         }
 
+        // The iOS SDK of this build: "simulator" (xcodebuild -sdk iphonesimulator) or "device" (iphoneos).
+        // RestoreIosSdk puts the project setting back after the build.
+        private static void ApplyIosSdk(string wanted) {
+            iOSSdkVersion sdk;
+            switch ((wanted ?? "").ToLowerInvariant()) {
+                case "simulator": sdk = iOSSdkVersion.SimulatorSDK; break;
+                case "device": sdk = iOSSdkVersion.DeviceSDK; break;
+                default: throw new ArgumentException("-yafeIosSdk must be simulator or device, not '" + wanted + "'");
+            }
+            previousIosSdk = PlayerSettings.iOS.sdkVersion;
+            PlayerSettings.iOS.sdkVersion = sdk;
+            Debug.Log("[YAFEBuild] iOS SDK: " + sdk + " (simulator architecture " + PlayerSettings.iOS.simulatorSdkArchitecture + ")");
+        }
+
+        private static void RestoreIosSdk() {
+            if (!previousIosSdk.HasValue) return;
+            PlayerSettings.iOS.sdkVersion = previousIosSdk.Value;
+            previousIosSdk = null;
+        }
+
+        private static iOSSdkVersion? previousIosSdk;
         private static BuildTarget previousTarget;
         private static BuildTargetGroup previousGroup;
         private static bool switchedTarget;
