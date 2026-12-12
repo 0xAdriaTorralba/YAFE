@@ -16,6 +16,41 @@ namespace YAFE.UI {
         public string id;
         public string label;
         public Func<bool> visible;
+        // Presentation hints for the UI Toolkit shell ([43] phase 2b). The uGUI panel ignores them. ShellHints sets
+        // them for the built-in rows; a registered extra can set its own.
+        public OptionHints hints;
+    }
+
+    // How the UI Toolkit shell draws a row. Default: slider, switch, menu row or button by descriptor type.
+    public enum OptionStyle {
+        Default,
+        Swatches,   // DropdownOption: a horizontal strip of colour swatches (thumbnail per choice)
+        Grid,       // DropdownOption: a grid of pictures, three per line (thumbnail per choice)
+        Stepper,    // SliderOption: the value and minus / plus buttons
+        Segmented,  // DropdownOption: a segmented control under the label
+        PlayPause,  // SliderOption: a slider with a play / pause button (0 = paused; play restores the last value)
+        Nav,        // ButtonOption: a plain row with a chevron (opens another screen)
+    }
+
+    public sealed class OptionHints {
+        public OptionStyle style;
+        // Subhead over the first row of a run of rows with the same group ("Fractal", "Orbit image").
+        public string group;
+        // The group is a sub-block: indented, with an accent line on the left.
+        public bool inset;
+        // The tab of the shell, when it is not the OptionSections group of the row.
+        public OptionSection? tab;
+        // Order in the tab (lower first); rows without an order keep theirs after the ordered rows.
+        public int order;
+        // A shorter label for the shell; null keeps the label.
+        public string label;
+        // Hide the label (a swatch strip under its subhead).
+        public bool noLabel;
+        // Swatches and Grid: the picture and the short name of choice i (null: the choice text).
+        public Func<int, string, Texture> thumbnail;
+        public Func<string, string> shortName;
+        // Stepper: the step.
+        public float step = 1f;
     }
 
     public sealed class SliderOption : OptionDescriptor {

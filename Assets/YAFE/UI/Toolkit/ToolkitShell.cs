@@ -166,14 +166,15 @@ namespace YAFE.UI.Toolkit {
             UpdateViews(layout, rc);
         }
 
-        // The app opens on the 2D GPU page (decision 4 of G1; the welcome sheet itself is a later milestone).
+        // The app opens on the 2D GPU page (decision 4 of G1). On the first open it shows the Seahorse view and the
+        // welcome (ToolkitShellWelcome.cs).
         void ChooseStartPage(ResponsiveLayout layout) {
             if (startPageDone) return;
             if (layout.ActivePage != YafePage.Welcome) { startPageDone = true; return; }
             if (ViewLinkController.StartupLink != null) return;   // the link selects its page
             if (++startFrames < 3) return;
             startPageDone = true;
-            SelectPage(YafePage.Gpu2D);
+            if (!StartWithWelcome()) SelectPage(YafePage.Gpu2D);
         }
 
         public static void SelectPage(YafePage page) {
@@ -243,6 +244,7 @@ namespace YAFE.UI.Toolkit {
             if (page == YafePage.Welcome || !layout.IsPageReady(page)) return;
             if (options.Built && options.Page == page && builtTouch == Touch) return;
             builtTouch = Touch;
+            options.Touch = Touch;
             options.Build(page, OptionsPanelBindings.Build(page, layout.GetPage(page)));
             ApplyTabToOptions();
             layoutKey = "";
@@ -291,6 +293,7 @@ namespace YAFE.UI.Toolkit {
         }
 
         public void ClosePanel() {
+            if (Panel == ShellPanel.Welcome) MarkWelcomeSeen();
             Panel = ShellPanel.None;
             CloseMenu();
         }
@@ -368,6 +371,7 @@ namespace YAFE.UI.Toolkit {
         void HandleKeys() {
             if (!UnityEngine.Input.anyKeyDown) return;
             if (UnityEngine.Input.GetKeyDown(KeyCode.Escape)) {
+                if (TextFieldFocused()) return;   // the value field reverts and blurs itself
                 if (menuOpen) { CloseMenu(); return; }
                 if (UguiOverlayOpen()) return;
                 if (Panel != ShellPanel.None) { ClosePanel(); return; }
@@ -377,8 +381,8 @@ namespace YAFE.UI.Toolkit {
             if (UguiOverlayOpen() || TextFieldFocused()) return;
             var page = Page;
             if (page == YafePage.Welcome) return;
-            // F hides the controls (DIRECTION.md). The 3D page keeps F for its fog (Fractal3D), so there U does it.
-            bool f = page != YafePage.Gpu3D && UnityEngine.Input.GetKeyDown(KeyCode.F);
+            // F hides the controls on every page (DIRECTION.md); the 3D fog is on G. U does the same.
+            bool f = UnityEngine.Input.GetKeyDown(KeyCode.F);
             if (f || UnityEngine.Input.GetKeyDown(KeyCode.U)) { SetImmersive(!Immersive); return; }
             if (UnityEngine.Input.GetKeyDown(KeyCode.M)) { if (Panel == ShellPanel.Options) ClosePanel(); else OpenOptions(Tab); return; }
             if (UnityEngine.Input.GetKeyDown(KeyCode.K)) { OpenOptions(OptionSection.Colour); return; }
@@ -387,7 +391,10 @@ namespace YAFE.UI.Toolkit {
             if (UnityEngine.Input.GetKeyDown(KeyCode.B)) { OpenBookmarks(); return; }
         }
 
-        static bool TextFieldFocused() {
+        bool TextFieldFocused() {
+            // A value field of the shell (UI Toolkit) or a uGUI input field.
+            var fc = root != null && root.panel != null ? root.panel.focusController : null;
+            if (fc != null && fc.focusedElement is TextField) return true;
             var es = UnityEngine.EventSystems.EventSystem.current;
             if (es == null || es.currentSelectedGameObject == null) return false;
             var f = es.currentSelectedGameObject.GetComponent<TMPro.TMP_InputField>();
@@ -428,12 +435,13 @@ namespace YAFE.UI.Toolkit {
             Rect stage = StageRect();
             Rect m = Rect.zero, j = Rect.zero;
             var mode = ShellLayout.ForClass(Mode, Class);
+            // Cells: the views fill them edge to edge (ResponsiveLayout crops each square view to its cell).
             if (mode == ViewMode.Both) {
                 ShellLayout.ViewCells(stage, true, out Rect a, out Rect b);
-                m = ShellLayout.ContainSquare(a);
-                j = ShellLayout.ContainSquare(b);
+                m = a;
+                j = b;
             } else {
-                Rect main = ShellLayout.CoverSquare(stage);
+                Rect main = stage;
                 Rect other = PipRect();
                 if (mode == ViewMode.Julia) { j = main; m = other; } else { m = main; j = other; }
             }
@@ -460,7 +468,7 @@ namespace YAFE.UI.Toolkit {
         // ---- remote control (browser checks and tests; SendMessage takes one argument at most) ----
 
         // "immersive 1", "panel options View|Colour|Compute", "panel export", "panel none", "detent medium|large",
-        // "mode Both|Mandelbrot|Julia", "swap", "sidebar 1", "page Cpu2D|Gpu2D|Gpu3D".
+        // "mode Both|Mandelbrot|Julia", "swap", "sidebar 1", "page Cpu2D|Gpu2D|Gpu3D", "welcome 1|0".
         public void Command(string text) {
             var p = (text ?? "").Trim().Split(' ');
             string a = p.Length > 1 ? p[1] : "";
@@ -476,6 +484,7 @@ namespace YAFE.UI.Toolkit {
                 case "swap": SwapViews(); break;
                 case "sidebar": SidebarOpen = a == "1" || a == "on" || a == "true"; break;
                 case "page": if (Enum.TryParse(a, out YafePage pg)) SelectPage(pg); break;
+                case "welcome": if (a == "1" || a == "on" || a == "true") OpenWelcome(); else if (Panel == ShellPanel.Welcome) ClosePanel(); break;
                 default: Debug.LogWarning("[Toolkit] unknown command '" + text + "'"); return;
             }
             Debug.Log("[Toolkit] command " + text);

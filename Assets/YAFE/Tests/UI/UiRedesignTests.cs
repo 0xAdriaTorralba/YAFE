@@ -56,6 +56,19 @@ namespace YAFE.Tests.UI {
             Assert.AreEqual(expected, StatusText.Zoom(halfWidth));
         }
 
+        [TestCase(0L, "")]
+        [TestCase(-5L, "")]
+        [TestCase(850L, "850 samples")]
+        [TestCase(12_340L, "12.3 k samples")]
+        [TestCase(999_499L, "999 k samples")]
+        [TestCase(999_500L, "1.0 M samples")]
+        [TestCase(45_800_000L, "45.8 M samples")]
+        [TestCase(123_000_000L, "123 M samples")]
+        [TestCase(1_200_000_000L, "1.2 G samples")]
+        public void SamplesReadOut(long n, string expected) {
+            Assert.AreEqual(expected, StatusText.Samples(n));
+        }
+
         [TestCase("")]
         [TestCase(null)]
         [TestCase("abc")]

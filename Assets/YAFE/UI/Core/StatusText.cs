@@ -68,6 +68,19 @@ namespace YAFE.UI {
             return "×" + text;
         }
 
+        // Orbit samples of a Buddhabrot image: "850 samples", "12.3 k samples", "45.8 M samples", "1.2 G samples".
+        // "" for zero or less.
+        public static string Samples(long n) {
+            if (n <= 0) return "";
+            if (n < 1000) return n.ToString(CultureInfo.InvariantCulture) + " samples";
+            double v = n;
+            string unit;
+            if (n < 999_500L) { v /= 1e3; unit = "k"; }
+            else if (n < 999_500_000L) { v /= 1e6; unit = "M"; }
+            else { v /= 1e9; unit = "G"; }
+            return v.ToString(v < 99.95 ? "0.0" : "0", CultureInfo.InvariantCulture) + " " + unit + " samples";
+        }
+
         // Joins the parts with Separator. While the text is wider than max (measured with measure), drops the part
         // with the largest priority number (the least important; on a tie the later part). Empty parts are skipped.
         // Without measure or with max <= 0 every part stays.

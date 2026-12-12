@@ -269,10 +269,14 @@ namespace YAFE.Input {
 
         // View coordinates (0..1, origin bottom-left) of a screen point, from the fixed view geometry.
         public Vector2 ToUV(Vector2 screen) {
+            // The view can show a crop of its square (UI Toolkit shell, YAFE.UI.ViewCrop): map through it.
             RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, screen, uiCamera, out Vector2 local);
-            Rect r = rt.rect;
+            Rect r = FullRect();
             return new Vector2((local.x - r.xMin) / r.width, (local.y - r.yMin) / r.height);
         }
+
+        // The whole square view in the local space of the view rect (the rect itself without a crop).
+        Rect FullRect() { return YAFE.UI.ViewCrop.FullRect(rt.rect, YAFE.UI.ViewCrop.Get(this)); }
 
         bool Contains(Vector2 screen) {
             return RectTransformUtility.RectangleContainsScreenPoint(rt, screen, uiCamera);
@@ -738,10 +742,12 @@ namespace YAFE.Input {
         void PlaceLayer(RawImage layer, ViewWindow layerWindow, ViewWindow w) {
             GestureMath.PreviewTransform(layerWindow, w, out float k, out Vector2 offset);
             k = Mathf.Clamp(k, 0.02f, 64f);
-            Vector2 size = rt.rect.size;
+            // Layers are anchored at the centre of the visible rect; the window is the whole (maybe cropped) square.
+            Rect full = FullRect();
+            Vector2 size = full.size;
             var img = layer.rectTransform;
             img.sizeDelta = size * k;
-            img.anchoredPosition = new Vector2(offset.x * size.x, offset.y * size.y);
+            img.anchoredPosition = (full.center - rt.rect.center) + new Vector2(offset.x * size.x, offset.y * size.y);
         }
 
         void SwapLayers() {

@@ -10,7 +10,7 @@ namespace YAFE.UI {
 
         public static string[] AllKeys() {
             var keys = new System.Collections.Generic.List<string> {
-                "yafe.tab", "yafe.parallel", ViewSwitch.PrefKeyCpu, ViewSwitch.PrefKeyGpu
+                "yafe.tab", "yafe.parallel", "yafe.welcome.seen", ViewSwitch.PrefKeyCpu, ViewSwitch.PrefKeyGpu
             };
             foreach (var m in System.Enum.GetNames(typeof(LayoutMode))) keys.Add("yafe.dock.open." + m);
             foreach (var p in Pages) {

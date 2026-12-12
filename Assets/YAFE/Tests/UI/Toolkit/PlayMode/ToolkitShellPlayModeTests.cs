@@ -17,12 +17,14 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
 
         const string SceneName = "FractalsUIScene";
         const string ShellObject = "YAFE Toolkit Shell";
+        const string WelcomeKey = "yafe.welcome.seen";
         const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         const BindingFlags AnyStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
 
         [SetUp]
         public void SetUp() {
             YafePrefs.DeleteAll();
+            PlayerPrefs.SetInt(WelcomeKey, 1);   // the welcome has its own tests
             ViewLinkBridge.SetStartupHash(null);
             LogAssert.ignoreFailingMessages = true;
             ToolkitSwitch.Override = null;
@@ -95,7 +97,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
         }
 
         // Loads the scene with the switch on and waits until the shell has opened the 2D GPU page and built its options.
-        static IEnumerator OpenShell(Action<Component> done) {
+        static IEnumerator OpenShell(Action<Component> done, string page = "Gpu2D") {
             ToolkitSwitch.Override = true;
             SceneManager.LoadScene(SceneName);
             yield return null;
@@ -104,14 +106,20 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             while (Time.realtimeSinceStartup - start < 40f) {
                 var go = GameObject.Find(ShellObject);
                 shell = go != null ? go.GetComponent(ShellType()) : null;
-                if (shell != null && Get(shell, "Page").ToString() == "Gpu2D" && (bool)Get(shell, "OptionsBuilt")) break;
+                if (shell != null && Get(shell, "Page").ToString() == page && (bool)Get(shell, "OptionsBuilt")
+                    && OptionsPage(shell) == page) break;
                 yield return null;
             }
             Assert.IsNotNull(shell, "the shell was not created");
-            Assert.AreEqual("Gpu2D", Get(shell, "Page").ToString(), "the shell did not open the 2D GPU page");
+            Assert.AreEqual(page, Get(shell, "Page").ToString(), "the shell did not open the " + page + " page");
             Assert.IsTrue((bool)Get(shell, "OptionsBuilt"), "the options were not built within 40 s");
             yield return Frames(3);
             done(shell);
+        }
+
+        static string OptionsPage(Component shell) {
+            var options = Get(shell, "options");
+            return options != null ? Get(options, "Page").ToString() : "";
         }
 
         static IEnumerator Resize(Component shell, float w, float h, bool touch) {
@@ -167,6 +175,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             Assert.AreSame(shell, GetStatic(AppType("YAFE.UI.ResponsiveLayout"), "Host"), "the shell places the views");
             Assert.Greater((int)Get(shell, "OptionRows"), 10, "the inspector rows come from the option descriptors");
             Assert.IsNotNull(UnityEngine.Object.FindAnyObjectByType<UIDocument>(), "the UI Toolkit document exists");
+            Assert.AreEqual("None", Get(shell, "Panel").ToString(), "no welcome once it was seen");
             // The old tab bar and dock are hidden.
             var tabBar = GameObject.Find("TabBar") ?? GameObject.Find("Tab Bar");
             if (tabBar != null) Assert.IsFalse(tabBar.activeInHierarchy, "the old tab bar is hidden");
@@ -293,6 +302,240 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             yield return Seconds(0.6f);
             Assert.AreEqual("None", Get(shell, "Panel").ToString());
             AssertHidden(shell, "Tk Sheet");
+        }
+
+        // ---- M2: full-bleed views ----
+
+        static RectTransform View(Component shell, string page, string name) {
+            var layout = FindLayout();
+            var pageEnum = Enum.Parse(AppType("YAFE.UI.YafePage"), page);
+            var root = (RectTransform)layout.GetType().GetMethod("GetPage").Invoke(layout, new[] { pageEnum });
+            Assert.IsNotNull(root, page + " page not found");
+            var view = root.Find(name) as RectTransform;
+            Assert.IsNotNull(view, name + " not found on " + page);
+            return view;
+        }
+
+        static Rect Crop(Component view) {
+            return (Rect)AppType("YAFE.UI.ViewCrop").GetMethod("Get").Invoke(null, new object[] { view });
+        }
+
+        // A view placed by the shell covers its cell edge to edge and shows the cover crop of its square.
+        static void AssertFillsCell(RectTransform view, Rect cell, string what) {
+            Assert.Greater(cell.width, 1f, what + ": no cell");
+            Vector2 size = Vector2.Scale(view.sizeDelta, view.localScale);
+            Assert.AreEqual(cell.width, size.x, 1f, what + ": width of the view vs its cell");
+            Assert.AreEqual(cell.height, size.y, 1f, what + ": height of the view vs its cell");
+            Assert.AreEqual(cell.center.x, view.anchoredPosition.x, 1f, what + ": centre x");
+            Assert.AreEqual(cell.center.y, view.anchoredPosition.y, 1f, what + ": centre y");
+            Rect expected = ShellLayout.CoverCrop(cell, out _);
+            Rect crop = Crop(view);
+            Assert.AreEqual(expected.xMin, crop.xMin, 1e-3f, what + ": crop x");
+            Assert.AreEqual(expected.yMin, crop.yMin, 1e-3f, what + ": crop y");
+            Assert.AreEqual(expected.width, crop.width, 1e-3f, what + ": crop width");
+            Assert.AreEqual(expected.height, crop.height, 1e-3f, what + ": crop height");
+        }
+
+        [UnityTest]
+        public IEnumerator BothModeViewsFillTheirCells() {
+            Component shell = null;
+            yield return OpenShell(s => shell = s);
+            yield return Resize(shell, 1280f, 800f, false);
+            Assert.AreEqual("Both", Get(shell, "Mode").ToString());
+            Rect m = (Rect)Get(shell, "viewM"), j = (Rect)Get(shell, "viewJ");
+            var vm = View(shell, "Gpu2D", "Fractal Mandelbrot");
+            var vj = View(shell, "Gpu2D", "Fractal Julia");
+            AssertFillsCell(vm, m, "Mandelbrot");
+            AssertFillsCell(vj, j, "Julia");
+            // Halves that are not square show a band of their square (one side of the crop is whole).
+            if (Mathf.Abs(m.width - m.height) > 2f) {
+                Assert.Less(Mathf.Min(Crop(vm).width, Crop(vm).height), 0.99f, "the Mandelbrot view is cropped");
+                Assert.AreEqual(1f, Mathf.Max(Crop(vm).width, Crop(vm).height), 1e-3f, "one side of the view is whole");
+            }
+            // Together the two cells span the screen (no letterbox bands).
+            var rc = AppType("YAFE.UI.ResponsiveCanvas").GetProperty("Instance", AnyStatic).GetValue(null);
+            Vector2 canvas = (Vector2)Get(rc, "CanvasSize");
+            Assert.AreEqual(canvas.x, j.xMax - m.xMin, 2f, "the cells span the width");
+            Assert.AreEqual(canvas.y, m.height, 2f, "the cells span the height");
+        }
+
+        [UnityTest]
+        public IEnumerator CompactSingleViewFillsTheStage() {
+            Component shell = null;
+            yield return OpenShell(s => shell = s);
+            yield return Resize(shell, 393f, 852f, true);
+            var vm = View(shell, "Gpu2D", "Fractal Mandelbrot");
+            AssertFillsCell(vm, (Rect)Get(shell, "viewM"), "Mandelbrot");
+            // The test screen maps onto the editor's canvas, so the cell has the canvas aspect: any non-square cell crops.
+            Rect m = (Rect)Get(shell, "viewM");
+            if (Mathf.Abs(m.width - m.height) > 2f)
+                Assert.Less(Mathf.Min(Crop(vm).width, Crop(vm).height), 0.99f, "a non-square stage shows a band of the square");
+        }
+
+        // ---- M2: hinted inspector rows ----
+
+        static object Descriptor(Component shell, string id) {
+            var options = Get(shell, "options");
+            var d = options.GetType().GetMethod("Find").Invoke(options, new object[] { id });
+            Assert.IsNotNull(d, id + " descriptor not found");
+            return d;
+        }
+
+        static float SliderValue(object descriptor) {
+            var get = (Delegate)descriptor.GetType().GetField("get").GetValue(descriptor);
+            return Convert.ToSingle(get.DynamicInvoke());
+        }
+
+        [UnityTest]
+        public IEnumerator HintedRowsOfThe2DViewTab() {
+            Component shell = null;
+            yield return OpenShell(s => shell = s);
+            yield return Resize(shell, 393f, 852f, true);
+            Command(shell, "panel options View");
+            yield return Seconds(0.6f);
+            Bounds(shell, "Tk Subhead Fractal");
+            var stepper = Shown(shell, "Tk Row slider:Degree Slider");
+            Assert.IsNotNull(stepper, "Degree is a stepper row");
+            Bounds(shell, "Tk Row slider:Degree Slider Plus");
+            var degree = Descriptor(shell, "slider:Degree Slider");
+            float before = SliderValue(degree);
+            var onStep = (Action<int>)stepper.GetType().GetField("OnStep").GetValue(stepper);
+            onStep(1);
+            yield return Frames(3);
+            Assert.AreEqual(before + 1f, SliderValue(degree), 1e-3f, "plus adds one to the degree");
+            onStep(-1);
+            yield return Frames(3);
+            Assert.AreEqual(before, SliderValue(degree), 1e-3f, "minus takes one off");
+
+            // Editable value field: a typed value goes to the option.
+            var field = Shown(shell, "Tk Row slider:Max Iterations Slider Field") as TextField;
+            Assert.IsNotNull(field, "the iterations value is an editable field");
+            var iterations = Descriptor(shell, "slider:Max Iterations Slider");
+            field.value = "321";
+            yield return Frames(3);
+            Assert.AreEqual(321f, SliderValue(iterations), 1f, "the typed value is applied");
+            field.value = "abc";
+            yield return Frames(3);
+            Assert.AreEqual(321f, SliderValue(iterations), 1f, "text that is not a number changes nothing");
+
+            Command(shell, "panel options Colour");
+            yield return Seconds(0.3f);
+            // Colour cycling is for gradient colour modes: pick one.
+            var modes = Descriptor(shell, "dropdown:Colormap Dropdown");
+            var names = (System.Collections.IList)((Delegate)modes.GetType().GetField("options").GetValue(modes)).DynamicInvoke();
+            int gradient = -1;
+            for (int i = 0; i < names.Count && gradient < 0; i++) if (names[i].ToString().Contains("(gradient)")) gradient = i;
+            Assert.GreaterOrEqual(gradient, 0, "no gradient colour mode");
+            ((Delegate)modes.GetType().GetField("set").GetValue(modes)).DynamicInvoke(gradient);
+            yield return Seconds(0.6f);
+            var strip = Shown(shell, "Tk Row dropdown:Colormap Dropdown");
+            Assert.IsNotNull(strip, "the colour modes are a swatch strip");
+            Assert.Greater(strip.Query(className: "tk-swatch").ToList().Count, 3, "the strip has swatches");
+            Bounds(shell, "Tk Row gpu:2D:insideMode");
+            Bounds(shell, "Tk Row gpu:2D:cycleSpeed Play");
+            Bounds(shell, "Tk Row palettes:edit");
+        }
+
+        [UnityTest]
+        public IEnumerator TypeGridOfThe3DPage() {
+            ViewLinkBridge.SetStartupHash("v=1&t=gpu3d");
+            Component shell = null;
+            yield return OpenShell(s => shell = s, "Gpu3D");
+            yield return Resize(shell, 393f, 852f, true);
+            Command(shell, "panel options View");
+            yield return Seconds(0.6f);
+            var grid = Shown(shell, "Tk Row dropdown:Type Dropdown");
+            Assert.IsNotNull(grid, "the 3D types are a picture grid");
+            var cells = grid.Query(className: "tk-type").ToList();
+            Assert.GreaterOrEqual(cells.Count, 6, "one cell per type");
+            int pictures = 0;
+            foreach (var c in cells) {
+                var pic = c.Q(className: "tk-pic");
+                if (pic != null && pic.resolvedStyle.backgroundImage.texture != null) pictures++;
+            }
+            Assert.GreaterOrEqual(pictures, 6, "the cells show the type thumbnails");
+            Bounds(shell, "Tk Row slider:Degree Slider Plus");
+        }
+
+        // The CPU orbit image (mockup iphone15-c): the Orbit image rows in the View tab and the samples read-out.
+        [UnityTest]
+        public IEnumerator CpuOrbitImageRowsAndSamples() {
+            ViewLinkBridge.SetStartupHash("v=1&t=cpu2d&mx=-0.5&my=0&mz=1.5&it=100&alg=Buddhabrot");
+            Component shell = null;
+            yield return OpenShell(s => shell = s, "Cpu2D");
+            yield return Resize(shell, 393f, 852f, true);
+            var vm = View(shell, "Cpu2D", "Fractal Mandelbrot");
+            AssertFillsCell(vm, (Rect)Get(shell, "viewM"), "CPU Mandelbrot");
+            Command(shell, "panel options View");
+            float start = Time.realtimeSinceStartup;
+            while (Shown(shell, "Tk Row buddhabrot:exposure") == null && Time.realtimeSinceStartup - start < 20f) yield return null;
+            Bounds(shell, "Tk Subhead Orbit image");
+            Bounds(shell, "Tk Row buddhabrot:exposure");
+            Bounds(shell, "Tk Row buddhabrot:gamma");
+            Bounds(shell, "Tk Row buddhabrot:stop");
+            string text = "";
+            start = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - start < 30f) {
+                var chip = Shown(shell, "Tk Readout");
+                var label = chip != null ? chip.Q<Label>() : null;
+                text = label != null ? label.text : "";
+                if (text.Contains("samples")) break;
+                yield return null;
+            }
+            StringAssert.Contains("Buddhabrot", text, "the read-out names the orbit image");
+            StringAssert.Contains("samples", text, "the read-out counts the samples");
+        }
+
+        // ---- M2: welcome ----
+
+        [UnityTest]
+        public IEnumerator WelcomeOnTheFirstOpen() {
+            PlayerPrefs.DeleteKey(WelcomeKey);
+            Component shell = null;
+            yield return OpenShell(s => shell = s);
+            Assert.AreEqual("Welcome", Get(shell, "Panel").ToString(), "the first open shows the welcome");
+            yield return Resize(shell, 393f, 852f, true);
+            yield return Seconds(0.6f);
+            Bounds(shell, "Tk Welcome Start");
+            Bounds(shell, "Tk Welcome Gallery");
+            Assert.GreaterOrEqual((float)Get(shell, "SheetHeight"), 380f, "the welcome sheet is at least 380 pt high");
+            AssertHidden(shell, "Tk PiP");
+            AssertHidden(shell, "Tk Sections");
+            // The welcome opens the Seahorse view.
+            var links = AppType("YAFE.UI.ViewLinkController");
+            float start = Time.realtimeSinceStartup;
+            while ((bool)links.GetProperty("Applying").GetValue(links.GetProperty("Instance").GetValue(null))
+                   && Time.realtimeSinceStartup - start < 20f) yield return null;
+            var state = (ViewLinkState)links.GetMethod("Read").Invoke(null, null);
+            Assert.IsNotNull(state);
+            Assert.AreEqual(-0.743644, state.mx.Value, 1e-4, "Seahorse centre x");
+            Assert.AreEqual(0.131826, state.my.Value, 1e-4, "Seahorse centre y");
+
+            // Regular screens: a popover at the bottom left.
+            yield return Resize(shell, 1280f, 800f, false);
+            var pop = Bounds(shell, "Tk Welcome Popover");
+            Assert.AreEqual(12f, pop.xMin, 1f, "the popover is at the left");
+            Assert.AreEqual(800f - 12f, pop.yMax, 1f, "the popover is at the bottom");
+            Assert.AreEqual(380f, pop.width, 1f, "pointer popover width");
+            AssertHidden(shell, "Tk Bottom Hud");
+
+            Command(shell, "panel none");
+            yield return Frames(3);
+            Assert.AreEqual("None", Get(shell, "Panel").ToString());
+            Assert.AreEqual(1, PlayerPrefs.GetInt(WelcomeKey, 0), "closing the welcome saves that it was seen");
+            AssertHidden(shell, "Tk Welcome Popover");
+            Bounds(shell, "Tk Bottom Hud");
+        }
+
+        [UnityTest]
+        public IEnumerator SharedLinkSkipsTheWelcome() {
+            PlayerPrefs.DeleteKey(WelcomeKey);
+            ViewLinkBridge.SetStartupHash("v=1&t=gpu2d&mx=-0.5&my=0&mz=1.5");
+            Component shell = null;
+            yield return OpenShell(s => shell = s);
+            yield return Frames(10);
+            Assert.AreEqual("None", Get(shell, "Panel").ToString(), "a shared link opens without the welcome");
+            Assert.AreEqual(0, PlayerPrefs.GetInt(WelcomeKey, 0), "the welcome stays for a later open");
         }
     }
 }

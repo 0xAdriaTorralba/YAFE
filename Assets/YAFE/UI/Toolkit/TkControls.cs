@@ -76,6 +76,21 @@ namespace YAFE.UI.Toolkit {
         public static string Num(float v, string format) {
             return v.ToString(format, CultureInfo.InvariantCulture);
         }
+
+        // A typed number: invariant culture, a comma taken as the decimal point, a leading + allowed.
+        public static bool TryParse(string text, out float v) {
+            v = 0f;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            string t = text.Trim().Replace(',', '.').Replace('\u2212', '-');
+            return float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !float.IsNaN(v) && !float.IsInfinity(v);
+        }
+
+        // Upper case for subheads (UI Toolkit has no text-transform).
+        public static Label Cap(string name, string text) {
+            var l = Text(text.ToUpperInvariant(), "tk-cap");
+            l.name = name;
+            return l;
+        }
     }
 
     // Segmented control: one selected segment. Segments are 44 pt high on touch (the selected look is inset).
@@ -115,7 +130,7 @@ namespace YAFE.UI.Toolkit {
     // Slider: the track takes the full row width and 44 pt height (touch), so the whole row is the target.
     public class TkSlider : VisualElement {
         readonly VisualElement track, fill, knob;
-        readonly Label field, pfield;
+        readonly TkValueField field, pfield;
         float min, max, value;
         bool whole;
         string format;
@@ -123,26 +138,32 @@ namespace YAFE.UI.Toolkit {
         public Action<float> OnChange;
         public Action OnCommit;
 
-        public TkSlider(string name, string label) {
+        // leading: an optional control before the track (the play / pause button of colour cycling).
+        public TkSlider(string name, string label, VisualElement leading = null) {
             this.name = name;
             AddToClassList("tk-row");
             AddToClassList("tk-slider");
             var top = Tk.Pass("Top", "tk-top");
             top.Add(Tk.Text(label, "tk-lab"));
             var f = Tk.Pass("Field", "tk-field");
-            field = Tk.Text("", "tk-val-text");
+            field = new TkValueField(name + " Field");
+            field.Submit = Submit;
             f.Add(field);
             top.Add(f);
             Add(top);
+            var line = Tk.Pass("Line", "tk-line");
+            if (leading != null) line.Add(leading);
             track = Tk.El(name + " Track", "tk-track", Tk.Hit);
             track.Add(Tk.Pass("Rail", "tk-rail"));
             fill = Tk.Pass("Fill", "tk-fill");
             track.Add(fill);
             knob = Tk.Pass("Knob", "tk-knob");
             track.Add(knob);
-            Add(track);
+            line.Add(track);
+            Add(line);
             var pf = Tk.Pass("PField", "tk-field", "tk-pfield");
-            pfield = Tk.Text("");
+            pfield = new TkValueField(name + " PField");
+            pfield.Submit = Submit;
             pf.Add(pfield);
             Add(pf);
             track.RegisterCallback<PointerDownEvent>(Down);
@@ -156,10 +177,33 @@ namespace YAFE.UI.Toolkit {
             this.min = min; this.max = max; this.whole = whole; this.format = format ?? "0";
         }
 
+        public float Value { get { return value; } }
+        public float Max { get { return max; } }
+        public bool Editing { get { return field.Editing || pfield.Editing; } }
+
         public void SetValue(float v) {
-            if (Dragging) return;
+            if (Dragging || Editing) return;
             value = v;
             Draw();
+        }
+
+        // A value typed in a field (Enter or focus out): clamped to the range, rounded for whole numbers.
+        void Submit(string text) {
+            if (!Tk.TryParse(text, out float v)) { Draw(); return; }
+            v = Mathf.Clamp(v, Mathf.Min(min, max), Mathf.Max(min, max));
+            if (whole) v = Mathf.Round(v);
+            value = v;
+            Draw();
+            OnChange?.Invoke(v);
+            OnCommit?.Invoke();
+        }
+
+        // Sets the value as the user would (the play / pause button).
+        public void Set(float v) {
+            value = Mathf.Clamp(v, Mathf.Min(min, max), Mathf.Max(min, max));
+            Draw();
+            OnChange?.Invoke(value);
+            OnCommit?.Invoke();
         }
 
         void Draw() {
@@ -169,8 +213,8 @@ namespace YAFE.UI.Toolkit {
             knob.style.left = Length.Percent(t * 100f);
             knob.style.translate = new Translate(Length.Percent(-t * 100f), 0f);
             string text = Tk.Num(value, format);
-            if (field.text != text) field.text = text;
-            if (pfield.text != text) pfield.text = text;
+            field.Show(text);
+            pfield.Show(text);
         }
 
         void SetFromX(float localX) {
@@ -256,6 +300,175 @@ namespace YAFE.UI.Toolkit {
 
         public void SetValue(string text) {
             if (value.text != text) value.text = text;
+        }
+    }
+    // A value field: a text field without the default look. Enter or focus out submits; Esc cancels.
+    public class TkValueField : TextField {
+        public Action<string> Submit;
+        string shown = "";
+
+        public TkValueField(string name) {
+            this.name = name;
+            isDelayed = true;
+            selectAllOnFocus = true;
+            AddToClassList("tk-vfield");
+            this.RegisterValueChangedCallback(e => Submit?.Invoke(e.newValue));
+            RegisterCallback<KeyDownEvent>(e => {
+                if (e.keyCode == KeyCode.Escape) { SetValueWithoutNotify(shown); Blur(); e.StopPropagation(); }
+            }, TrickleDown.TrickleDown);
+        }
+
+        public bool Editing { get { return focusController != null && focusController.focusedElement == this; } }
+
+        public void Show(string text) {
+            shown = text;
+            if (Editing || value == text) return;
+            SetValueWithoutNotify(text);
+        }
+    }
+
+    // Stepper row: label, the value and minus / plus buttons (44 pt high on touch).
+    public class TkStepper : VisualElement {
+        readonly Label value;
+        public Action<int> OnStep;
+
+        public TkStepper(string name, string label) {
+            this.name = name;
+            AddToClassList("tk-row");
+            Add(Tk.Text(label, "tk-lab"));
+            value = Tk.Text("", "tk-step-val");
+            Add(value);
+            var box = Tk.Pass("Stepper", "tk-stepper");
+            var minus = Tk.El(name + " Minus", "tk-step");
+            minus.Add(ToolkitIcons.Icon("minus", "tk-s20"));
+            Tk.OnClick(minus, () => OnStep?.Invoke(-1));
+            var plus = Tk.El(name + " Plus", "tk-step", "tk-step-plus");
+            plus.Add(ToolkitIcons.Icon("plus", "tk-s20"));
+            Tk.OnClick(plus, () => OnStep?.Invoke(1));
+            box.Add(minus);
+            box.Add(plus);
+            Add(box);
+        }
+
+        public void SetValue(string text) { if (value.text != text) value.text = text; }
+    }
+
+    // Choices as pictures: a horizontal strip of swatches (colour modes) or a grid of three per line (3D types).
+    public class TkPictureChoice : VisualElement {
+        readonly bool grid;
+        readonly VisualElement items;
+        readonly List<VisualElement> cells = new List<VisualElement>();
+        string signature;
+        public Action<int> OnPick;
+
+        // wrap: swatches in wrapped lines (pointer) instead of one scrolling line (touch).
+        public TkPictureChoice(string name, bool grid, bool wrap = false) {
+            this.name = name;
+            this.grid = grid;
+            AddToClassList(grid ? "tk-grid" : "tk-strip-row");
+            if (grid) {
+                items = this;
+                RegisterCallback<GeometryChangedEvent>(_ => SizeCells());
+            } else if (wrap) {
+                items = Tk.Pass(name + " Wrap", "tk-wrap");
+                Add(items);
+            } else {
+                var sv = new ScrollView(ScrollViewMode.Horizontal) { name = name + " Strip" };
+                sv.AddToClassList("tk-strip");
+                sv.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+                sv.verticalScrollerVisibility = ScrollerVisibility.Hidden;
+                sv.touchScrollBehavior = ScrollView.TouchScrollBehavior.Clamped;
+                Add(sv);
+                items = sv.contentContainer;
+                items.style.flexDirection = FlexDirection.Row;
+            }
+        }
+
+        // Rebuilds the cells when the choices change.
+        public void SetChoices(IList<string> choices, Func<int, string, Texture> picture, Func<string, string> shortName) {
+            string sig = choices == null ? "" : string.Join("\n", choices);
+            if (sig == signature) return;
+            signature = sig;
+            items.Clear();
+            cells.Clear();
+            if (choices == null) return;
+            for (int i = 0; i < choices.Count; i++) {
+                int index = i;
+                string text = shortName != null ? shortName(choices[i]) : choices[i];
+                var cell = Tk.El(name + " " + text, grid ? "tk-type" : "tk-swatch");
+                var pic = Tk.Pass("Picture", "tk-pic");
+                var tex = picture != null ? picture(i, choices[i]) : null;
+                if (tex != null) pic.style.backgroundImage = new StyleBackground(tex as Texture2D);
+                else pic.AddToClassList("tk-pic-empty");
+                cell.Add(pic);
+                var l = Tk.Text(text, "tk-pic-label");
+                cell.Add(l);
+                Tk.OnClick(cell, () => OnPick?.Invoke(index));
+                items.Add(cell);
+                cells.Add(cell);
+            }
+            SizeCells();
+        }
+
+        public void Select(int index) {
+            for (int i = 0; i < cells.Count; i++) cells[i].EnableInClassList("tk-sel", i == index);
+        }
+
+        void SizeCells() {
+            if (!grid) return;
+            float w = resolvedStyle.width;
+            if (float.IsNaN(w) || w < 10f) return;
+            const float gap = 8f;
+            float cw = Mathf.Floor((w - 2f * gap) / 3f);
+            for (int i = 0; i < cells.Count; i++) {
+                var c = cells[i];
+                if (!Mathf.Approximately(c.style.width.value.value, cw)) c.style.width = cw;
+                c.style.marginRight = i % 3 == 2 ? 0f : gap;
+                var pic = c.Q("Picture");
+                if (pic != null && !Mathf.Approximately(pic.style.height.value.value, cw)) pic.style.height = cw;
+            }
+        }
+    }
+
+    // Segmented row: the label above a segmented control of the choices.
+    public class TkSegmentRow : VisualElement {
+        TkSegmented seg;
+        string signature;
+        public Action<int> OnPick;
+
+        public TkSegmentRow(string name, string label) {
+            this.name = name;
+            AddToClassList("tk-row");
+            AddToClassList("tk-segrow");
+            Add(Tk.Text(label, "tk-lab"));
+        }
+
+        public void SetChoices(IList<string> choices) {
+            string sig = choices == null ? "" : string.Join("\n", choices);
+            if (sig == signature) return;
+            signature = sig;
+            if (seg != null) seg.RemoveFromHierarchy();
+            if (choices == null) return;
+            var labels = new List<string>();
+            foreach (var c in choices) { int sp = c.IndexOf(' '); labels.Add(sp > 0 ? c.Substring(0, sp) : c); }
+            seg = new TkSegmented(name + " Choices", labels, null, name);
+            seg.AddToClassList("tk-seg-grow");
+            seg.Changed += i => OnPick?.Invoke(i);
+            Add(seg);
+        }
+
+        public void Select(int i) { if (seg != null) seg.Select(i, false); }
+    }
+
+    // A row that opens another screen: the label and a chevron.
+    public class TkNavRow : VisualElement {
+        public TkNavRow(string name, string label, Action click) {
+            this.name = name;
+            AddToClassList("tk-row");
+            AddToClassList("tk-nav");
+            Add(Tk.Text(label, "tk-lab"));
+            Add(ToolkitIcons.Icon("chevr", "tk-s18"));
+            Tk.OnClick(this, click);
         }
     }
 }

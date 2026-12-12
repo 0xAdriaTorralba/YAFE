@@ -15,7 +15,7 @@ namespace YAFE.UI.Toolkit {
     public enum Detent { Closed, Medium, Large }
 
     // Which panel is open.
-    public enum ShellPanel { None, Options, Export }
+    public enum ShellPanel { None, Options, Export, Welcome }
 
     // Type scale and control sizes in points: touch 13 / 15 / 17 / 22, pointer 13 / 14 / 15 / 20.
     public struct TypeScale {
@@ -109,6 +109,27 @@ namespace YAFE.UI.Toolkit {
         public static Rect CoverSquare(Rect cell) {
             float s = Mathf.Max(cell.width, cell.height);
             return new Rect(cell.center.x - s * 0.5f, cell.center.y - s * 0.5f, s, s);
+        }
+
+        // A square view that fills a cell edge to edge: the covering square and the crop of it the cell shows
+        // (normalized; any origin, the same for both rects).
+        public static Rect CoverCrop(Rect cell, out Rect square) {
+            square = CoverSquare(cell);
+            if (square.width <= 0f) return new Rect(0f, 0f, 1f, 1f);
+            return new Rect((cell.xMin - square.xMin) / square.width, (cell.yMin - square.yMin) / square.height,
+                cell.width / square.width, cell.height / square.height);
+        }
+
+        // 0..1 of the visible part of a cropped view -> 0..1 of the whole square (crop: normalized, origin bottom-left).
+        public static Vector2 CropToFull(Rect crop, Vector2 visible01) {
+            return new Vector2(crop.xMin + visible01.x * crop.width, crop.yMin + visible01.y * crop.height);
+        }
+
+        // The whole square of a cropped view in the local space of its visible rect. An empty crop gives the visible rect.
+        public static Rect CropFullRect(Rect visible, Rect crop) {
+            if (!(crop.width > 1e-5f) || !(crop.height > 1e-5f)) return visible;
+            float w = visible.width / crop.width, h = visible.height / crop.height;
+            return new Rect(visible.xMin - crop.xMin * w, visible.yMin - crop.yMin * h, w, h);
         }
 
         // The largest square inside a cell, centred.

@@ -223,7 +223,8 @@ public class Fractal3D : Fractal
             raymarching.ambientOcclusion = !raymarching.ambientOcclusion;
             Log("Ambient occlusion: " + (raymarching.ambientOcclusion ? "on" : "off"));
         }
-        if (Input.GetKeyDown(KeyCode.F)){
+        // G: fog ([43] M2; F hides the controls on every page of the UI Toolkit shell).
+        if (Input.GetKeyDown(KeyCode.G)){
             fogIndex = (fogIndex + 1) % fogLevels.Length;
             raymarching.fogDensity = fogLevels[fogIndex];
             Log("Fog density: " + fogLevels[fogIndex]);

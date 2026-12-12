@@ -46,6 +46,7 @@ namespace YAFE.UI.Toolkit {
             BuildCompact();
             BuildSheet();
             BuildRegular();
+            BuildWelcome();
             toast = Tk.Pass("Tk Toast", "tk-toast", "tk-faded");
             toastLabel = Tk.Text("");
             toast.Add(toastLabel);
@@ -452,9 +453,10 @@ namespace YAFE.UI.Toolkit {
             Tk.SetShown(sheet, open);
             if (open) {
                 MoveOptionsTo(sheetBody);
-                bool export = Panel == ShellPanel.Export;
-                Tk.SetShown(sheetTabs, !export);
+                bool export = Panel == ShellPanel.Export, welcomeOn = Panel == ShellPanel.Welcome;
+                Tk.SetShown(sheetTabs, !export && !welcomeOn);
                 Tk.SetShown(sheetTitle, export);
+                Tk.SetShown(options.Scroll, !welcomeOn);
                 if (land) {
                     sheet.RemoveFromClassList("tk-animate");
                     Tk.Place(sheet, null, 0f, 0f, 0f, side, null);
@@ -465,7 +467,7 @@ namespace YAFE.UI.Toolkit {
                 } else {
                     if (!sheetDragging) {
                         sheet.AddToClassList("tk-animate");
-                        float h = ShellLayout.DetentHeight(SheetDetent, H, sat);
+                        float h = Panel == ShellPanel.Welcome ? WelcomeHeight(H, sab) : ShellLayout.DetentHeight(SheetDetent, H, sat);
                         if (sheet.resolvedStyle.display != DisplayStyle.Flex || float.IsNaN(sheet.resolvedStyle.height) || sheet.resolvedStyle.height < 1f) {
                             // Opening: start from the bottom edge so the height eases in.
                             sheet.style.height = 0f;
@@ -480,7 +482,7 @@ namespace YAFE.UI.Toolkit {
                         sheet.style.top = new StyleLength(StyleKeyword.Auto);
                         sheet.style.width = new StyleLength(StyleKeyword.Auto);
                     }
-                    Tk.SetShown(grab, true);
+                    Tk.SetShown(grab, Panel != ShellPanel.Welcome);
                     sheetHead.style.paddingTop = 0f;
                     sheetHead.style.paddingRight = 8f;
                     options.Scroll.contentContainer.style.paddingRight = 16f;
@@ -489,12 +491,13 @@ namespace YAFE.UI.Toolkit {
             } else {
                 sheet.style.height = 0f;
             }
+            LayoutWelcome(true, H, sab);
 
             bool hudShown = !(land && open);
             Tk.SetShown(hud, hudShown);
             Tk.Place(hud, 12f + sal, null, 12f + sar, tb + sab + 12f);
             bool d3 = page == YafePage.Gpu3D;
-            Tk.SetShown(pip, !d3);
+            Tk.SetShown(pip, !d3 && Panel != ShellPanel.Welcome);
             Tk.SetShown(rotateCompact, d3);
             float pipSize = land ? 88f : 104f;
             pip.style.width = pipSize;
@@ -527,7 +530,7 @@ namespace YAFE.UI.Toolkit {
 
             float visW = push ? W - left - right : W - right;
             bool narrow = visW < 700f;
-            Tk.SetShown(bottomHud, true);
+            Tk.SetShown(bottomHud, Panel != ShellPanel.Welcome);
             Tk.Place(bottomHud, Mathf.Max(push ? left : 0f, sal) + 12f, null, Mathf.Max(right, sar) + 12f, sab + 12f);
             bottomHud.style.flexDirection = narrow ? FlexDirection.Column : FlexDirection.Row;
             bottomHud.style.alignItems = narrow ? Align.FlexStart : Align.FlexEnd;
@@ -565,6 +568,8 @@ namespace YAFE.UI.Toolkit {
             } else {
                 options.Scroll.contentContainer.style.paddingLeft = 16f;
             }
+            Tk.SetShown(options.Scroll, true);
+            LayoutWelcome(false, H, sab);
         }
 
         void MoveOptionsTo(VisualElement parent) {
@@ -697,11 +702,31 @@ namespace YAFE.UI.Toolkit {
                 var par = root3 != null ? OptionsPanelBindings.FindDeep(root3, "Parallel Toggle") : null;
                 var tg = par != null ? par.GetComponent<UnityEngine.UI.Toggle>() : null;
                 string backend = StatusText.CpuBackend(tg == null || tg.isOn, YAFE.Compute.WebWorkerRenderer.IsAvailable ? YAFE.Compute.WebWorkerRenderer.WorkerCount : 0);
-                SetReadout(new[] { zoom, it, state }, new[] { centre, zoomFull, it, backend, state.Length > 0 ? state : algorithm });
+                var orbit = OrbitView(root3, julia);
+                if (orbit != null) {
+                    // Orbit image (mockup iphone15-c): "Buddhabrot · 45.8 M samples"; full: + iterations, backend, state.
+                    var image = orbit.CurrentBuddhabrot;
+                    string n = StatusText.Samples(image != null ? image.Samples : 0);
+                    string name = algorithm.Length > 0 ? algorithm : "Buddhabrot";
+                    if (orbit.BuddhabrotRunning && state.Length == 0) state = "accumulating";
+                    SetReadout(new[] { name, n }, new[] { name, n, it, backend, state });
+                } else {
+                    SetReadout(new[] { zoom, it, state }, new[] { centre, zoomFull, it, backend, state.Length > 0 ? state : algorithm });
+                }
             } else {
                 SetReadout(new[] { zoom, it }, new[] { centre, zoomFull, it, "GPU", fpsText });
             }
             if (s.cr.HasValue && s.ci.HasValue) juliaLabel.text = "Julia  <color=" + Dim + ">c = " + Complex(s.cr.Value, s.ci.Value, 4) + "</color>";
+        }
+
+        // The CPU view of the main fractal when it shows an orbit image (Buddhabrot and its variants), else null.
+        static FractalCPU OrbitView(Transform root, bool julia) {
+            if (root == null) return null;
+            foreach (var f in root.GetComponentsInChildren<FractalCPU>(false)) {
+                if (f.RenderOrbitMode == YAFE.Compute.BuddhabrotMode.None) continue;
+                if ((f is JuliaCPU) == julia) return f;
+            }
+            return null;
         }
 
         static string CpuState(Transform root, bool julia) {

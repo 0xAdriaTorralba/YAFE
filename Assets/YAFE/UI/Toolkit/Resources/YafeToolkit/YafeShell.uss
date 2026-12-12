@@ -184,3 +184,75 @@ Label { padding: 0; margin: 0; white-space: nowrap; }
 .tk-toast { position: absolute; background-color: var(--ground); border-width: 1px; border-color: var(--border); border-radius: var(--r-ctl); padding: 8px 16px; transition-property: opacity; transition-duration: 160ms; }
 .tk-toast > Label { font-size: var(--fs-m); white-space: normal; -unity-text-align: middle-center; }
 .tk-toast.tk-faded { opacity: 0; }
+
+/* ---- M2: hinted rows (OptionHints) ---- */
+
+/* Editable value fields: a text field without the default look, inside the .tk-field box. */
+.tk-vfield { margin: 0; padding: 0; flex-grow: 1; min-width: 40px; }
+.tk-vfield > .unity-base-text-field__input, .tk-vfield > .unity-text-field__input {
+    background-color: rgba(0, 0, 0, 0); border-width: 0; padding: 0; margin: 0;
+    -unity-text-align: middle-right; font-size: var(--fs-m); color: var(--text);
+    -unity-font-definition: url("/Assets/Fonts/Ubuntu-Regular.ttf");
+}
+.tk-vfield:focus > .unity-base-text-field__input { color: var(--accent); }
+
+/* Slider line: an optional button before the track (colour cycling). */
+.tk-line { flex-direction: row; align-items: center; flex-grow: 1; }
+.tk-line > .tk-play { background-color: var(--control); margin-right: 8px; }
+.tk-pointer .tk-line > .tk-play { width: 28px; height: 28px; }
+
+/* Subheads (FRACTAL, ORBIT IMAGE): small caps in Text 2. */
+.tk-cap { font-size: var(--fs-s); letter-spacing: 1px; color: var(--text2); margin: 20px 0 4px 0;
+    -unity-font-definition: url("/Assets/Fonts/Ubuntu-Medium.ttf"); }
+.tk-cap.tk-inset { margin: 0; padding: 8px 0 0 14px; border-left-width: 2px; border-color: var(--accent); }
+.tk-row.tk-inset { padding-left: 14px; border-left-width: 2px; border-left-color: var(--accent); }
+
+/* Stepper. */
+.tk-step-val { font-size: var(--fs-b); color: var(--text); margin-right: 12px; }
+.tk-stepper { flex-direction: row; border-radius: var(--r-ctl); background-color: var(--control); flex-shrink: 0; }
+.tk-step { width: 48px; height: 44px; align-items: center; justify-content: center; }
+.tk-step-plus { border-left-width: 1px; border-color: var(--line); }
+.tk-step:active { background-color: var(--press); }
+.tk-pointer .tk-step { width: 32px; height: 28px; }
+.tk-pointer .tk-step:hover { background-color: var(--hover); }
+
+/* Swatch strip (touch: one scrolling line; pointer: wrapped lines). */
+.tk-strip-row { padding: 4px 0 8px 0; }
+.tk-strip { margin: 0 -16px 0 -16px; }
+.tk-strip .unity-scroll-view__content-container { padding: 4px 16px 0 16px; }
+.tk-wrap { flex-direction: row; flex-wrap: wrap; padding-top: 4px; }
+.tk-swatch { width: 72px; margin-right: 12px; flex-shrink: 0; align-items: stretch; padding-bottom: 4px; }
+.tk-wrap > .tk-swatch { width: 60px; margin-right: 10px; margin-bottom: 8px; }
+.tk-swatch > .tk-pic { height: 44px; border-radius: var(--r-ctl); border-width: 2px; border-color: rgba(0, 0, 0, 0); -unity-background-scale-mode: stretch-to-fill; }
+.tk-pointer .tk-swatch > .tk-pic { height: 32px; }
+.tk-pic-label { font-size: 13px; color: var(--text2); -unity-text-align: upper-center; white-space: normal; margin-top: 6px; }
+.tk-swatch.tk-sel > .tk-pic, .tk-type.tk-sel > .tk-pic { border-color: var(--accent); }
+.tk-swatch.tk-sel > .tk-pic-label, .tk-type.tk-sel > .tk-pic-label { color: var(--text); }
+.tk-pic-empty { background-color: var(--raised); }
+
+/* Picture grid (3D types): three per line. */
+.tk-grid { flex-direction: row; flex-wrap: wrap; padding: 4px 0 12px 0; }
+.tk-type { margin-bottom: 12px; align-items: stretch; }
+.tk-type > .tk-pic { border-radius: var(--r-ctl); border-width: 2px; border-color: rgba(0, 0, 0, 0); -unity-background-scale-mode: scale-and-crop; }
+
+/* Segmented row: label above the control on touch, beside it with a pointer. */
+.tk-segrow { flex-direction: column; align-items: stretch; padding: 8px 0 8px 0; }
+.tk-segrow > .tk-lab { margin-bottom: 8px; }
+.tk-seg.tk-seg-grow { flex-grow: 1; }
+.tk-pointer .tk-segrow { flex-direction: row; align-items: center; padding: 4px 0 4px 0; }
+.tk-pointer .tk-segrow > .tk-lab { width: 38%; flex-grow: 0; margin-bottom: 0; }
+
+/* Navigation row. */
+.tk-nav .tk-icon { -unity-background-image-tint-color: var(--text2); }
+.tk-pointer .tk-nav:hover { background-color: var(--hover); }
+
+/* M2: welcome (mockup state i). Sheet body on compact screens, popover at the bottom left on regular screens. */
+.tk-welcome { padding: 4px 20px 0 20px; }
+.tk-wpop { padding: 20px 20px 20px 20px; }
+.tk-wpop > .tk-welcome { padding: 0; }
+.tk-wtitle { font-size: var(--fs-t); -unity-font-definition: url("/Assets/Fonts/Ubuntu-Medium.ttf"); margin-bottom: 6px; white-space: normal; }
+.tk-wsub { font-size: var(--fs-b); color: var(--text2); margin-bottom: 14px; white-space: normal; }
+.tk-witem { flex-direction: row; align-items: center; min-height: var(--row); }
+.tk-witem > .tk-icon { width: 24px; height: 24px; margin-right: 14px; flex-shrink: 0; -unity-background-image-tint-color: var(--accent); }
+.tk-wline { font-size: var(--fs-b); white-space: normal; flex-shrink: 1; flex-grow: 1; }
+.tk-wbuttons { flex-direction: row; margin-top: 18px; }
