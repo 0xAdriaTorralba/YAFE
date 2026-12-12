@@ -62,5 +62,29 @@ The shell per size class, the inspector from the option descriptors, immersive m
 - Keys: the 3D fog moves from F to G (both interfaces). In the shell, F hides the controls on every page. The uGUI
   table keeps U only (one key per action).
 
-Out of scope (next milestones): the bookmarks gallery, the palette editor, the export flow, help, haptics, and the
-removal of the uGUI interface.
+## Milestone 3
+
+- Library: on regular screens the sidebar has Saved views, Gallery and Palettes sections; on compact screens the Saved
+  tab opens a large sheet with Saved / Gallery tabs and two cards per line. The data is the existing
+  `BookmarkStore` (IndexedDB in the browser) and `BookmarkGallery`. `BookmarkController` draws through a surface
+  interface (`IBookmarkSurface`, `IBookmarkDialogView`): the uGUI overlay when the switch is off, the shell's library
+  and dialogs when it is on (`BookmarkController.ShellSurface`). The library does not pause the page; the dialogs do.
+  Rename and delete are in the row or card menu (⋯). On touch screens in the browser the name comes from the browser
+  prompt, as in the uGUI dialog.
+- Palette editor: a panel screen (the inspector on regular screens, a 64 % sheet on compact screens) on the existing
+  `PaletteEditSession` and `PaletteStore`: Palette menu (new, duplicate, import, export, delete), name, gradient bar
+  (a click adds a stop), stop handles (drag), stop position, colour hex, hue / saturation / brightness sliders, add and
+  delete stop, and a footer with "Not saved", Revert and Save. Back returns to the Colour options and asks first when
+  there are unsaved changes. `PaletteRuntime.ShellEditor` routes the "Edit palettes" row and the browser file import
+  to the shell.
+- Export (decision 5): on regular screens a click on the export button exports at once with the last settings; a
+  press and hold or a right-click opens the options popover (view, size, format, "Export 4K PNG"). On compact
+  screens the Export tab opens the options sheet. The shell starts the existing export descriptors (the same
+  pipeline and downloads as the uGUI buttons). Sizes the platform cannot make show greyed ("desktop app only").
+- Colour modes: the swatch strip lists the gradients first, then custom palettes, orbit traps and the legacy
+  Sin / Cos / Tan modes last (`OptionHints.rank`); touch screens show "Swipe for orbit traps and Sin / Cos / Tan."
+  (`OptionHints.note`). Number formats come from `OptionHints.format` (threshold 0.0, palette offset 0.00).
+- With the switch on, the Saved, Palettes and Export entries never open the uGUI overlays.
+
+Out of scope (next milestones): help, haptics, a live preview of the palette on the fractal while editing, crop
+restore (G2), and the removal of the uGUI interface.
