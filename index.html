@@ -30,6 +30,11 @@
       <div id="unity-warning"></div>
     </div>
     <script>
+      // Unity 6000.7 builds with JSPI (-sASYNCIFY=2). Where the browser has native JSPI (the Chromium of our browser checks has it), its touch
+      // handlers call into the wasm outside WebAssembly.promising and every touch throws "SuspendError: trying to
+      // suspend without WebAssembly.promising" (pinch and text prompts stop working). Hiding native JSPI makes the
+      // framework use its own fallback, the same path it takes in browsers without native JSPI.
+      try { delete WebAssembly.promising; delete WebAssembly.Suspending; } catch (e) {}
       var canvas = document.querySelector("#unity-canvas");
       var loadingBar = document.querySelector("#unity-loading-bar");
       var progressBarFull = document.querySelector("#unity-progress-bar-full");
