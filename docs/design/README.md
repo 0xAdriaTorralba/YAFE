@@ -27,7 +27,7 @@ The new shell is off by default. The old uGUI interface does not change when the
 
 Code: `Assets/YAFE/UI/Toolkit/` (`Core/` holds the switch and the layout math, with EditMode tests).
 
-## Milestone 1 (this branch)
+## Milestone 1
 
 The shell per size class, the inspector from the option descriptors, immersive mode, gestures and test hooks.
 
@@ -39,9 +39,28 @@ The shell per size class, the inspector from the option descriptors, immersive m
   overlay below). The inspector starts closed.
 - The fractal views are the existing uGUI views. The shell tells `ResponsiveLayout` where to place them
   (`ResponsiveLayout.IViewHost`); the renderers do not change.
-- Immersive: a tap on the fractal (touch), F on the 2D pages or U on every page (pointer). Esc exits.
+- Immersive: a tap on the fractal (touch), F or U on every page (pointer). Esc exits.
 - Test hooks: `DescribeUi` answers for shell elements ("Tk ..." names), `DumpState` adds `ui`,
   `YAFE Toolkit Shell` takes `Command`, `DumpState` and `DescribeTargets` through `SendMessage`.
 
-Out of scope (next milestones): the bookmarks gallery, the palette editor, the export flow, onboarding (the
-welcome sheet), help, and the removal of the uGUI interface.
+## Milestone 2
+
+- Full bleed: each view fills its cell edge to edge (Both mode and single views). A 2D view draws a square window of
+  the plane, so the cell shows the cover crop of that square: GPU views crop with `RawImage.uvRect`, CPU views with a
+  sprite rect (`FractalCPU.DisplayCrop`). Gestures, seed picking, the coordinate read-out and the CPU preview layers
+  map a point through the crop (`ViewCrop`, `ShellLayout.CropToFull`). The shared link keeps the square window.
+- Inspector rows follow the mockups through presentation hints on the option descriptors (`OptionHints`, set in
+  `ShellHints.cs`; the uGUI panel ignores them): subheads (FRACTAL, ORBIT IMAGE), the colour-mode swatch strip, the
+  3D type grid with app renders (`Resources/YafeToolkit/Types/`), steppers (Degree, Power), segmented Inside and Fog,
+  colour cycling with play / pause, and an Edit palettes row.
+- The CPU orbit image rows (Exposure, Gamma, Stop accumulation) are in the View tab under ORBIT IMAGE; the read-out
+  shows "Buddhabrot · 45.8 M samples".
+- Slider values are editable fields: type a value and press Return; Esc reverts.
+- Welcome: on the first open without a link the shell opens the 2D GPU page on the Seahorse view with a welcome
+  (bottom sheet on compact screens, popover at the bottom left on regular screens). Closing it saves
+  `yafe.welcome.seen`; a shared link skips it.
+- Keys: the 3D fog moves from F to G (both interfaces). In the shell, F hides the controls on every page. The uGUI
+  table keeps U only (one key per action).
+
+Out of scope (next milestones): the bookmarks gallery, the palette editor, the export flow, help, haptics, and the
+removal of the uGUI interface.

@@ -932,6 +932,30 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
         if (percentage != null) percentage.text = (int)(value * 100) + "";
     }
 
+    /// <summary>
+    /// The part of the square image the view shows (normalized, origin bottom-left; YAFE.UI.ViewCrop). The UI Toolkit
+    /// shell fills a non-square cell with the view, so the sprite shows that part of the texture. Full by default.
+    /// </summary>
+    public Rect DisplayCrop { get; private set; } = new Rect(0f, 0f, 1f, 1f);
+
+    public void SetDisplayCrop(Rect crop){
+        if (crop.width <= 0f || crop.height <= 0f) crop = new Rect(0f, 0f, 1f, 1f);
+        if (crop == DisplayCrop) return;
+        DisplayCrop = crop;
+        if (rp.tex2D == null) return;
+        var old = sprite;
+        sprite = Sprite.Create(rp.tex2D, CropPixels(rp.tex2D.width, rp.tex2D.height), new Vector2(0.5f, 0.5f));
+        if (rp.fractalImage != null) rp.fractalImage.sprite = sprite;
+        if (old != null && old != sprite) Destroy(old);
+    }
+
+    Rect CropPixels(int width, int height){
+        Rect c = DisplayCrop;
+        float x = Mathf.Clamp(c.xMin * width, 0f, width - 1f), y = Mathf.Clamp(c.yMin * height, 0f, height - 1f);
+        float w = Mathf.Clamp(c.width * width, 1f, width - x), h = Mathf.Clamp(c.height * height, 1f, height - y);
+        return new Rect(x, y, w, h);
+    }
+
     /// <summary>Creates (or reuses) an RGBA32 texture of the requested size and its sprite.</summary>
     protected void EnsureTexture(int width, int height){
         if (rp.tex2D == null || rp.tex2D.width != width || rp.tex2D.height != height || rp.tex2D.format != TextureFormat.RGBA32){
@@ -945,7 +969,7 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
             pixels = new Color32[width * height];
         }
         if (sprite == null || sprite.texture != rp.tex2D){
-            sprite = Sprite.Create(rp.tex2D, new Rect(0, 0, width, height), new Vector2(0.5f, 0.5f));
+            sprite = Sprite.Create(rp.tex2D, CropPixels(width, height), new Vector2(0.5f, 0.5f));
         }
         if (rp.fractalImage != null && rp.fractalImage.sprite != sprite){
             rp.fractalImage.sprite = sprite;

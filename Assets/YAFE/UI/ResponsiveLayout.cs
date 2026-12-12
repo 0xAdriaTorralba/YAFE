@@ -41,8 +41,9 @@ namespace YAFE.UI {
         // this layout hides its own chrome (tab bar, dock, status bars, card headers) and only places the fractal
         // views where the host asks. The views, their renderers and the bound originals stay as they are.
         public interface IViewHost {
-            // Squares of the Mandelbrot and Julia views of a 2D page, in canvas units with the origin at the bottom
-            // left of the whole canvas (the screen, insets included). A rect of width 0 collapses the view.
+            // Cells of the Mandelbrot and Julia views of a 2D page, in canvas units with the origin at the bottom
+            // left of the whole canvas (the screen, insets included). Each view fills its cell edge to edge with a
+            // crop of its square (ViewCrop). A rect of width 0 collapses the view.
             void ViewRects(YafePage page, out Rect mandelbrot, out Rect julia);
             // Area the 3D viewer covers, in the same space.
             Rect ViewerArea();
@@ -466,7 +467,16 @@ namespace YAFE.UI {
                 UIFactory.SetHidden(view.gameObject, true);
                 return;
             }
-            UIFactory.Place(view, r, new Vector2(viewDesign, viewDesign));
+            // Full bleed: the view covers the cell; it shows the crop of its square that falls in the cell.
+            Rect crop = YAFE.UI.Toolkit.ShellLayout.CoverCrop(r, out Rect square);
+            float k = square.width / viewDesign;
+            view.anchorMin = Vector2.zero;
+            view.anchorMax = Vector2.zero;
+            view.pivot = new Vector2(0.5f, 0.5f);
+            view.anchoredPosition = r.center;
+            view.sizeDelta = new Vector2(viewDesign * crop.width, viewDesign * crop.height);
+            view.localScale = new Vector3(k, k, 1f);
+            ViewCrop.Set(view, crop);
             UIFactory.SetHidden(view.gameObject, false);
         }
 

@@ -267,7 +267,7 @@ namespace YAFE.GPU {
             new GpuOption { Scope = "2D", Name = "phoenixP", Label = "Phoenix p (real part)", Min = -1, Max = 1, Default = -0.5f, Shortcut = "O / P" },
             new GpuOption { Scope = "3D", Name = "softShadows", Label = "Soft shadows", Min = 0, Max = 1, Default = 0, IsInteger = true, Shortcut = "H" },
             new GpuOption { Scope = "3D", Name = "ambientOcclusion", Label = "Ambient occlusion", Min = 0, Max = 1, Default = 1, IsInteger = true, Shortcut = "O" },
-            new GpuOption { Scope = "3D", Name = "fog", Label = "Fog (Off / Light / Dense)", Min = 0, Max = 2, Default = 0, IsInteger = true, Shortcut = "F" },
+            new GpuOption { Scope = "3D", Name = "fog", Label = "Fog (Off / Light / Dense)", Min = 0, Max = 2, Default = 0, IsInteger = true, Shortcut = "G" },
             new GpuOption { Scope = "3D", Name = "palette3D", Label = "Colour (Classic / palettes)", Min = 0, Max = 6, Default = 1, IsInteger = true, Shortcut = "C" },
             new GpuOption { Scope = "3D", Name = "adaptiveQuality", Label = "Adaptive quality (half resolution while moving)", Min = 0, Max = 1, Default = 1, IsInteger = true, Shortcut = "V" },
             new GpuOption { Scope = "3D", Name = "epsilonScale", Label = "Surface detail (epsilon x0.5 / x2)", Min = 0.125f, Max = 8, Default = 1, Shortcut = "[ / ]" },

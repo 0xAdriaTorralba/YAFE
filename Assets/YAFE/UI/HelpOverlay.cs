@@ -192,7 +192,7 @@ namespace YAFE.UI {
                     sb.Append(Row("Left Shift", "Move faster"));
                     sb.Append(Row("H", "Shadows"));
                     sb.Append(Row("O", "Ambient occlusion"));
-                    sb.Append(Row("F", "Fog"));
+                    sb.Append(Row("G", "Fog"));
                     sb.Append(Row("C", "Colouring"));
                     sb.Append(Row("V", "Adaptive quality"));
                     sb.Append(Row("[  ]", "Surface precision (epsilon)"));

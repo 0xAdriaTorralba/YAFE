@@ -33,8 +33,10 @@ public class CoordinatesListener : MonoBehaviour, IPointerEnterHandler, IPointer
     private IEnumerator UpdatePosition(PointerEventData eventData){
         while(isPointerIn){
             RectTransformUtility.ScreenPointToLocalPointInRectangle(_screenRectTransform, eventData.position, Camera.main, out Vector2 localClick); 
-            x = (int)(localClick.x + (_screenRectTransform.rect.width / 2.0));
-            y = (int)(localClick.y + (_screenRectTransform.rect.height / 2.0));
+            // Units of the whole square view: the UI Toolkit shell can show a crop of it (YAFE.UI.ViewCrop).
+            Rect full = YAFE.UI.ViewCrop.FullRect(_screenRectTransform.rect, YAFE.UI.ViewCrop.Get(this));
+            x = (int)(localClick.x - full.xMin);
+            y = (int)(localClick.y - full.yMin);
             yield return null;
         }
     }

@@ -199,5 +199,43 @@ namespace YAFE.Tests.UI.Toolkit {
             Assert.IsFalse(Hold.IsHold(0.2f, 3f, 10f));
             Assert.IsFalse(Hold.IsHold(0.5f, 12f, 10f));
         }
+
+        // ---- full-bleed crop (M2) ----
+
+        [Test]
+        public void CoverCropOfAWideCellKeepsTheMiddleBand() {
+            var cell = new Rect(100f, 0f, 400f, 200f);
+            Rect crop = ShellLayout.CoverCrop(cell, out Rect square);
+            Assert.AreEqual(400f, square.width, 1e-3f, "the square covers the cell");
+            Assert.AreEqual(cell.center.y, square.center.y, 1e-3f);
+            Assert.AreEqual(0f, crop.xMin, 1e-5f);
+            Assert.AreEqual(1f, crop.width, 1e-5f);
+            Assert.AreEqual(0.25f, crop.yMin, 1e-5f);
+            Assert.AreEqual(0.5f, crop.height, 1e-5f);
+        }
+
+        [Test]
+        public void CoverCropOfASquareCellIsTheWholeView() {
+            Rect crop = ShellLayout.CoverCrop(new Rect(10f, 20f, 300f, 300f), out _);
+            Assert.AreEqual(new Rect(0f, 0f, 1f, 1f), crop);
+        }
+
+        [Test]
+        public void PointsMapThroughTheCrop() {
+            var crop = new Rect(0.2f, 0f, 0.6f, 1f);   // a tall cell: a vertical band of the square
+            Vector2 centre = ShellLayout.CropToFull(crop, new Vector2(0.5f, 0.5f));
+            Assert.AreEqual(0.5f, centre.x, 1e-5f, "the centre of the cell is the centre of the view");
+            Vector2 left = ShellLayout.CropToFull(crop, new Vector2(0f, 0.25f));
+            Assert.AreEqual(0.2f, left.x, 1e-5f, "the left edge of the cell is 20 % into the view");
+            Assert.AreEqual(0.25f, left.y, 1e-5f);
+
+            var visible = new Rect(-30f, -50f, 60f, 100f);
+            Rect full = ShellLayout.CropFullRect(visible, crop);
+            Assert.AreEqual(100f, full.width, 1e-3f, "the whole square is wider than the cell");
+            Assert.AreEqual(100f, full.height, 1e-3f);
+            Assert.AreEqual(-50f, full.xMin, 1e-3f);
+            Assert.AreEqual(-50f, full.yMin, 1e-3f);
+            Assert.AreEqual(visible, ShellLayout.CropFullRect(visible, new Rect(0f, 0f, 0f, 0f)), "an empty crop maps nothing");
+        }
     }
 }

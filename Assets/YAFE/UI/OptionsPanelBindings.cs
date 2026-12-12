@@ -63,6 +63,7 @@ namespace YAFE.UI {
                 list.Add(Options.Section(group.Key));
                 list.AddRange(group.Value);
             }
+            ShellHints.Apply(page, list);
             return list;
         }
 

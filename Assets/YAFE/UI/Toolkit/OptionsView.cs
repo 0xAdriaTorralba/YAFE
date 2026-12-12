@@ -37,8 +37,52 @@ namespace YAFE.UI.Toolkit {
             public OptionDescriptor d;
             public VisualElement e;
             public OptionSection section;
+            public Label subhead;          // shown over the first shown row of its group
+            public int order;
+            public string Group { get { return d.hints != null ? d.hints.group : null; } }
             public abstract void Sync(bool force);
             public bool Visible { get { return d.visible == null || d.visible(); } }
+        }
+
+        sealed class StepperRow : Row {
+            public TkStepper stepper;
+            public override void Sync(bool force) {
+                var o = (SliderOption)d;
+                if (o.get != null) stepper.SetValue(Tk.Num(o.get(), o.format));
+            }
+        }
+
+        sealed class PictureRow : Row {
+            public TkPictureChoice choice;
+            public override void Sync(bool force) {
+                var o = (DropdownOption)d;
+                choice.SetChoices(o.options != null ? o.options() : null, d.hints.thumbnail, d.hints.shortName);
+                choice.Select(o.get != null ? o.get() : -1);
+            }
+        }
+
+        sealed class SegmentRow : Row {
+            public TkSegmentRow seg;
+            public override void Sync(bool force) {
+                var o = (DropdownOption)d;
+                seg.SetChoices(o.options != null ? o.options() : null);
+                seg.Select(o.get != null ? o.get() : -1);
+            }
+        }
+
+        sealed class PlayPauseRow : Row {
+            public TkSlider slider;
+            public VisualElement icon;
+            public float resume;
+            public override void Sync(bool force) {
+                var o = (SliderOption)d;
+                if (!slider.Dragging) {
+                    float min = o.getMin != null ? o.getMin() : o.min, max = o.getMax != null ? o.getMax() : o.max;
+                    slider.SetRange(min, max, o.wholeNumbers, o.format);
+                    if (o.get != null) slider.SetValue(o.get());
+                }
+                ToolkitIcons.SetIcon(icon, slider.Value > 0f ? "pause" : "play");
+            }
         }
 
         sealed class SliderRow : Row {
@@ -81,6 +125,8 @@ namespace YAFE.UI.Toolkit {
         public YafePage Page { get; private set; }
         public int RowCount { get { return rows.Count; } }
         public bool Built { get; private set; }
+        // Touch or pointer layout of the rows that differ (swatch strip or wrapped swatches). Set before Build.
+        public bool Touch { get; set; } = true;
         OptionSection[] shown = { OptionSection.View };
         bool exportOnly;
 
@@ -104,15 +150,33 @@ namespace YAFE.UI.Toolkit {
             rows.Clear();
             Page = page;
             OptionSection section = OptionSection.View;
+            int index = 0;
             foreach (var d in list) {
                 if (d == null) continue;
                 if (d is SectionOption so) { section = so.section; continue; }
                 if (d is HeaderOption) continue;
                 var row = Create(d);
                 if (row == null) continue;
-                row.section = section;
+                var h = d.hints;
+                row.section = h != null && h.tab.HasValue ? h.tab.Value : section;
+                row.order = h != null && h.order != 0 ? h.order : 1000 + index;
+                index++;
+                if (h != null && !string.IsNullOrEmpty(h.group)) {
+                    row.subhead = Tk.Cap("Tk Subhead " + h.group, h.group);
+                    if (h.inset) row.subhead.AddToClassList("tk-inset");
+                }
+                if (h != null && h.inset) row.e.AddToClassList("tk-inset");
                 rows.Add(row);
-                Scroll.Add(row.e);
+            }
+            // The hinted order (mockup layout); a stable sort keeps the rest as built.
+            var sorted = new List<Row>(rows);
+            for (int i = 0; i < sorted.Count; i++) sorted[i].order = sorted[i].order * 4096 + i;
+            sorted.Sort((x, y) => x.order.CompareTo(y.order));
+            rows.Clear();
+            rows.AddRange(sorted);
+            foreach (var r in rows) {
+                if (r.subhead != null) Scroll.Add(r.subhead);
+                Scroll.Add(r.e);
             }
             Built = true;
             Apply();
@@ -125,13 +189,59 @@ namespace YAFE.UI.Toolkit {
             Built = false;
         }
 
-        string Label(OptionDescriptor d) { return OptionSections.DisplayLabel(d.id, d.label); }
+        string Label(OptionDescriptor d) {
+            if (d.hints != null && !string.IsNullOrEmpty(d.hints.label)) return d.hints.label;
+            return OptionSections.DisplayLabel(d.id, d.label);
+        }
 
         static string ElementName(OptionDescriptor d) {
             return "Tk Row " + (d.id ?? d.label);
         }
 
         Row Create(OptionDescriptor d) {
+            var style = d.hints != null ? d.hints.style : OptionStyle.Default;
+            if (d is SliderOption st && style == OptionStyle.Stepper) {
+                var stepper = new TkStepper(ElementName(d), Label(d));
+                float step = d.hints.step > 0f ? d.hints.step : 1f;
+                stepper.OnStep = dir => {
+                    if (st.get == null || st.set == null) return;
+                    float min = st.getMin != null ? st.getMin() : st.min, max = st.getMax != null ? st.getMax() : st.max;
+                    float v = Mathf.Clamp(st.get() + dir * step, Mathf.Min(min, max), Mathf.Max(min, max));
+                    st.set(v);
+                    st.commit?.Invoke();
+                    Sync(true);
+                };
+                return new StepperRow { d = d, e = stepper, stepper = stepper };
+            }
+            if (d is SliderOption sp && style == OptionStyle.PlayPause) {
+                var icon = ToolkitIcons.Icon("pause", "tk-s20");
+                var button = Tk.El(ElementName(d) + " Play", "tk-ib", "tk-play");
+                button.Add(icon);
+                var slider = new TkSlider(ElementName(d), Label(d), button);
+                var row = new PlayPauseRow { d = d, e = slider, slider = slider, icon = icon, resume = 0f };
+                Tk.OnClick(button, () => {
+                    if (slider.Value > 0f) { row.resume = slider.Value; slider.Set(0f); }
+                    else slider.Set(row.resume > 0f ? row.resume : Mathf.Min(0.12f, slider.Max));
+                    row.Sync(true);
+                });
+                slider.OnChange = v => sp.set?.Invoke(v);
+                slider.OnCommit = () => sp.commit?.Invoke();
+                return row;
+            }
+            if (d is DropdownOption dp && (style == OptionStyle.Swatches || style == OptionStyle.Grid)) {
+                var choice = new TkPictureChoice(ElementName(d), style == OptionStyle.Grid, !Touch);
+                choice.OnPick = i => { dp.set?.Invoke(i); Sync(true); };
+                return new PictureRow { d = d, e = choice, choice = choice };
+            }
+            if (d is DropdownOption dg && style == OptionStyle.Segmented) {
+                var seg = new TkSegmentRow(ElementName(d), Label(d));
+                seg.OnPick = i => { dg.set?.Invoke(i); Sync(true); };
+                return new SegmentRow { d = d, e = seg, seg = seg };
+            }
+            if (d is ButtonOption bn && style == OptionStyle.Nav) {
+                var nav = new TkNavRow(ElementName(d), Label(d), () => bn.click?.Invoke());
+                return new ButtonRow { d = d, e = nav };
+            }
             if (d is SliderOption s) {
                 var slider = new TkSlider(ElementName(d), Label(d));
                 slider.OnChange = v => s.set?.Invoke(v);
@@ -186,15 +296,29 @@ namespace YAFE.UI.Toolkit {
         }
 
         void Apply() {
+            foreach (var r in rows) Tk.SetShown(r.e, InShown(r.section) && r.Visible);
+            Decorate();
+            Scroll.scrollOffset = Vector2.zero;
+        }
+
+        // Subheads over the first shown row of each group; the last shown row has no separator; a row before a
+        // subhead has none either.
+        void Decorate() {
             Row last = null;
+            string group = null;
             foreach (var r in rows) {
-                bool show = InShown(r.section) && r.Visible;
-                Tk.SetShown(r.e, show);
+                bool show = r.e.style.display == DisplayStyle.Flex;
                 r.e.RemoveFromClassList("tk-last");
-                if (show) last = r;
+                if (!show) { if (r.subhead != null) Tk.SetShown(r.subhead, false); continue; }
+                string g = r.Group;
+                bool head = r.subhead != null && g != group;
+                Tk.SetShown(r.subhead ?? r.e, head || r.subhead == null);
+                if (r.subhead == null) Tk.SetShown(r.e, true);
+                if (head && last != null) last.e.AddToClassList("tk-last");
+                group = g;
+                last = r;
             }
             if (last != null) last.e.AddToClassList("tk-last");
-            Scroll.scrollOffset = Vector2.zero;
         }
 
         public void Sync(bool force) {
@@ -206,11 +330,7 @@ namespace YAFE.UI.Toolkit {
                     try { r.Sync(force); } catch (Exception ex) { Debug.LogWarning("[Toolkit] row " + r.d.id + ": " + ex.Message); }
                 }
             }
-            if (changed) {
-                Row last = null;
-                foreach (var r in rows) { r.e.RemoveFromClassList("tk-last"); if (r.e.style.display == DisplayStyle.Flex) last = r; }
-                if (last != null) last.e.AddToClassList("tk-last");
-            }
+            if (changed) Decorate();
         }
 
         public bool ExportOnly { get { return exportOnly; } }

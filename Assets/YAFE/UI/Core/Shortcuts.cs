@@ -41,7 +41,7 @@ namespace YAFE.UI {
         // Keys the fractal views read for themselves (camera movement, zoom, rendering options, text fields).
         public static readonly KeyCode[] ViewKeys = {
             KeyCode.W, KeyCode.A, KeyCode.S, KeyCode.D, KeyCode.Q, KeyCode.E, KeyCode.R, KeyCode.Z, KeyCode.C, KeyCode.I,
-            KeyCode.T, KeyCode.O, KeyCode.P, KeyCode.H, KeyCode.F, KeyCode.V,
+            KeyCode.T, KeyCode.O, KeyCode.P, KeyCode.H, KeyCode.G, KeyCode.V,
             KeyCode.UpArrow, KeyCode.DownArrow, KeyCode.LeftArrow, KeyCode.RightArrow,
             KeyCode.Plus, KeyCode.Minus, KeyCode.Equals, KeyCode.KeypadPlus, KeyCode.KeypadMinus,
             KeyCode.LeftBracket, KeyCode.RightBracket, KeyCode.Comma, KeyCode.Period,
