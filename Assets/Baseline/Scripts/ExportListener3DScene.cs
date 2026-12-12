@@ -90,11 +90,13 @@ public class ExportListener3DScene : MonoBehaviour, IPointerDownHandler {
         if (ExportPipeline.TestSink != null){
             ExportPipeline.TestSink(data, name);
             countMandelbulb++;
+            ExportListener.ReportExported(name);
             yield break;
         }
         if (SaveScreenFile(data, name)){
             countMandelbulb++;
             Log("Image exported successfully!", ExportPipeline.ColorOk);
+            ExportListener.ReportExported(name);   // the shell's success feedback ([43] M4.2)
         }
     }
 
@@ -141,7 +143,7 @@ public class ExportListener3DScene : MonoBehaviour, IPointerDownHandler {
         }
         ExportPipeline.Start(new ExportRequest {
             Renderer = renderer, Format = ExportFormat.Png, FileName = name, Save = save, Log = Log,
-            Done = result => { if (result.Succeeded) countMandelbulb++; }
+            Done = result => { if (result.Succeeded){ countMandelbulb++; ExportListener.ReportExported(result.FileName ?? name); } }
         });
     }
 

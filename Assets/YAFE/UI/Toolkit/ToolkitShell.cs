@@ -85,8 +85,6 @@ namespace YAFE.UI.Toolkit {
             YAFE.Input.OrbitGestureInput.LimitReached += OnZoomLimit;
             BookmarkController.Saved += OnBookmarkSaved;
             ExportListener.Exported += OnExported;
-            LogsController.Logged += OnPageLog;
-            Application.logMessageReceived += OnConsoleLog;
             OptionsPanelRegistry.Changed += OnRegistryChanged;
             lastExport = YAFE.Export.ExportPipeline.Last;
             ShellPointer.Probe = OverShell;
@@ -105,8 +103,6 @@ namespace YAFE.UI.Toolkit {
             YAFE.Input.OrbitGestureInput.LimitReached -= OnZoomLimit;
             BookmarkController.Saved -= OnBookmarkSaved;
             ExportListener.Exported -= OnExported;
-            LogsController.Logged -= OnPageLog;
-            Application.logMessageReceived -= OnConsoleLog;
             OptionsPanelRegistry.Changed -= OnRegistryChanged;
             if (ShellPointer.Probe == (Func<Vector2, bool>)OverShell) ShellPointer.Probe = null;
             if (ReferenceEquals(ResponsiveLayout.Host, this)) ResponsiveLayout.Host = null;
@@ -435,21 +431,9 @@ namespace YAFE.UI.Toolkit {
             ShellHaptics.Success();
         }
 
-        // The 2D pages (Screen and tiled sizes): the export event of ExportListener ([43] M4.1).
+        // Every export button tells its saved exports through ExportListener.Exported: the 2D pages ([43] M4.1) and the
+        // 3D page (ExportListener3DScene, M4.2), Screen and tiled sizes.
         void OnExported(string fileName) { ExportSucceeded(); }
-
-        // The 3D page: its export button (ExportListener3DScene) does not tell ExportListener.Exported yet. Its Screen
-        // export does not use ExportPipeline, so on the 3D page only, its success line (the page log line, or the
-        // console on a page without one) is the signal. The tiled sizes come through ExportPipeline.Last below.
-        const string ScreenExportOk = "Image exported successfully!";
-
-        void OnPageLog(string message, string colour) {
-            if (Page == YafePage.Gpu3D && message == ScreenExportOk) ExportSucceeded();
-        }
-
-        void OnConsoleLog(string message, string stack, LogType type) {
-            if (Page == YafePage.Gpu3D && type == LogType.Log && message != null && message.StartsWith("[YAFE-Export] " + ScreenExportOk, StringComparison.Ordinal)) ExportSucceeded();
-        }
 
         // The tiled exports end with a new ExportPipeline.Last (also the exports the uGUI buttons start).
         void WatchExport() {

@@ -105,12 +105,12 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 listener.GetMethod("ReportExported").Invoke(null, new object[] { "a.png" });
                 Assert.AreEqual(2, ShellHaptics.Count(HapticKind.Success), "one success per export");
 
-                // The 3D page: its export button does not tell the event yet; its success line is the signal there.
+                // M4.2: the 3D page tells the event too (Export3DPlaysOneSuccessPerExport); its log line is no signal.
                 yield return Seconds(0.6f);
                 Command(shell, "page Gpu3D");
                 yield return WaitForPage(shell, "Gpu3D");
                 Debug.Log("[YAFE-Export] Image exported successfully! (this page has no log line)");
-                Assert.AreEqual(3, ShellHaptics.Count(HapticKind.Success), "the 3D Screen export");
+                Assert.AreEqual(2, ShellHaptics.Count(HapticKind.Success), "the 3D log line plays nothing");
 
                 // The 3D orbit limit plays the light impact.
                 Raise(AppType("YAFE.Input.OrbitGestureInput"), "LimitReached");
