@@ -38,6 +38,41 @@ namespace YAFE.Input {
         const float GlideStopPx = 20f;
         public bool IsGliding { get { return gliding; } }
 
+        // A one-finger orbit (or its glide) pushed the camera against the pitch limit, or a pinch against the nearest or
+        // farthest distance (once per reach: the event comes again only after a move inside the limits). The shell plays
+        // a light haptic ([43] M4.1).
+        public static event Action LimitReached;
+        private YAFE.UI.Toolkit.LimitEdge limit;
+
+        // limited: this step pushes against a limit. away: the camera is clearly inside the limits again (2 degrees of
+        // pitch, 5 % of distance), so the next push tells it again. Other steps leave the edge as it is: a small jitter
+        // of the finger at the limit does not repeat the event.
+        void TellLimit(bool limited, bool away) {
+            if (limited) { if (limit.Rises(true)) LimitReached?.Invoke(); }
+            else if (away) limit.Rises(false);
+        }
+
+        // Would this pitch step pass the pitch limit (the camera stops at +-MaxOrbitPitch)?
+        public static bool PitchLimited(float pitch, float step) {
+            if (Mathf.Abs(step) < 1e-4f) return false;
+            float max = SimpleCameraController.MaxOrbitPitch - 0.01f;
+            return (step > 0f && pitch + step > max) || (step < 0f && pitch + step < -max);
+        }
+
+        // Would this dolly factor pass the nearest or farthest distance?
+        public static bool DollyLimited(float distance, float factor) {
+            if (factor <= 0f || Mathf.Abs(factor - 1f) < 1e-4f) return false;
+            float d = distance / factor;
+            return (factor > 1f && d < SimpleCameraController.MinDollyDistance + 1e-3f)
+                || (factor < 1f && d > SimpleCameraController.MaxDollyDistance - 1e-3f);
+        }
+
+        void OrbitStep(SimpleCameraController c, float yaw, float pitchStep) {
+            float p = c.TargetPitch;
+            TellLimit(PitchLimited(p, pitchStep), Mathf.Abs(p + pitchStep) < SimpleCameraController.MaxOrbitPitch - 2f);
+            c.Orbit(pivot, yaw, pitchStep);
+        }
+
         void Awake() {
             rt = (RectTransform)transform;
         }
@@ -94,7 +129,7 @@ namespace YAFE.Input {
                 seenThisFrame.Add(t.fingerId);
                 if (GestureMath.StartsThisFrame(t.phase, seenLastFrame.Contains(t.fingerId), fingers.Count > 0) && StartsHere(t.position) && !fingers.Contains(t.fingerId)) {
                     gliding = false;
-                    if (fingers.Count == 0) inertia.Reset();
+                    if (fingers.Count == 0) { inertia.Reset(); limit = default(YAFE.UI.Toolkit.LimitEdge); }
                     fingers.Add(t.fingerId);
                     lastPos[t.fingerId] = t.position;
                     if (fingers.Count == 1) { startTime = Time.unscaledTime; startPos = t.position; travel = 0f; maxFingers = 1; }
@@ -141,7 +176,7 @@ namespace YAFE.Input {
                 return;
             }
             float screen = Mathf.Max(1f, Mathf.Min(Screen.width, Screen.height));
-            c.Orbit(pivot, d.x / screen * degreesPerScreen, -d.y / screen * degreesPerScreen);
+            OrbitStep(c, d.x / screen * degreesPerScreen, -d.y / screen * degreesPerScreen);
         }
 
         void Apply(SimpleCameraController c, Dictionary<int, Vector2> current) {
@@ -152,11 +187,13 @@ namespace YAFE.Input {
                 Vector2 d = current[ids[0]] - lastPos[ids[0]];
                 travel += d.magnitude;
                 if (Shell) inertia.Track(d, Time.unscaledTime);
-                c.Orbit(pivot, d.x / screen * degreesPerScreen, -d.y / screen * degreesPerScreen);
+                OrbitStep(c, d.x / screen * degreesPerScreen, -d.y / screen * degreesPerScreen);
             } else if (ids.Count >= 2) {
                 Vector2 a0 = lastPos[ids[0]], b0 = lastPos[ids[1]], a1 = current[ids[0]], b1 = current[ids[1]];
                 travel += 100f;
                 float f = GestureMath.PinchFactor(a0, b0, a1, b1);
+                float dist0 = Vector3.Distance(c.TargetPosition, pivot), dist1 = f > 0f ? dist0 / f : dist0;
+                TellLimit(DollyLimited(dist0, f), dist1 > SimpleCameraController.MinDollyDistance * 1.05f && dist1 < SimpleCameraController.MaxDollyDistance * 0.95f);
                 c.Dolly(pivot, f);
                 float twist = GestureMath.TwistDegrees(a0, b0, a1, b1);
                 c.Orbit(pivot, -twist, 0f);

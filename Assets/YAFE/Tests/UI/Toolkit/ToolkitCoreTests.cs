@@ -12,26 +12,26 @@ namespace YAFE.Tests.UI.Toolkit {
 
         [Test]
         public void SwitchIsOffByDefault() {
-            Assert.IsFalse(ToolkitSwitch.Resolve("", 0, false));
-            Assert.IsFalse(ToolkitSwitch.Resolve("https://example.org/yafe/", 0, true));
-            Assert.IsFalse(ToolkitSwitch.Resolve(null, 0, false));
+            Assert.IsFalse(ToolkitSwitch.Resolve("", 0, false, false));
+            Assert.IsFalse(ToolkitSwitch.Resolve("https://example.org/yafe/", 0, true, false));
+            Assert.IsFalse(ToolkitSwitch.Resolve(null, 0, false, false));
         }
 
         [Test]
         public void BrowserReadsTheAddressOnly() {
-            Assert.IsTrue(ToolkitSwitch.Resolve("https://example.org/yafe/?ui=tk", 0, true));
-            Assert.IsTrue(ToolkitSwitch.Resolve("https://example.org/yafe/#v=1&t=gpu2d&ui=tk", 0, true));
-            Assert.IsFalse(ToolkitSwitch.Resolve("https://example.org/yafe/?ui=ugui", 0, true));
+            Assert.IsTrue(ToolkitSwitch.Resolve("https://example.org/yafe/?ui=tk", 0, true, false));
+            Assert.IsTrue(ToolkitSwitch.Resolve("https://example.org/yafe/#v=1&t=gpu2d&ui=tk", 0, true, false));
+            Assert.IsFalse(ToolkitSwitch.Resolve("https://example.org/yafe/?ui=ugui", 0, true, false));
             // The saved key does not count in the browser.
-            Assert.IsFalse(ToolkitSwitch.Resolve("https://example.org/yafe/", 1, true));
+            Assert.IsFalse(ToolkitSwitch.Resolve("https://example.org/yafe/", 1, true, false));
         }
 
         [Test]
         public void AppReadsTheSavedKeyAndTheAddressWins() {
-            Assert.IsTrue(ToolkitSwitch.Resolve("", 1, false));
-            Assert.IsFalse(ToolkitSwitch.Resolve("", 2, false));
-            Assert.IsFalse(ToolkitSwitch.Resolve("yafe://open?ui=ugui", 1, false));
-            Assert.IsTrue(ToolkitSwitch.Resolve("yafe://open?ui=tk", 0, false));
+            Assert.IsTrue(ToolkitSwitch.Resolve("", 1, false, false));
+            Assert.IsFalse(ToolkitSwitch.Resolve("", 2, false, false));
+            Assert.IsFalse(ToolkitSwitch.Resolve("yafe://open?ui=ugui", 1, false, false));
+            Assert.IsTrue(ToolkitSwitch.Resolve("yafe://open?ui=tk", 0, false, false));
         }
 
         [Test]

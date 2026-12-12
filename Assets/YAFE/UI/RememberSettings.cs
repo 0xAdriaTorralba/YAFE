@@ -72,6 +72,9 @@ namespace YAFE.UI {
                 if (restoreSaved && v >= 0 && v != colormap.value) colormap.value = v;
                 colormap.onValueChanged.AddListener(i => {
                     if (i < 0 || i >= colormap.options.Count) return;
+                    // The live preview of the palette editor is a temporary colormap: it is never saved, so a reload
+                    // during a preview starts with the colormap from before it ([43] M4.1).
+                    if (IsUnsaved(colormap.options[i].text)) return;
                     PlayerPrefs.SetString(key, colormap.options[i].text);
                     SaveNow();
                 });
@@ -93,6 +96,10 @@ namespace YAFE.UI {
                     lastChange = Time.unscaledTime;
                 });
             }
+        }
+
+        public static bool IsUnsaved(string colormapName) {
+            return string.Equals(colormapName, PaletteRuntime.PreviewName, System.StringComparison.OrdinalIgnoreCase);
         }
 
         void SaveNow() {

@@ -120,8 +120,8 @@ public class SimpleCameraController : MonoBehaviour
 
   
 
-        // Exit Sample  
-        if (Input.GetKey(KeyCode.Escape))
+        // Exit Sample. With the UI Toolkit shell, Esc belongs to the shell (close a panel, show the controls): no quit ([43] M4.1).
+        if (Input.GetKey(KeyCode.Escape) && !YAFE.UI.Toolkit.ShellPointer.ShellActive)
         {
             Application.Quit();
             #if UNITY_EDITOR
@@ -169,7 +169,11 @@ public class SimpleCameraController : MonoBehaviour
         }
         
         // Modify movement by a boost factor (defined in Inspector and modified in play mode through the mouse scroll wheel)
-        boost += Input.mouseScrollDelta.y * 0.2f;
+        // A wheel over a control of the shell (a scrolling sheet or list) is for the shell ([43] M4.1).
+        if (!YAFE.UI.Toolkit.ShellPointer.IsOver(Input.mousePosition))
+        {
+            boost += Input.mouseScrollDelta.y * 0.2f;
+        }
         translation *= Mathf.Pow(2.0f, boost);
 
         m_TargetCameraState.Translate(translation);
@@ -187,6 +191,12 @@ public class SimpleCameraController : MonoBehaviour
     // ---- Touch / programmatic camera control (used by YAFE.Input.OrbitGestureInput) ----
 
     public const float MaxOrbitPitch = 89f;
+    public const float MinDollyDistance = 0.2f, MaxDollyDistance = 20f;
+
+    // The target of the camera (where the interpolation goes), read-only: the touch input tells the orbit and dolly
+    // limits from it ([43] M4.1 haptics).
+    public float TargetPitch { get { return Mathf.DeltaAngle(0f, m_TargetCameraState.pitch); } }
+    public Vector3 TargetPosition { get { return new Vector3(m_TargetCameraState.x, m_TargetCameraState.y, m_TargetCameraState.z); } }
 
     // Rotates the camera around a pivot: yaw around world up, pitch around the camera right axis.
     public void Orbit(Vector3 pivot, float yawDegrees, float pitchDegrees){
@@ -209,7 +219,7 @@ public class SimpleCameraController : MonoBehaviour
         if (factor <= 0f) return;
         Vector3 position = new Vector3(m_TargetCameraState.x, m_TargetCameraState.y, m_TargetCameraState.z);
         Vector3 offset = position - pivot;
-        float distance = Mathf.Clamp(offset.magnitude / factor, 0.2f, 20f);
+        float distance = Mathf.Clamp(offset.magnitude / factor, MinDollyDistance, MaxDollyDistance);
         offset = offset.normalized * distance;
         m_TargetCameraState.x = pivot.x + offset.x;
         m_TargetCameraState.y = pivot.y + offset.y;

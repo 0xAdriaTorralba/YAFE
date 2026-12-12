@@ -52,11 +52,15 @@ namespace YAFE.UI.Toolkit {
         }
 
         // The sections of the page; built again when the page or the input kind changes.
+        // Touch screens: the haptics setting at the end of the help (regular screens have no more menu, [43] M4.1).
+        TkSwitchRow helpHaptics;
+
         void FillHelp() {
-            string key = Page + "|" + Touch;
-            if (key == helpKey) return;
+            string key = Page + "|" + Touch + "|" + HapticsInMenu;
+            if (key == helpKey) { if (helpHaptics != null) helpHaptics.Set(ShellHaptics.Enabled); return; }
             helpKey = key;
             helpScroll.Clear();
+            helpHaptics = null;
             int n = 0;
             foreach (var s in HelpTopics.Sections(Page, Touch, true)) {
                 var cap = Tk.Text(s.title.ToUpperInvariant(), "tk-help-sec");
@@ -75,6 +79,16 @@ namespace YAFE.UI.Toolkit {
                     t.style.marginTop = 6f;
                     helpScroll.Add(t);
                 }
+            }
+            if (HapticsInMenu) {
+                var cap = Tk.Text("SETTINGS", "tk-help-sec");
+                cap.name = "Tk Help Section Settings";
+                helpScroll.Add(cap);
+                helpHaptics = new TkSwitchRow("Tk Help Haptics", HapticsItem);
+                helpHaptics.AddToClassList("tk-help-switch");
+                helpHaptics.Set(ShellHaptics.Enabled);
+                helpHaptics.OnChange = SetHaptics;
+                helpScroll.Add(helpHaptics);
             }
         }
 

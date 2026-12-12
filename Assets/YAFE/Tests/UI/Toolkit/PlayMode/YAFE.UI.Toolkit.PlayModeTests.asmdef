@@ -5,7 +5,8 @@
         "UnityEngine.TestRunner",
         "UnityEngine.UI",
         "YAFE.UI.Core",
-        "YAFE.UI.Toolkit.Core"
+        "YAFE.UI.Toolkit.Core",
+        "YAFE.Input.Core"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

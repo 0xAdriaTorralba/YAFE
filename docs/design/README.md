@@ -18,11 +18,13 @@ The approved direction of the new interface (gate G1, issue 44) and the notes of
 
 ## The switch (phase 2b)
 
-The new shell is off by default. The old uGUI interface does not change when the switch is off.
+The new shell is off by default. The old uGUI interface does not change when the switch is off. The default is one
+constant, `ToolkitSwitch.DefaultOn` (`Assets/YAFE/UI/Toolkit/Core/ToolkitSwitch.cs`); gate G2 changes it to `true`.
 
-- Browser: add `?ui=tk` (or `ui=tk` in the hash) to the address. `ui=ugui` turns it off. The browser ignores the
-  saved key.
-- Editor, desktop and phone app: the PlayerPrefs key `yafe.ui.toolkit` = 1.
+- Browser: add `?ui=tk` (or `ui=tk` in the hash) to the address. `ui=ugui` turns it off, also when `DefaultOn` is
+  true. Without `ui` in the address the default decides. The browser ignores the saved key.
+- Editor, desktop and phone app: an address with `ui` (a deep link) decides first, then the PlayerPrefs key
+  `yafe.ui.toolkit` (1 = shell, 0 = uGUI), then the default.
 - Browser checks only: `tkinsets=top,bottom,left,right` simulates the safe-area insets in points.
 
 Code: `Assets/YAFE/UI/Toolkit/` (`Core/` holds the switch and the layout math, with EditMode tests).
@@ -140,9 +142,7 @@ controls:
 - Fallback code that runs only without the shell: `PaletteEditor.Open` in the "Edit palettes" row,
   `BookmarkOverlay` in `BookmarkController.EnsureOverlay`, the uGUI help in `ResponsiveLayout.ToggleHelp`, the uGUI
   bookmark toast, `ResponsiveLayout.HandleShortcuts` (skipped while the shell is the view host).
-- Known gap: `SimpleCameraController` quits the app on Esc (no effect in the browser; in a desktop build Esc on the
-  3D page quits instead of closing a shell panel). It is outside this milestone (only the right-press change was
-  allowed in that file).
+- Known gap (closed in M4.1): `SimpleCameraController` quit the app on Esc. It now quits only when no shell runs.
 
 What a default of `ui=tk` changes for the 10 old browser checks (run without `?ui=tk`):
 
@@ -163,4 +163,38 @@ buddhabrot-check and the gesture points of progressive-check, and keep the old c
 interface is removed.
 
 Out of scope (next milestones): crop restore, the removal of the uGUI interface, haptics on the 3D orbit gestures and
-the GPU wheel zoom (`CameraMovementController`), a user setting for haptics.
+the GPU wheel zoom (`CameraMovementController`), a user setting for haptics. (The haptics items are done in M4.1.)
+
+## Milestone 4.1 (G2 preparation)
+
+The default stays uGUI until gate G2 is decided. M4.1 makes the change one line.
+
+- Export success: `ExportListener.Exported` (and `ReportExported`) tells a finished, saved export of a 2D page
+  (Screen, tiled sizes, and `ExportPipeline.TestSink`). The shell plays Success from it, one per export (a second
+  report within 0.5 s is the same export). The 3D export button (`ExportListener3DScene`, not in this worker's files)
+  does not tell the event yet, so on the 3D page only the shell still reads its success line; the 3D tiled sizes
+  come through `ExportPipeline.Last`. One line in `ExportListener3DScene` (`ExportListener.ReportExported(name)`)
+  removes that last log-text signal.
+- 3D camera (`SimpleCameraController`): the wheel over a shell control does not change the speed boost; Esc does not
+  quit while a shell runs (`ShellPointer.ShellActive`); read-only `TargetPitch` and `TargetPosition`.
+- Palette preview: `RememberSettings` never saves the preview colormap, so a reload during a preview starts with the
+  colormap from before it.
+- Haptics: `OrbitGestureInput.LimitReached` (a one-finger orbit or its glide against the pitch limit, a pinch
+  against the nearest or farthest distance; once per reach, again only after the camera is 2 degrees or 5 % inside
+  the limits) and the GPU wheel in `FractalGestureInput` (a wheel step that the zoom limit of a GPU view stops)
+  play ImpactLight. `CameraMovementController` is not changed.
+- Haptics setting: `ShellHaptics.Enabled` (PlayerPrefs `yafe.haptics`, default on). "Haptic feedback" in the more
+  menu (compact screens, which have the more menu) and a switch at the end of the help on touch screens (regular
+  touch screens have no more menu). Pointer screens do not show it. Off: calls play nothing and are counted as
+  dropped. Remote commands: `menu more`, `haptics on|off`.
+- Old checks: bookmarks, palettes, tile-export, buddhabrot, progressive, ui-revamp-touch and gpu-seed add
+  `ui=ugui` to the query of every address they open (`ugui()` in each script), so they keep the uGUI interface after
+  the default changes. remote, link and pwa stay as they are.
+- New ui=tk checks: `uitk-buddhabrot-check` (modes, pan with the view rect from DescribeUi, cancel, and the export
+  through the shell with the PNG sizes and one success haptic per export), `uitk-progressive-check` (link, and the
+  gesture and touch parts with points and clips from the rect of the Mandelbrot view), and a `link` part in
+  `uitk-palettes-check` (the shared palette link in a new profile, Web Workers = C# with the palette, the same view
+  on the CPU and GPU page, the unknown-palette link).
+
+To flip G2: set `ToolkitSwitch.DefaultOn = true`, update `DefaultSwitchIsStillOff` (EditMode) to expect true, and
+run the ladder. `DefaultSwitchPicksTheInterface` (PlayMode) already covers both values.
