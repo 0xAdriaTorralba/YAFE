@@ -103,7 +103,7 @@ namespace YAFE.UI.Toolkit {
         }
 
         // Compact: the welcome fills the sheet body. Regular: the popover at the bottom left.
-        void LayoutWelcome(bool compact, float H, float sab) {
+        void LayoutWelcome(bool compact, float H, float sab, float sat = 0f, float sar = 0f, bool land = false) {
             bool on = Panel == ShellPanel.Welcome;
             if (on && welcomeTouch != Touch) SetWelcomeText(Touch);
             if (!on) {
@@ -115,9 +115,14 @@ namespace YAFE.UI.Toolkit {
                 Tk.SetShown(welcomePopover, false);
                 if (welcome.parent != sheetBody) sheetBody.Add(welcome);
                 welcome.style.paddingBottom = sab + 12f;
+                // Landscape: a side panel without the head row; keep clear of the top and right insets.
+                welcome.style.paddingTop = land ? sat + 20f : 4f;
+                welcome.style.paddingRight = 16f + (land ? sar : 0f);
             } else {
                 if (welcome.parent != welcomePopover) welcomePopover.Add(welcome);
                 welcome.style.paddingBottom = 0f;
+                welcome.style.paddingTop = 0f;
+                welcome.style.paddingRight = 0f;
                 Tk.SetShown(welcomePopover, true);
                 Tk.Place(welcomePopover, SafePt.xMin + 12f, null, null, sab + 12f, Touch ? 420f : 380f, null);
             }

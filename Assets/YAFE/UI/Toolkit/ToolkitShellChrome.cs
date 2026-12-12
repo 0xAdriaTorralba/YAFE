@@ -482,7 +482,7 @@ namespace YAFE.UI.Toolkit {
                         sheet.style.top = new StyleLength(StyleKeyword.Auto);
                         sheet.style.width = new StyleLength(StyleKeyword.Auto);
                     }
-                    Tk.SetShown(grab, Panel != ShellPanel.Welcome);
+                    Tk.SetShown(grab, true);
                     sheetHead.style.paddingTop = 0f;
                     sheetHead.style.paddingRight = 8f;
                     options.Scroll.contentContainer.style.paddingRight = 16f;
@@ -491,7 +491,8 @@ namespace YAFE.UI.Toolkit {
             } else {
                 sheet.style.height = 0f;
             }
-            LayoutWelcome(true, H, sab);
+            Tk.SetShown(sheetHead, Panel != ShellPanel.Welcome);   // the welcome has no tabs and no close (mockup i)
+            LayoutWelcome(true, H, sab, sat, sar, land);
 
             bool hudShown = !(land && open);
             Tk.SetShown(hud, hudShown);

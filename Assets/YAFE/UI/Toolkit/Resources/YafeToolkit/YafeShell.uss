@@ -202,7 +202,7 @@ Label { padding: 0; margin: 0; white-space: nowrap; }
 .tk-pointer .tk-line > .tk-play { width: 28px; height: 28px; }
 
 /* Subheads (FRACTAL, ORBIT IMAGE): small caps in Text 2. */
-.tk-cap { font-size: var(--fs-s); letter-spacing: 1px; color: var(--text2); margin: 20px 0 4px 0;
+.tk-cap { font-size: var(--fs-s); letter-spacing: 1px; color: var(--text2); margin: 12px 0 4px 0;
     -unity-font-definition: url("/Assets/Fonts/Ubuntu-Medium.ttf"); }
 .tk-cap.tk-inset { margin: 0; padding: 8px 0 0 14px; border-left-width: 2px; border-color: var(--accent); }
 .tk-row.tk-inset { padding-left: 14px; border-left-width: 2px; border-left-color: var(--accent); }
@@ -247,12 +247,16 @@ Label { padding: 0; margin: 0; white-space: nowrap; }
 .tk-pointer .tk-nav:hover { background-color: var(--hover); }
 
 /* M2: welcome (mockup state i). Sheet body on compact screens, popover at the bottom left on regular screens. */
-.tk-welcome { padding: 4px 20px 0 20px; }
-.tk-wpop { padding: 20px 20px 20px 20px; }
+.tk-welcome { padding: 4px 16px 0 16px; }
+.tk-wpop { padding: 16px; }
 .tk-wpop > .tk-welcome { padding: 0; }
-.tk-wtitle { font-size: var(--fs-t); -unity-font-definition: url("/Assets/Fonts/Ubuntu-Medium.ttf"); margin-bottom: 6px; white-space: normal; }
-.tk-wsub { font-size: var(--fs-b); color: var(--text2); margin-bottom: 14px; white-space: normal; }
+.tk-wtitle { font-size: var(--fs-t); -unity-font-definition: url("/Assets/Fonts/Ubuntu-Medium.ttf"); margin-bottom: 4px; white-space: normal; }
+.tk-wsub { font-size: var(--fs-m); color: var(--text2); margin-bottom: 12px; white-space: normal; }
 .tk-witem { flex-direction: row; align-items: center; min-height: var(--row); }
-.tk-witem > .tk-icon { width: 24px; height: 24px; margin-right: 14px; flex-shrink: 0; -unity-background-image-tint-color: var(--accent); }
-.tk-wline { font-size: var(--fs-b); white-space: normal; flex-shrink: 1; flex-grow: 1; }
-.tk-wbuttons { flex-direction: row; margin-top: 18px; }
+.tk-witem > .tk-icon { width: 24px; height: 24px; margin-right: 14px; flex-shrink: 0; -unity-background-image-tint-color: var(--text); }
+.tk-wline { font-size: var(--fs-m); white-space: normal; flex-shrink: 1; flex-grow: 1; }
+.tk-pointer .tk-wsub, .tk-pointer .tk-wline { font-size: var(--fs-s); }
+.tk-pointer .tk-witem { min-height: 34px; }
+.tk-pointer .tk-witem > .tk-icon { width: 20px; height: 20px; margin-right: 14px; }
+.tk-wbuttons { flex-direction: row; margin-top: 16px; }
+.tk-wbuttons > .tk-btn { padding-left: 8px; padding-right: 8px; }

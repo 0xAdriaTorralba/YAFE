@@ -360,6 +360,9 @@ namespace YAFE.UI.Toolkit {
         readonly List<VisualElement> cells = new List<VisualElement>();
         string signature;
         public Action<int> OnPick;
+        ScrollView strip;
+        int selected = -1;
+        bool scrollPending;
 
         // wrap: swatches in wrapped lines (pointer) instead of one scrolling line (touch).
         public TkPictureChoice(string name, bool grid, bool wrap = false) {
@@ -378,6 +381,8 @@ namespace YAFE.UI.Toolkit {
                 sv.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
                 sv.verticalScrollerVisibility = ScrollerVisibility.Hidden;
                 sv.touchScrollBehavior = ScrollView.TouchScrollBehavior.Clamped;
+                sv.RegisterCallback<GeometryChangedEvent>(_ => ScrollToSelected());
+                strip = sv;
                 Add(sv);
                 items = sv.contentContainer;
                 items.style.flexDirection = FlexDirection.Row;
@@ -391,6 +396,7 @@ namespace YAFE.UI.Toolkit {
             signature = sig;
             items.Clear();
             cells.Clear();
+            selected = -1;
             if (choices == null) return;
             for (int i = 0; i < choices.Count; i++) {
                 int index = i;
@@ -412,6 +418,20 @@ namespace YAFE.UI.Toolkit {
 
         public void Select(int index) {
             for (int i = 0; i < cells.Count; i++) cells[i].EnableInClassList("tk-sel", i == index);
+            if (index == selected) return;
+            selected = index;
+            if (strip == null) return;
+            // The strip shows the selected swatch (it may be past the right edge).
+            scrollPending = true;
+            strip.schedule.Execute(ScrollToSelected);
+        }
+
+        void ScrollToSelected() {
+            if (!scrollPending || strip == null || selected < 0 || selected >= cells.Count) return;
+            float w = strip.resolvedStyle.width;
+            if (float.IsNaN(w) || w < 1f || float.IsNaN(cells[selected].layout.width)) return;
+            scrollPending = false;
+            strip.ScrollTo(cells[selected]);
         }
 
         void SizeCells() {
