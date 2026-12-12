@@ -65,6 +65,8 @@ namespace YAFE.Build {
                     }
                 }
 
+                if (target == BuildTarget.WebGL) ApplyWasmCodeOptimization(Arg("-yafeWasmOpt", "RuntimeSpeed"));
+
                 BuildPlayerOptions options = new BuildPlayerOptions {
                     scenes = scenes,
                     locationPathName = location,
@@ -109,6 +111,19 @@ namespace YAFE.Build {
                 }
             }
             EditorApplication.Exit(code);
+        }
+
+        // WebGL "Code Optimization" (UnityEditor.WebGL.UserBuildSettings.codeOptimization) lives in the Library, not
+        // in ProjectSettings, so each build sets it: RuntimeSpeed (-O3) by default, or -yafeWasmOpt <name> (for
+        // example DiskSizeLTO). Reflection keeps this file compiling where the WebGL module is not installed.
+        private static void ApplyWasmCodeOptimization(string wanted) {
+            Type settings = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(a => a.GetType("UnityEditor.WebGL.UserBuildSettings", false))
+                .FirstOrDefault(t => t != null);
+            var prop = settings == null ? null : settings.GetProperty("codeOptimization", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+            if (prop == null) { Debug.Log("[YAFEBuild] WebGL code optimization: setting not found"); return; }
+            if (!string.IsNullOrEmpty(wanted)) prop.SetValue(null, Enum.Parse(prop.PropertyType, wanted));
+            Debug.Log("[YAFEBuild] WebGL code optimization: " + prop.GetValue(null) + " (values: " + string.Join(", ", Enum.GetNames(prop.PropertyType)) + ")");
         }
 
         private static BuildTarget previousTarget;
