@@ -208,10 +208,13 @@ namespace YAFE.Input {
         public static event Action ZoomLimitReached;
         private YAFE.UI.Toolkit.LimitEdge zoomLimit;
 
-        // The window after the zoom limits; tells ZoomLimitReached when the limit changed the zoom.
-        ViewWindow ClampZoom(ViewWindow w) {
+        // The window after the zoom limits; tells ZoomLimitReached when the limit stopped the zoom. from: the window
+        // before the zoom step. A step that does not zoom (the fingers did not move this frame) leaves the edge as it
+        // is, so a pinch that stays at the limit tells it once.
+        ViewWindow ClampZoom(ViewWindow from, ViewWindow w) {
             var c = target.ClampWindow(w);
-            if (zoomLimit.Rises(c.hx != w.hx)) ZoomLimitReached?.Invoke();
+            bool limited = c.hx != w.hx;
+            if ((limited || w.hx != from.hx) && zoomLimit.Rises(limited)) ZoomLimitReached?.Invoke();
             return c;
         }
 
@@ -469,7 +472,7 @@ namespace YAFE.Input {
                 Vector2 m1 = ToUV(GestureMath.Midpoint(a1, b1));
                 currentWindow = GestureMath.PanBy(currentWindow, m1.x - m0.x, m1.y - m0.y);
                 float f = GestureMath.PinchFactor(a0, b0, a1, b1, minPinchDistance * dpiScale);
-                currentWindow = ClampZoom(GestureMath.ZoomAbout(currentWindow, f, m1.x, m1.y));
+                currentWindow = ClampZoom(currentWindow, GestureMath.ZoomAbout(currentWindow, f, m1.x, m1.y));
             }
             currentWindow = target.ClampWindow(currentWindow);
             Show(currentWindow);
@@ -482,7 +485,9 @@ namespace YAFE.Input {
                 // Second tap: zoom about the point the user sees; the first tap's seed pick is cancelled.
                 lastTapTime = -1f;
                 tapPending = false;
-                var w = ClampZoom(GestureMath.ZoomAbout(target.GetDisplayedWindow(), doubleTapZoom, uv.x, uv.y));
+                zoomLimit = default(YAFE.UI.Toolkit.LimitEdge);   // every double tap at the limit tells it
+                var shown = target.GetDisplayedWindow();
+                var w = ClampZoom(shown, GestureMath.ZoomAbout(shown, doubleTapZoom, uv.x, uv.y));
                 if (!target.LiveUpdates) BeginGesture();
                 currentWindow = w;
                 if (!target.LiveUpdates) Show(w);
@@ -556,7 +561,7 @@ namespace YAFE.Input {
                 if (pointerInside && Mathf.Abs(scroll) > 0.01f) {
                     if (!gestureActive) BeginGesture();
                     Vector2 uv = ToUV(mouse);
-                    currentWindow = ClampZoom(GestureMath.ZoomAbout(currentWindow, GestureMath.WheelFactor(scroll), uv.x, uv.y));
+                    currentWindow = ClampZoom(currentWindow, GestureMath.ZoomAbout(currentWindow, GestureMath.WheelFactor(scroll), uv.x, uv.y));
                     Show(currentWindow);
                     wheelIdleTime = 0f;
                 } else if (gestureActive) {
@@ -601,6 +606,7 @@ namespace YAFE.Input {
 
         void BeginGesture() {
             gestureActive = true;
+            zoomLimit = default(YAFE.UI.Toolkit.LimitEdge);   // a new gesture at the limit tells it again
             inertia.Reset();
             // Start from what is on screen, so the first live update does not jump.
             startWindow = target.GetDisplayedWindow();

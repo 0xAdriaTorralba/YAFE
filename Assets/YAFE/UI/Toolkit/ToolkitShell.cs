@@ -83,6 +83,8 @@ namespace YAFE.UI.Toolkit {
             YAFE.Input.FractalGestureInput.SeedHoldStarted += OnSeedHold;
             YAFE.Input.FractalGestureInput.ZoomLimitReached += OnZoomLimit;
             BookmarkController.Saved += OnBookmarkSaved;
+            LogsController.Logged += OnPageLog;
+            Application.logMessageReceived += OnConsoleLog;
             OptionsPanelRegistry.Changed += OnRegistryChanged;
             lastExport = YAFE.Export.ExportPipeline.Last;
             ShellPointer.Probe = OverShell;
@@ -99,6 +101,8 @@ namespace YAFE.UI.Toolkit {
             YAFE.Input.FractalGestureInput.SeedHoldStarted -= OnSeedHold;
             YAFE.Input.FractalGestureInput.ZoomLimitReached -= OnZoomLimit;
             BookmarkController.Saved -= OnBookmarkSaved;
+            LogsController.Logged -= OnPageLog;
+            Application.logMessageReceived -= OnConsoleLog;
             OptionsPanelRegistry.Changed -= OnRegistryChanged;
             if (ShellPointer.Probe == (Func<Vector2, bool>)OverShell) ShellPointer.Probe = null;
             if (ReferenceEquals(ResponsiveLayout.Host, this)) ResponsiveLayout.Host = null;
@@ -416,7 +420,19 @@ namespace YAFE.UI.Toolkit {
 
         void OnBookmarkSaved(string id) { ShellHaptics.Success(); }
 
-        // Every export ends with a new ExportPipeline.Last (also the exports the uGUI buttons start).
+        // The Screen export does not use ExportPipeline: it says its success on the log line of the page
+        // (ExportListener), or in the console on a page without a log line (the 3D page).
+        const string ScreenExportOk = "Image exported successfully!";
+
+        void OnPageLog(string message, string colour) {
+            if (message == ScreenExportOk) ShellHaptics.Success();
+        }
+
+        void OnConsoleLog(string message, string stack, LogType type) {
+            if (type == LogType.Log && message != null && message.StartsWith("[YAFE-Export] " + ScreenExportOk, StringComparison.Ordinal)) ShellHaptics.Success();
+        }
+
+        // The other exports end with a new ExportPipeline.Last (also the exports the uGUI buttons start).
         void WatchExport() {
             var last = YAFE.Export.ExportPipeline.Last;
             if (ReferenceEquals(last, lastExport)) return;

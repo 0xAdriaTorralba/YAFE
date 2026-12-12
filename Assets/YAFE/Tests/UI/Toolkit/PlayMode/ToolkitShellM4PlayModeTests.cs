@@ -290,7 +290,13 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 last.SetValue(null, ok);
                 yield return Frames(2);
                 Assert.AreEqual(2, ShellHaptics.Count(HapticKind.Success), "bookmark + export");
-                CollectionAssert.AreEqual(new[] { HapticKind.Selection, HapticKind.ImpactLight, HapticKind.ImpactLight, HapticKind.Success, HapticKind.Success }, heard);
+                // The Screen export: its success message on the page log line, or in the console (3D page).
+                Raise(AppType("LogsController"), "Logged", "Image exported successfully!", "#75FF00");
+                Raise(AppType("LogsController"), "Logged", "An export is already running.", "#FFA600");
+                Debug.Log("[YAFE-Export] Image exported successfully! (this page has no log line)");
+                Assert.AreEqual(4, ShellHaptics.Count(HapticKind.Success), "the Screen export, on a 2D and on the 3D page");
+                CollectionAssert.AreEqual(new[] { HapticKind.Selection, HapticKind.ImpactLight, HapticKind.ImpactLight,
+                    HapticKind.Success, HapticKind.Success, HapticKind.Success, HapticKind.Success }, heard);
             } finally {
                 ShellHaptics.Sink = null;
                 ShellHaptics.Reset();
