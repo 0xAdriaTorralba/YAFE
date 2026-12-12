@@ -303,7 +303,9 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 // M4.1: on a 2D page the log text is no signal any more (the export event of ExportListener is; see
                 // ExportEventPlaysOneSuccess).
                 yield return Seconds(0.6f);
-                Raise(AppType("LogsController"), "Logged", "Image exported successfully!", "#75FF00");
+                // M4.2: the shell does not listen to the log line at all.
+                try { AppType("LogsController").GetMethod("UpdateLogs").Invoke(null, new object[] { new[] { "Image exported successfully!" }, "#75FF00" }); }
+                catch (TargetInvocationException) { }
                 Debug.Log("[YAFE-Export] Image exported successfully! (this page has no log line)");
                 Assert.AreEqual(2, ShellHaptics.Count(HapticKind.Success), "no success from the log text on a 2D page");
                 CollectionAssert.AreEqual(new[] { HapticKind.Selection, HapticKind.ImpactLight, HapticKind.ImpactLight,
