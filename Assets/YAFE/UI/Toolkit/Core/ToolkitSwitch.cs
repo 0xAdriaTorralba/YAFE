@@ -14,7 +14,7 @@ namespace YAFE.UI.Toolkit {
     // The value is read once per app start (the scene is built for one interface).
     public static class ToolkitSwitch {
 
-        // Gate G2: the one place that makes the shell the default. Keep false until Adria decides G2.
+        // Gate G2: the one place that makes the shell the default. Keep false until gate G2 is decided.
         public const bool DefaultOn = false;
 
         // Tests: replaces DefaultOn (null = DefaultOn).

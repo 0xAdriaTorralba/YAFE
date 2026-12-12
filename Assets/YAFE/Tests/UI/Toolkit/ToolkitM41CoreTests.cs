@@ -34,7 +34,7 @@ namespace YAFE.Tests.UI.Toolkit {
 
         [Test]
         public void DefaultSwitchIsStillOff() {
-            Assert.IsFalse(ToolkitSwitch.DefaultOn, "G2 is Adria's decision: the default stays uGUI until then");
+            Assert.IsFalse(ToolkitSwitch.DefaultOn, "the default stays uGUI until gate G2 is decided");
             Assert.IsNull(ToolkitSwitch.DefaultOverride);
             Assert.IsFalse(ToolkitSwitch.Default);
         }
