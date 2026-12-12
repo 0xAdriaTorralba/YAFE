@@ -198,3 +198,18 @@ The default stays uGUI until gate G2 is decided. M4.1 makes the change one line.
 
 To flip G2: set `ToolkitSwitch.DefaultOn = true`, update `DefaultSwitchIsStillOff` (EditMode) to expect true, and
 run the ladder. `DefaultSwitchPicksTheInterface` (PlayMode) already covers both values.
+
+## Milestone 4.2
+
+The default stays uGUI (`ToolkitSwitch.DefaultOn = false`).
+
+- 3D export event: `ExportListener3DScene` calls `ExportListener.ReportExported(name)` after a saved Screen export, in
+  the `ExportPipeline.TestSink` path and when a tiled export succeeds. The shell no longer reads any log text for
+  exports (`OnPageLog` / `OnConsoleLog` are gone); `ExportListener.Exported` is the only export signal, with
+  `ExportPipeline.Last` as a second route for the tiled sizes. The 0.5 s gap keeps it at one success per export.
+- Crop restore: `ResponsiveLayout.Host` lays the page out again when it changes. When the host goes away (the shell is
+  removed at runtime), every 2D view gets its whole square back (`ViewCrop.Full`), the views, card headers, footers and
+  status strips the hosted layout hid come back, and the uGUI layout places them as before.
+- Export and crop: the Screen export is the whole square of the view with any crop (GPU: the render texture of the
+  auxiliary camera; CPU: the sprite texture), and the export leaves the crop as it was. A PlayMode test compares the
+  Screen export with the shell's crop and with the whole square on the GPU and the CPU page.

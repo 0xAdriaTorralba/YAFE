@@ -49,7 +49,18 @@ namespace YAFE.UI {
             Rect ViewerArea();
         }
 
-        public static IViewHost Host { get; set; }
+        // Setting or clearing the host lays the page out again. Without a host the views go back to the uGUI layout
+        // and show their whole square again (crop restore, [43] M4.2).
+        public static IViewHost Host {
+            get { return host; }
+            set {
+                if (ReferenceEquals(host, value)) return;
+                host = value;
+                if (Instance != null) Instance.MarkDirty();
+            }
+        }
+        static IViewHost host;
+        bool hosted;   // the last Apply was hosted
 
         private UIStyle style;
         private ControlDock dock;
@@ -340,8 +351,13 @@ namespace YAFE.UI {
                 if (fitter != null) fitter.Apply(true);
             }
             if (Host != null) {
+                hosted = true;
                 ApplyHosted(rc, m);
                 return;
+            }
+            if (hosted) {
+                hosted = false;
+                LeaveHosted();
             }
 
             bool dockVisible = ActivePage != YafePage.Welcome;
@@ -397,6 +413,29 @@ namespace YAFE.UI {
         }
 
         // ---- hosted by the UI Toolkit shell ----------------------------------------------------------------
+
+        // The host is gone (the shell was removed at runtime): every 2D view shows its whole square again and the
+        // controls the hosted layout hid come back. The layout below places them as before the host.
+        void LeaveHosted() {
+            foreach (var page in new[] { cpuPage, gpuPage }) {
+                if (page == null) continue;
+                foreach (var n in new[] { "Fractal Mandelbrot", "Fractal Julia" }) {
+                    var view = page.Find(n) as RectTransform;
+                    if (view == null) continue;
+                    ViewCrop.Set(view, ViewCrop.Full);
+                    original.Restore(view);
+                }
+                foreach (var n in new[] { "Complex Number Mandelbrot", "Utilities Mandelbrot", "Complex Number Julia", "Utilities Julia", "Logs" }) {
+                    var t = page.Find(n) as RectTransform;
+                    if (t != null) original.Restore(t);
+                }
+            }
+            if (page3D != null) {
+                var viewer = page3D.Find("Mandelbulb Scene Viewer") as RectTransform;
+                if (viewer != null) original.Restore(viewer);
+            }
+            if (tabBar != null) UIFactory.SetHidden(tabBar.gameObject, false);
+        }
 
         void ApplyHosted(ResponsiveCanvas rc, Metrics m) {
             if (tabBar != null) UIFactory.SetHidden(tabBar.gameObject, true);
