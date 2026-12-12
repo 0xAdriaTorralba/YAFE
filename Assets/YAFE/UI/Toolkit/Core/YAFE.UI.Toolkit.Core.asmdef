@@ -1,0 +1,14 @@
+{
+    "name": "YAFE.UI.Toolkit.Core",
+    "rootNamespace": "YAFE.UI.Toolkit",
+    "references": [],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

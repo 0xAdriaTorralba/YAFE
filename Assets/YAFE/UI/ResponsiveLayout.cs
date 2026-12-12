@@ -37,6 +37,19 @@ namespace YAFE.UI {
 
         public Metrics Current { get; private set; }
 
+        // The UI Toolkit shell ([43] phase 2b, behind ToolkitSwitch) draws every control itself. While a host is set,
+        // this layout hides its own chrome (tab bar, dock, status bars, card headers) and only places the fractal
+        // views where the host asks. The views, their renderers and the bound originals stay as they are.
+        public interface IViewHost {
+            // Squares of the Mandelbrot and Julia views of a 2D page, in canvas units with the origin at the bottom
+            // left of the whole canvas (the screen, insets included). A rect of width 0 collapses the view.
+            void ViewRects(YafePage page, out Rect mandelbrot, out Rect julia);
+            // Area the 3D viewer covers, in the same space.
+            Rect ViewerArea();
+        }
+
+        public static IViewHost Host { get; set; }
+
         private UIStyle style;
         private ControlDock dock;
         private HelpOverlay help;
@@ -205,6 +218,8 @@ namespace YAFE.UI {
             dirty = true;
         }
 
+        public bool HelpOpen { get { return help != null && help.IsOpen; } }
+
         public void ToggleHelp() {
             var rc = ResponsiveCanvas.Instance;
             if (help == null || rc == null) return;
@@ -241,6 +256,7 @@ namespace YAFE.UI {
 
         // App shortcuts (Shortcuts.Table): ResponsiveLayoutChrome.HandleShortcuts.
         void HandleKeys() {
+            if (Host != null) return;   // the UI Toolkit shell has its own keys
             HandleShortcuts();
         }
 
@@ -319,6 +335,10 @@ namespace YAFE.UI {
                 var fitter = safeArea.GetComponent<SafeAreaFitter>();
                 if (fitter != null) fitter.Apply(true);
             }
+            if (Host != null) {
+                ApplyHosted(rc, m);
+                return;
+            }
 
             bool dockVisible = ActivePage != YafePage.Welcome;
             // Focus mode: the fractal only, and one button that brings the controls back (Esc and U too).
@@ -370,6 +390,84 @@ namespace YAFE.UI {
                 }
             }
             LayoutChrome(safe, m, rc);
+        }
+
+        // ---- hosted by the UI Toolkit shell ----------------------------------------------------------------
+
+        void ApplyHosted(ResponsiveCanvas rc, Metrics m) {
+            if (tabBar != null) UIFactory.SetHidden(tabBar.gameObject, true);
+            if (dock != null) dock.Root.gameObject.SetActive(false);
+            if (help != null && help.IsOpen) help.Hide();
+            if (wordmark != null) wordmark.gameObject.SetActive(false);
+            if (showControls != null) showControls.gameObject.SetActive(false);
+            if (chip3D != null) chip3D.gameObject.SetActive(false);
+
+            // The views run under the insets, as the bars do on iOS: the page area reaches the edges of the canvas.
+            Vector2 canvas = rc.CanvasSize;
+            if (pageArea != null) {
+                original.Save(pageArea);
+                pageArea.anchorMin = Vector2.zero;
+                pageArea.anchorMax = Vector2.one;
+                pageArea.pivot = new Vector2(0.5f, 0.5f);
+                pageArea.localScale = Vector3.one;
+                pageArea.offsetMin = Vector2.zero;
+                pageArea.offsetMax = Vector2.zero;
+                var parent = pageArea.parent as RectTransform;
+                if (parent != null && parent != transform) {
+                    var corners = new Vector3[4];
+                    ((RectTransform)transform).GetWorldCorners(corners);
+                    Vector2 min = parent.InverseTransformPoint(corners[0]);
+                    Vector2 max = parent.InverseTransformPoint(corners[2]);
+                    Rect pr = parent.rect;
+                    pageArea.offsetMin = min - pr.min;
+                    pageArea.offsetMax = max - pr.max;
+                }
+            }
+            foreach (var p in new[] { welcomePage, cpuPage, gpuPage, page3D }) {
+                if (p == null) continue;
+                original.Save(p);
+                UIFactory.Stretch(p);
+            }
+            LayoutWelcome(canvas, m, rc);
+            if (cpuPage != null) LayoutHosted2D(cpuPage, YafePage.Cpu2D, 750f);
+            if (gpuPage != null) LayoutHosted2D(gpuPage, YafePage.Gpu2D, 800f);
+            if (page3D != null) {
+                var viewer = page3D.Find("Mandelbulb Scene Viewer") as RectTransform;
+                if (viewer != null) {
+                    original.Save(viewer);
+                    Vector2 design = original.SizeOf(viewer);
+                    float aspect = design.y > 0f ? design.x / design.y : 16f / 9f;
+                    Rect area = Host.ViewerArea();
+                    Vector2 size = ResponsiveMath.CoverSize(area.size, aspect);
+                    UIFactory.Place(viewer, new Rect(area.center - size * 0.5f, size));
+                }
+                var fps = page3D.Find("FPS") as RectTransform;
+                if (fps != null) UIFactory.SetHidden(fps.gameObject, true);
+            }
+        }
+
+        void LayoutHosted2D(RectTransform page, YafePage id, float viewDesign) {
+            foreach (var n in new[] { "Complex Number Mandelbrot", "Utilities Mandelbrot", "Complex Number Julia", "Utilities Julia", "Logs", "FPS" }) {
+                var t = page.Find(n) as RectTransform;
+                if (t != null) UIFactory.SetHidden(t.gameObject, true);
+            }
+            if (viewSwitches.TryGetValue(page, out var sw) && sw != null) UIFactory.SetHidden(sw.gameObject, true);
+            Host.ViewRects(id, out Rect rm, out Rect rj);
+            PlaceHostedView(page, "Fractal Mandelbrot", rm, viewDesign);
+            PlaceHostedView(page, "Fractal Julia", rj, viewDesign);
+        }
+
+        void PlaceHostedView(RectTransform page, string name, Rect r, float viewDesign) {
+            var view = page.Find(name) as RectTransform;
+            if (view == null) return;
+            original.Save(view);
+            if (r.width < 1f || r.height < 1f) {
+                view.localScale = Vector3.zero;
+                UIFactory.SetHidden(view.gameObject, true);
+                return;
+            }
+            UIFactory.Place(view, r, new Vector2(viewDesign, viewDesign));
+            UIFactory.SetHidden(view.gameObject, false);
         }
 
         // Text tabs after the wordmark; an Accent line under the tab of the page shown. The pixel-art icons of the
