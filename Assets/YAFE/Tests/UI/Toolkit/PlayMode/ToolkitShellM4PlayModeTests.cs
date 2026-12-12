@@ -85,6 +85,16 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             Assert.AreEqual("TOUCH", Shown(shell, "Tk Help Scroll").Q<Label>(className: "tk-help-sec").text, "touch first");
             StringAssert.Contains("Julia constant", Shown(shell, "Tk Help Row Hold").Q<Label>(className: "tk-help-text").text);
             StringAssert.Contains("controls", Shown(shell, "Tk Help Row Tap").Q<Label>(className: "tk-help-text").text);
+            // The options after the help: the medium sheet, with the hud above it inside the screen.
+            Command(shell, "panel options View");
+            yield return Seconds(0.6f);
+            Assert.AreEqual("Medium", Get(shell, "SheetDetent").ToString(), "the help does not change the detent of the options");
+            Assert.GreaterOrEqual(Bounds(shell, "Tk Readout").yMin, 44f, "the hud is under the nav bar");
+            // The large detent leaves no room for the hud: it hides.
+            Command(shell, "detent large");
+            yield return Seconds(0.6f);
+            AssertHidden(shell, "Tk Readout");
+            Command(shell, "detent medium");
 
             // 3D: G is the fog.
             Command(shell, "page Gpu3D");

@@ -43,8 +43,7 @@ namespace YAFE.UI.Toolkit {
         public void OpenHelp() {
             if (Panel == ShellPanel.Palette && !ClosePaletteEditor(false)) return;   // unsaved changes: the editor warns first
             if (Panel == ShellPanel.Welcome) MarkWelcomeSeen();
-            Panel = ShellPanel.Help;
-            SheetDetent = Detent.Large;
+            Panel = ShellPanel.Help;   // the large sheet (SheetHeightFor); the detent of the other panels stays
             Immersive = false;
             CloseMenu();
             helpKey = "";

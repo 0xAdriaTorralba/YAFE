@@ -478,7 +478,9 @@ namespace YAFE.UI.Toolkit {
             Tk.SetShown(sheetHead, Panel != ShellPanel.Welcome);   // the welcome has no tabs and no close (mockup i)
             LayoutWelcome(true, H, sab, sat, sar, land);
 
-            bool hudShown = !(land && open) && Panel != ShellPanel.Library && Panel != ShellPanel.Palette && Panel != ShellPanel.Help;
+            // The hud sits above the sheet: a tall sheet (the large detent) leaves no room for it under the nav bar.
+            bool hudRoom = !open || land || H - SheetHeightFor(Panel, H, sat, sab) - 12f - 44f >= sat + 44f + 8f;
+            bool hudShown = !(land && open) && hudRoom && Panel != ShellPanel.Library && Panel != ShellPanel.Palette && Panel != ShellPanel.Help;
             Tk.SetShown(hud, hudShown);
             Tk.Place(hud, 12f + sal, null, 12f + sar, tb + sab + 12f);
             bool d3 = page == YafePage.Gpu3D;
