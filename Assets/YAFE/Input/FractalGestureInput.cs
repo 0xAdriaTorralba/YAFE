@@ -555,6 +555,17 @@ namespace YAFE.Input {
                 return;
             }
 
+            // GPU views zoom with the wheel in CameraMovementController. Here only the zoom limit is told: a wheel step
+            // that the limit would stop ([43] M4.1 haptics).
+            if (target.LiveUpdates) {
+                float scroll = src.MouseScrollDelta.y;
+                if (pointerInside && Mathf.Abs(scroll) > 0.01f) {
+                    var w = target.GetWindow();
+                    var z = GestureMath.ZoomAbout(w, GestureMath.WheelFactor(scroll), 0.5f, 0.5f);
+                    ClampZoom(w, z);
+                }
+            }
+
             // Wheel / two-finger trackpad scroll: CPU views only (GPU views zoom in CameraMovementController).
             if (!target.LiveUpdates) {
                 float scroll = src.MouseScrollDelta.y;

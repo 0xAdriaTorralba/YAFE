@@ -11,6 +11,10 @@ namespace YAFE.UI.Toolkit {
         // Screen pixels with the origin at the bottom left (Input.mousePosition).
         public static Func<Vector2, bool> Probe { get; set; }
 
+        // True while a shell runs (it has set Probe). The shell then owns Esc (close a panel, show the controls), so the
+        // 3D camera does not quit the app on Esc ([43] M4.1).
+        public static bool ShellActive { get { return Probe != null; } }
+
         public static bool IsOver(Vector2 screenPixels) {
             var p = Probe;
             if (p == null) return false;

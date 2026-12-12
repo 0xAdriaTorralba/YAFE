@@ -82,7 +82,9 @@ namespace YAFE.UI.Toolkit {
             YAFE.Input.OrbitGestureInput.Tapped += OnViewTapped;
             YAFE.Input.FractalGestureInput.SeedHoldStarted += OnSeedHold;
             YAFE.Input.FractalGestureInput.ZoomLimitReached += OnZoomLimit;
+            YAFE.Input.OrbitGestureInput.LimitReached += OnZoomLimit;
             BookmarkController.Saved += OnBookmarkSaved;
+            ExportListener.Exported += OnExported;
             LogsController.Logged += OnPageLog;
             Application.logMessageReceived += OnConsoleLog;
             OptionsPanelRegistry.Changed += OnRegistryChanged;
@@ -100,7 +102,9 @@ namespace YAFE.UI.Toolkit {
             YAFE.Input.OrbitGestureInput.Tapped -= OnViewTapped;
             YAFE.Input.FractalGestureInput.SeedHoldStarted -= OnSeedHold;
             YAFE.Input.FractalGestureInput.ZoomLimitReached -= OnZoomLimit;
+            YAFE.Input.OrbitGestureInput.LimitReached -= OnZoomLimit;
             BookmarkController.Saved -= OnBookmarkSaved;
+            ExportListener.Exported -= OnExported;
             LogsController.Logged -= OnPageLog;
             Application.logMessageReceived -= OnConsoleLog;
             OptionsPanelRegistry.Changed -= OnRegistryChanged;
@@ -420,24 +424,39 @@ namespace YAFE.UI.Toolkit {
 
         void OnBookmarkSaved(string id) { ShellHaptics.Success(); }
 
-        // The Screen export does not use ExportPipeline: it says its success on the log line of the page
-        // (ExportListener), or in the console on a page without a log line (the 3D page).
+        // One success feedback per finished export. An export can tell its end on two routes (ExportListener.Exported
+        // and a new ExportPipeline.Last), so a second success within ExportSuccessGap is the same export.
+        const float ExportSuccessGap = 0.5f;
+        float lastExportSuccess = -10f;
+
+        void ExportSucceeded() {
+            if (Time.unscaledTime - lastExportSuccess < ExportSuccessGap) return;
+            lastExportSuccess = Time.unscaledTime;
+            ShellHaptics.Success();
+        }
+
+        // The 2D pages (Screen and tiled sizes): the export event of ExportListener ([43] M4.1).
+        void OnExported(string fileName) { ExportSucceeded(); }
+
+        // The 3D page: its export button (ExportListener3DScene) does not tell ExportListener.Exported yet. Its Screen
+        // export does not use ExportPipeline, so on the 3D page only, its success line (the page log line, or the
+        // console on a page without one) is the signal. The tiled sizes come through ExportPipeline.Last below.
         const string ScreenExportOk = "Image exported successfully!";
 
         void OnPageLog(string message, string colour) {
-            if (message == ScreenExportOk) ShellHaptics.Success();
+            if (Page == YafePage.Gpu3D && message == ScreenExportOk) ExportSucceeded();
         }
 
         void OnConsoleLog(string message, string stack, LogType type) {
-            if (type == LogType.Log && message != null && message.StartsWith("[YAFE-Export] " + ScreenExportOk, StringComparison.Ordinal)) ShellHaptics.Success();
+            if (Page == YafePage.Gpu3D && type == LogType.Log && message != null && message.StartsWith("[YAFE-Export] " + ScreenExportOk, StringComparison.Ordinal)) ExportSucceeded();
         }
 
-        // The other exports end with a new ExportPipeline.Last (also the exports the uGUI buttons start).
+        // The tiled exports end with a new ExportPipeline.Last (also the exports the uGUI buttons start).
         void WatchExport() {
             var last = YAFE.Export.ExportPipeline.Last;
             if (ReferenceEquals(last, lastExport)) return;
             lastExport = last;
-            if (last != null && last.Succeeded) ShellHaptics.Success();
+            if (last != null && last.Succeeded) ExportSucceeded();
         }
 
         // ShellPointer.Probe: a control of the shell under the screen point (pixels, origin at the bottom left).
@@ -560,7 +579,7 @@ namespace YAFE.UI.Toolkit {
         // "immersive 1", "panel options View|Colour|Compute", "panel export", "panel none", "detent medium|large",
         // "mode Both|Mandelbrot|Julia", "swap", "sidebar 1", "page Cpu2D|Gpu2D|Gpu3D", "welcome 1|0",
         // "panel library Saved|Gallery|Palettes", "panel palette", "panel help", "export now", "export size screen|1080p|4k|8k",
-        // "export view Mandelbrot|Julia".
+        // "export view Mandelbrot|Julia", "menu more" (opens the more menu), "haptics on|off".
         public void Command(string text) {
             var p = (text ?? "").Trim().Split(' ');
             string a = p.Length > 1 ? p[1] : "";
@@ -585,6 +604,8 @@ namespace YAFE.UI.Toolkit {
                 case "sidebar": SidebarOpen = a == "1" || a == "on" || a == "true"; break;
                 case "page": if (Enum.TryParse(a, out YafePage pg)) SelectPage(pg); break;
                 case "welcome": if (a == "1" || a == "on" || a == "true") OpenWelcome(); else CloseWelcome(false); break;   // 0: closed and seen
+                case "menu": if (a == "more" && moreButton != null && IsShown(moreButton)) OpenMoreMenu(moreButton); else CloseMenu(); break;
+                case "haptics": SetHaptics(a == "1" || a == "on" || a == "true"); break;
                 default: Debug.LogWarning("[Toolkit] unknown command '" + text + "'"); return;
             }
             Debug.Log("[Toolkit] command " + text);
@@ -595,8 +616,9 @@ namespace YAFE.UI.Toolkit {
             public string sizeClass, panel, tab, detent, mode, page, section, exportSize, exportView, exportFormat, palette, paletteStatus;
             public string place, colormap;
             public bool touch, immersive, sidebar, chrome, optionsBuilt, dialog, exportBusy, paletteDirty, previewing, uguiHelp;
+            public bool hapticsOn, menuOpen, uiToolkitDefault;
             public int rows, relayouts, libraryRows, paletteStops, paletteCount, exportSizes;
-            public int hapticSelection, hapticLight, hapticSuccess;
+            public int hapticSelection, hapticLight, hapticSuccess, hapticDropped;
             public float width, height, scale, sheetHeight;
             public float[] safe;
         }
@@ -618,7 +640,8 @@ namespace YAFE.UI.Toolkit {
                 uguiHelp = ResponsiveLayout.Instance != null && ResponsiveLayout.Instance.HelpOpen,
                 paletteCount = PaletteCount(Page), exportSizes = ExportSizeRowCount,
                 hapticSelection = ShellHaptics.Count(HapticKind.Selection), hapticLight = ShellHaptics.Count(HapticKind.ImpactLight),
-                hapticSuccess = ShellHaptics.Count(HapticKind.Success)
+                hapticSuccess = ShellHaptics.Count(HapticKind.Success), hapticDropped = ShellHaptics.Dropped,
+                hapticsOn = ShellHaptics.Enabled, menuOpen = menuOpen, uiToolkitDefault = ToolkitSwitch.DefaultOn
             };
             Debug.Log("[Toolkit] state " + JsonUtility.ToJson(d));
         }

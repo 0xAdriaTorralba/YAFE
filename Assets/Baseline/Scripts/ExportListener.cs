@@ -27,6 +27,18 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
     private int countMandelbrot = 0;
     private int countJulia = 0;
 
+    /// An export of a 2D page finished and the file was saved (Screen and tiled sizes; also with ExportPipeline.TestSink).
+    /// The argument is the file name. The UI Toolkit shell plays its success feedback here ([43] M4.1). Other export
+    /// buttons (the 3D page) can tell it with ReportExported.
+    public static event Action<string> Exported;
+
+    public static void ReportExported(string fileName){
+        Action<string> handler = Exported;
+        if (handler == null) return;
+        try { handler(fileName); }
+        catch (Exception e) { Debug.LogException(e); }
+    }
+
     private bool IsMandelbrot { get { return fractal is MandelbrotCPU || fractal is MandelbrotGPU; } }
     private string Prefix { get { return IsMandelbrot ? "MandelbrotImage_" : "JuliaImage_"; } }
     private int Count { get { return IsMandelbrot ? countMandelbrot : countJulia; } }
@@ -144,11 +156,13 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
         if (ExportPipeline.TestSink != null){
             ExportPipeline.TestSink(data, name);
             CountExport();
+            ReportExported(name);
             yield break;
         }
         if (SaveScreenFile(data, name, format)){
             CountExport();
             Log("Image exported successfully!", ExportPipeline.ColorOk);
+            ReportExported(name);
         }else{
             Log("The image was not saved. (probably you closed the File Chooser).", ExportPipeline.ColorWarn);
         }
@@ -218,7 +232,7 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
 #endif
         ExportPipeline.Start(new ExportRequest {
             Renderer = renderer, Format = format, FileName = name, Save = save, Log = Log,
-            Done = result => { if (result.Succeeded) CountExport(); }
+            Done = result => { if (result.Succeeded){ CountExport(); ReportExported(result.FileName ?? name); } }
         });
     }
 

@@ -366,3 +366,5 @@ Label { padding: 0; margin: 0; white-space: nowrap; }
 .tk-helpcard { position: absolute; background-color: var(--ground); border-width: 1px; border-color: var(--border); border-radius: 14px; padding: 0; overflow: hidden; }
 .tk-helphead { flex-direction: row; align-items: center; padding: 12px 8px 8px 20px; }
 .tk-helphead > .tk-ttl { flex-grow: 1; }
+/* [43] M4.1: the haptics setting at the end of the help (touch screens) */
+.tk-help-switch { padding-right: 4px; border-bottom-width: 0; }

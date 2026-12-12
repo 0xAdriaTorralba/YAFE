@@ -35,6 +35,7 @@ namespace YAFE.UI.Toolkit {
         VisualElement scrim, menu, toast;
         Label toastLabel;
         bool menuOpen;
+        VisualElement moreButton;   // compact nav bar
         float toastUntil, quietUntil;
         int toastLogCount = -1;
 
@@ -71,6 +72,7 @@ namespace YAFE.UI.Toolkit {
             VisualElement more = null;
             navIn.Add(Tk.IconButton("Tk Help", "help", ToggleHelp, null));
             more = Tk.IconButton("Tk More", "more", () => OpenMoreMenu(more), null);
+            moreButton = more;
             navIn.Add(more);
             navBar.Add(navIn);
             chromeLayer.Add(navBar);
@@ -288,22 +290,39 @@ namespace YAFE.UI.Toolkit {
             OpenMenu(anchor, new[] { "2D CPU", "2D GPU", "3D" }, (int)Page - 1, i => SelectPage((YafePage)(i + 1)));
         }
 
+        public const string HapticsItem = "Haptic feedback";
+
+        // The haptics setting is in the menu on touch screens only (the devices that can have haptics).
+        bool HapticsInMenu { get { return Touch; } }
+
         void OpenMoreMenu(VisualElement anchor) {
             var items = new List<string> { "Copy link", "Saved views", "Gallery of famous places" };
-            if (!Application.isMobilePlatform) items.Add(Screen.fullScreen ? "Leave full screen" : "Full screen");
-            OpenMenu(anchor, items, -1, i => {
-                switch (i) {
-                    case 0: Share(true); Share(false); break;
-                    case 1: OpenLibrary(LibrarySection.Saved); break;
-                    case 2: OpenLibrary(LibrarySection.Gallery); break;
-                    case 3: Screen.fullScreen = !Screen.fullScreen; break;
-                }
-            });
+            var acts = new List<Action> { () => { Share(true); Share(false); }, () => OpenLibrary(LibrarySection.Saved), () => OpenLibrary(LibrarySection.Gallery) };
+            int haptics = -1;
+            if (HapticsInMenu) {
+                haptics = items.Count;
+                items.Add(HapticsItem);
+                acts.Add(() => SetHaptics(!ShellHaptics.Enabled));
+            }
+            if (!Application.isMobilePlatform) {
+                items.Add(Screen.fullScreen ? "Leave full screen" : "Full screen");
+                acts.Add(() => Screen.fullScreen = !Screen.fullScreen);
+            }
+            OpenMenu(anchor, items, -1, i => acts[i](), null, i => i == haptics && ShellHaptics.Enabled);
+        }
+
+        // The haptics setting (saved in PlayerPrefs). Turning it on plays one feedback, so the user feels it.
+        void SetHaptics(bool on) {
+            ShellHaptics.Enabled = on;
+            if (helpHaptics != null) helpHaptics.Set(on);   // the switch in the help, when it is open
+            if (on) ShellHaptics.Selection();
+            ShowToast(on ? "Haptic feedback on" : "Haptic feedback off");
         }
 
         // The shell menu (page menu, dropdown rows): under the anchor, inside the safe area; a press outside closes it.
         // down(i): the press of item i (browser actions that need the gesture: the file dialog of Import).
-        bool OpenMenu(VisualElement anchor, IList<string> choices, int selected, Action<int> pick, Action<int> down = null) {
+        // isChecked(i): more items with a check mark (settings that are on).
+        bool OpenMenu(VisualElement anchor, IList<string> choices, int selected, Action<int> pick, Action<int> down = null, Func<int, bool> isChecked = null) {
             CloseMenu();
             if (choices == null || choices.Count == 0) return false;
             scrim = Tk.El("Tk Menu Scrim", "tk-scrim");
@@ -317,7 +336,7 @@ namespace YAFE.UI.Toolkit {
                 int index = i;
                 var item = Tk.El("Tk Menu Item " + choices[i], "tk-menu-item");
                 var ck = Tk.Pass("Check", "tk-ck");
-                if (i == selected) ck.Add(ToolkitIcons.Icon("check", "tk-s20"));
+                if (i == selected || (isChecked != null && isChecked(i))) ck.Add(ToolkitIcons.Icon("check", "tk-s20"));
                 item.Add(ck);
                 item.Add(Tk.Text(choices[i]));
                 Tk.OnClick(item, () => { CloseMenu(); pick(index); }, down != null ? () => down(index) : (Action)null);
