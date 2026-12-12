@@ -1,7 +1,9 @@
 {
     "name": "YAFE.UI.Core",
     "rootNamespace": "YAFE.UI",
-    "references": [],
+    "references": [
+        "YAFE.Platform"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

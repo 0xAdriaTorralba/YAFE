@@ -32,6 +32,9 @@ namespace YAFE.UI {
 #else
         static string hash = "";
         static string startupHash;
+#if UNITY_IOS && !UNITY_EDITOR
+        static bool startupUrlTaken;
+#endif
 
         public static bool InBrowser { get { return false; } }
         public static string GetHash() { return hash; }
@@ -42,14 +45,34 @@ namespace YAFE.UI {
         public static string TakeStartupHash() {
             string value = startupHash;
             startupHash = null;
+#if UNITY_IOS && !UNITY_EDITOR
+            // The iOS app: the yafe:// or universal link that started the app (once).
+            if (value == null && !startupUrlTaken) {
+                startupUrlTaken = true;
+                value = YAFE.Platform.DeepLinks.StartupHash();
+                if (value != null) hash = value;
+            }
+#endif
             return value;
         }
         public static void ReplaceHash(string value) { hash = value ?? ""; }
-        public static void ListenHashChange(string gameObject, string method) { }
+        public static void ListenHashChange(string gameObject, string method) {
+#if UNITY_IOS && !UNITY_EDITOR
+            // The iOS app: a link opened while the app runs reaches the receiver like a changed browser hash.
+            YAFE.Platform.DeepLinks.Listen(value => {
+                var target = GameObject.Find(gameObject);
+                if (target != null) target.SendMessage(method, value, SendMessageOptions.DontRequireReceiver);
+            });
+#endif
+        }
         public static void BeginShare(string value, string gameObject, string method) { }
 
         // Copies the full link to the system clipboard and reports "copied".
         public static void FinishShare(string value, string gameObject, string method) {
+#if UNITY_IOS && !UNITY_EDITOR
+            // The iOS app opens the system share sheet; it reports "shared", "copied" or "cancelled".
+            if (YAFE.Platform.ShareSheet.ShareLink(LinkUrl(value), gameObject, method)) return;
+#endif
             GUIUtility.systemCopyBuffer = LinkUrl(value);
             var target = GameObject.Find(gameObject);
             if (target != null) target.SendMessage(method, "copied", SendMessageOptions.DontRequireReceiver);
