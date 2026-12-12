@@ -72,7 +72,7 @@ namespace YAFE.Input {
             for (int i = 0; i < count; i++) {
                 var t = UnityEngine.Input.GetTouch(i);
                 seenThisFrame.Add(t.fingerId);
-                if (GestureMath.StartsThisFrame(t.phase, seenLastFrame.Contains(t.fingerId)) && StartsHere(t.position) && !fingers.Contains(t.fingerId)) {
+                if (GestureMath.StartsThisFrame(t.phase, seenLastFrame.Contains(t.fingerId), fingers.Count > 0) && StartsHere(t.position) && !fingers.Contains(t.fingerId)) {
                     fingers.Add(t.fingerId);
                     lastPos[t.fingerId] = t.position;
                     if (fingers.Count == 1) { startTime = Time.unscaledTime; startPos = t.position; travel = 0f; maxFingers = 1; }

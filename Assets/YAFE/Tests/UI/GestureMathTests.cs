@@ -179,15 +179,17 @@ namespace YAFE.Tests.UI {
 
         [Test]
         public void StartsThisFrame_AcceptsAFingerThatArrivesWithoutBegan() {
-            Assert.IsTrue(GestureMath.StartsThisFrame(TouchPhase.Began, false));
-            Assert.IsTrue(GestureMath.StartsThisFrame(TouchPhase.Began, true));
+            Assert.IsTrue(GestureMath.StartsThisFrame(TouchPhase.Began, false, false));
+            Assert.IsTrue(GestureMath.StartsThisFrame(TouchPhase.Began, true, true));
             // Unity 6000.7 WebGL: second finger of a two-finger touchstart, first seen as Moved.
-            Assert.IsTrue(GestureMath.StartsThisFrame(TouchPhase.Moved, false));
-            Assert.IsTrue(GestureMath.StartsThisFrame(TouchPhase.Stationary, false));
-            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Moved, true));
-            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Stationary, true));
-            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Ended, false));
-            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Canceled, false));
+            Assert.IsTrue(GestureMath.StartsThisFrame(TouchPhase.Moved, false, true));
+            Assert.IsTrue(GestureMath.StartsThisFrame(TouchPhase.Stationary, false, true));
+            // A lone finger that began elsewhere is not taken over.
+            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Moved, false, false));
+            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Moved, true, true));
+            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Stationary, true, true));
+            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Ended, false, true));
+            Assert.IsFalse(GestureMath.StartsThisFrame(TouchPhase.Canceled, false, true));
         }
     }
 }

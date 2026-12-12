@@ -121,12 +121,13 @@ namespace YAFE.Input {
             return r;
         }
 
-        // True when a touch starts a finger this frame. Unity 6000.7 WebGL can report the second finger of a
-        // two-finger touchstart as Moved in its first frame, without a Began (seen after a long frame), so a
-        // finger that was not in the previous frame's touches also counts as new while it is moving or still.
-        public static bool StartsThisFrame(TouchPhase phase, bool seenLastFrame) {
+        // True when a touch starts a finger of this view this frame. Unity 6000.7 WebGL can report the second finger
+        // of a two-finger touchstart as Moved in its first frame, without a Began (seen after a long frame). Such a
+        // finger counts as new only as the companion of a finger this view already tracks; a lone finger that began
+        // elsewhere (on another view or control) still needs a Began here.
+        public static bool StartsThisFrame(TouchPhase phase, bool seenLastFrame, bool viewHasFinger) {
             if (phase == TouchPhase.Began) return true;
-            return !seenLastFrame && (phase == TouchPhase.Moved || phase == TouchPhase.Stationary);
+            return viewHasFinger && !seenLastFrame && (phase == TouchPhase.Moved || phase == TouchPhase.Stationary);
         }
 
         public static bool IsTap(float duration, float travelPx, float maxDuration = 0.3f, float maxTravelPx = 20f) {
