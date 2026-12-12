@@ -171,10 +171,8 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
     private static bool SaveScreenFile(byte[] data, string name, ExportFormat format){
 #if UNITY_WEBGL && !UNITY_EDITOR
         return WebDownload.Download(name, ExportEncoder.MimeType(format), data);
-#elif UNITY_IOS && !UNITY_EDITOR
-        return SaveToPhotos(data, name);
 #elif UNITY_ANDROID || UNITY_IOS
-        return NativeGallery.SaveImageToGallery(data, "Fractals Album", name) == NativeGallery.Permission.Granted;
+        return SaveToPhotos(data, name);
 #else
         string path = StandaloneFileBrowser.SaveFilePanel("Save Image", "", name, ExportEncoder.Extension(format).Substring(1));
         if (string.IsNullOrEmpty(path)) return false;
@@ -183,16 +181,23 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
 #endif
     }
 
-#if UNITY_IOS && !UNITY_EDITOR
-    // The iOS app saves into Photos. NativeGallery saves in the background; the result goes to the log
-    // ("[YAFE-Export] Photos: saved <name>" or the error).
-    private static bool SaveToPhotos(byte[] data, string name){
-        NativeGallery.Permission permission = NativeGallery.SaveImageToGallery(data, "Fractals Album", name, error => {
-            if (string.IsNullOrEmpty(error)) Debug.Log("[YAFE-Export] Photos: saved " + name);
-            else Debug.LogWarning("[YAFE-Export] Photos: " + name + " not saved: " + error);
+#if UNITY_ANDROID || UNITY_IOS
+    // The phone apps save into Photos (the gallery on Android); the 3D page uses this too. NativeGallery 1.9 asks for
+    // the access itself and saves in the background: the result comes later, in the callback. On iOS 14 and later it
+    // needs only the "add photos" access, and the image goes to the library (the album name is for Android and older
+    // iOS). The return value is true when the save started. A failure comes later: a warning in the page log line and
+    // in the console ("[YAFE-Export] Photos: <name> not saved").
+    public static bool SaveToPhotos(byte[] data, string name){
+        Debug.Log("[YAFE-Export] Photos: saving " + name + " (" + data.Length + " bytes)");
+        NativeGallery.SaveImageToGallery(data, "Fractals Album", name, (success, path) => {
+            if (success){
+                Debug.Log("[YAFE-Export] Photos: saved " + name);
+                return;
+            }
+            Debug.LogWarning("[YAFE-Export] Photos: " + name + " not saved");
+            Log("The image was not saved to Photos. Allow YAFE to add photos in Settings.", ExportPipeline.ColorWarn);
         });
-        Debug.Log("[YAFE-Export] Photos: permission " + permission + " for " + name + " (" + data.Length + " bytes)");
-        return permission == NativeGallery.Permission.Granted;
+        return true;
     }
 #endif
 
@@ -213,10 +218,8 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
         Func<byte[], string, bool> save = null;
 #if UNITY_WEBGL && !UNITY_EDITOR
         save = (data, n) => WebDownload.Download(n, ExportEncoder.MimeType(format), data);
-#elif UNITY_IOS && !UNITY_EDITOR
-        save = SaveToPhotos;
 #elif UNITY_ANDROID || UNITY_IOS
-        save = (data, n) => NativeGallery.SaveImageToGallery(data, "Fractals Album", n) == NativeGallery.Permission.Granted;
+        save = SaveToPhotos;
 #else
         if (ExportPipeline.TestSink == null){
             // Ask for the file first: the render can take a while, and a closed dialog then costs nothing.

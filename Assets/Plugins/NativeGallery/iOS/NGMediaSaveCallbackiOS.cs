@@ -1,4 +1,4 @@
-﻿#if !UNITY_EDITOR && UNITY_IOS
+﻿#if UNITY_EDITOR || UNITY_IOS
 using UnityEngine;
 
 namespace NativeGalleryNamespace
@@ -16,30 +16,29 @@ namespace NativeGalleryNamespace
 				DontDestroyOnLoad( instance.gameObject );
 			}
 			else if( instance.callback != null )
-				instance.callback( null );
+				instance.callback( false, null );
 
 			instance.callback = callback;
 		}
-		
+
+		[UnityEngine.Scripting.Preserve]
 		public void OnMediaSaveCompleted( string message )
 		{
-			if( callback != null )
-			{
-				callback( null );
-				callback = null;
-			}
+			NativeGallery.MediaSaveCallback _callback = callback;
+			callback = null;
+
+			if( _callback != null )
+				_callback( true, null );
 		}
 
+		[UnityEngine.Scripting.Preserve]
 		public void OnMediaSaveFailed( string error )
 		{
-			if( string.IsNullOrEmpty( error ) )
-				error = "Unknown error";
+			NativeGallery.MediaSaveCallback _callback = callback;
+			callback = null;
 
-			if( callback != null )
-			{
-				callback( error );
-				callback = null;
-			}
+			if( _callback != null )
+				_callback( false, null );
 		}
 	}
 }
