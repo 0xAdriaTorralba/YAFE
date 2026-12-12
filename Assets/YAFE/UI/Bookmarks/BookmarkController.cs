@@ -647,7 +647,7 @@ namespace YAFE.UI {
         class StateDump {
             public int count, saved, rows;
             public bool overlay, list, dialog, pending, focused, prompt, touch, mobile, screenKeyboard;
-            public string page, tab, dialogTitle, dialogText, storage, message, directory;
+            public string page, tab, dialogTitle, dialogText, storage, message, directory, ui;
             public string[] ids, names, subtitles, hashes;
             public bool[] pictures;
         }
@@ -664,6 +664,7 @@ namespace YAFE.UI {
                 page = layout != null ? layout.ActivePage.ToString() : "", tab = CurrentTab,
                 dialogTitle = DialogTitle, dialogText = DialogText, storage = LastStorageResult, message = LastMessage,
                 directory = Directory == Application.persistentDataPath ? "persistent" : "other",
+                ui = YAFE.UI.Toolkit.ToolkitShell.Instance != null ? "tk" : "ugui",
                 ids = new string[Store.Count], names = new string[Store.Count], subtitles = new string[Store.Count],
                 hashes = new string[Store.Count], pictures = new bool[Store.Count]
             };
@@ -682,6 +683,12 @@ namespace YAFE.UI {
         // "[Bookmarks] ui <name> = x y width height", or "missing". The name is an object name, or
         // "Parent/Child" for a child (at any depth) of the first active object with the parent name.
         public void DescribeUi(string name) {
+            // The UI Toolkit shell ([43]) is asked first; its controls use the same format (screen fractions, y from the top).
+            var shell = YAFE.UI.Toolkit.ToolkitShell.Instance;
+            if (shell != null && shell.TryDescribe(name, out string tk)) {
+                Debug.Log("[Bookmarks] ui " + name + " = " + tk);
+                return;
+            }
             string line = "missing";
             var rc = ResponsiveCanvas.Instance;
             var canvas = rc != null ? rc.GetComponent<Canvas>() : null;

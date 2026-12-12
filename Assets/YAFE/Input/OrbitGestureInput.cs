@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -9,6 +10,8 @@ namespace YAFE.Input {
     //  - two finger twist: turn around the fractal       - two finger drag: move the camera sideways
     //  - double tap: reset the camera
     // Mouse and keyboard stay in SimpleCameraController (right drag, WASD/QE, wheel).
+    // With the UI Toolkit shell ([43], YAFE.UI.Toolkit.ToolkitSwitch): a single tap shows or hides the controls
+    // (Tapped), and a one-finger orbit glides on after the release (inertia).
     [RequireComponent(typeof(RectTransform))]
     public class OrbitGestureInput : MonoBehaviour {
 
@@ -24,6 +27,16 @@ namespace YAFE.Input {
         private Vector2 startPos, lastTapPos;
         private int maxFingers;
         private HashSet<int> seenLastFrame = new HashSet<int>(), seenThisFrame = new HashSet<int>();
+
+        // UI Toolkit shell: a single tap (touch). The shell shows or hides its controls.
+        public static event Action Tapped;
+        static bool Shell { get { return YAFE.UI.Toolkit.ToolkitSwitch.On; } }
+        private bool pendingTap;
+        private float pendingTapTime;
+        private YAFE.UI.Toolkit.Inertia inertia;
+        private bool gliding;
+        const float GlideStopPx = 20f;
+        public bool IsGliding { get { return gliding; } }
 
         void Awake() {
             rt = (RectTransform)transform;
@@ -52,6 +65,8 @@ namespace YAFE.Input {
         }
 
         void OnDisable() {
+            gliding = false;
+            pendingTap = false;
             fingers.Clear();
             lastPos.Clear();
         }
@@ -66,6 +81,11 @@ namespace YAFE.Input {
         }
 
         void Update() {
+            if (pendingTap && Time.unscaledTime - pendingTapTime > GestureMath.DoubleTapInterval) {
+                pendingTap = false;
+                Tapped?.Invoke();
+            }
+            if (gliding) StepGlide();
             int count = UnityEngine.Input.touchCount;
             if (count == 0 && fingers.Count == 0) { seenLastFrame.Clear(); return; }
             var current = new Dictionary<int, Vector2>();
@@ -73,6 +93,8 @@ namespace YAFE.Input {
                 var t = UnityEngine.Input.GetTouch(i);
                 seenThisFrame.Add(t.fingerId);
                 if (GestureMath.StartsThisFrame(t.phase, seenLastFrame.Contains(t.fingerId), fingers.Count > 0) && StartsHere(t.position) && !fingers.Contains(t.fingerId)) {
+                    gliding = false;
+                    if (fingers.Count == 0) inertia.Reset();
                     fingers.Add(t.fingerId);
                     lastPos[t.fingerId] = t.position;
                     if (fingers.Count == 1) { startTime = Time.unscaledTime; startPos = t.position; travel = 0f; maxFingers = 1; }
@@ -96,12 +118,30 @@ namespace YAFE.Input {
                 float now = Time.unscaledTime;
                 if (GestureMath.IsDoubleTap(lastTapTime, lastTapPos, now, startPos)) {
                     lastTapTime = -1f;
+                    pendingTap = false;
                     ResetCamera();
                 } else {
                     lastTapTime = now;
                     lastTapPos = startPos;
+                    if (Shell) { pendingTap = true; pendingTapTime = now; }
                 }
+            } else if (Shell && ended.Count > 0 && fingers.Count == 0 && maxFingers == 1) {
+                float screen = Mathf.Max(1f, Mathf.Min(Screen.width, Screen.height));
+                Vector2 v = inertia.Release(Time.unscaledTime, 4f * screen);
+                gliding = v.magnitude > 3f * GlideStopPx;
             }
+        }
+
+        // The orbit goes on after the release and slows down (shell only).
+        void StepGlide() {
+            var c = ActiveController();
+            if (c == null || inertia.velocity.magnitude < GlideStopPx || !inertia.Step(Time.unscaledDeltaTime, out Vector2 d)) {
+                gliding = false;
+                inertia.Reset();
+                return;
+            }
+            float screen = Mathf.Max(1f, Mathf.Min(Screen.width, Screen.height));
+            c.Orbit(pivot, d.x / screen * degreesPerScreen, -d.y / screen * degreesPerScreen);
         }
 
         void Apply(SimpleCameraController c, Dictionary<int, Vector2> current) {
@@ -111,6 +151,7 @@ namespace YAFE.Input {
             if (ids.Count == 1) {
                 Vector2 d = current[ids[0]] - lastPos[ids[0]];
                 travel += d.magnitude;
+                if (Shell) inertia.Track(d, Time.unscaledTime);
                 c.Orbit(pivot, d.x / screen * degreesPerScreen, -d.y / screen * degreesPerScreen);
             } else if (ids.Count >= 2) {
                 Vector2 a0 = lastPos[ids[0]], b0 = lastPos[ids[1]], a1 = current[ids[0]], b1 = current[ids[1]];

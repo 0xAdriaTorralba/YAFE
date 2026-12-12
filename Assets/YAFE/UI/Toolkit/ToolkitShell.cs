@@ -1,0 +1,614 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.UIElements;
+
+namespace YAFE.UI.Toolkit {
+
+    // The new UI shell in UI Toolkit ([43] phase 2b, milestone 1), behind ToolkitSwitch. The old uGUI interface stays the
+    // default until gate G2.
+    //  - The fractal views stay in the uGUI canvas, under this panel, with their renderers unchanged. ResponsiveLayout
+    //    hides its own chrome and places the views where this shell asks (ResponsiveLayout.IViewHost): one view covers
+    //    the screen, the other one sits under the PiP frame; "Both" shows the two views side by side.
+    //  - The controls are UI Toolkit elements per size class (SizeClass): nav bar + toolbar + bottom sheet on a phone,
+    //    a side panel in phone landscape, islands + sidebar + inspector on iPad and desktop.
+    //  - The options are generated from the OptionsPanelRegistry descriptors (OptionsView).
+    //  - Immersive mode: a tap on the fractal (touch) or F / U (pointer) hides and shows the controls.
+    // It adds itself on scene load, as BookmarkController does; the scene file is not changed.
+    [DefaultExecutionOrder(90)]   // before ResponsiveLayout (100): the view rects are current when it lays out
+    public partial class ToolkitShell : MonoBehaviour, ResponsiveLayout.IViewHost {
+
+        public const string ObjectName = "YAFE Toolkit Shell";
+        public static ToolkitShell Instance { get; private set; }
+
+        public SizeClass Class { get; private set; } = SizeClass.Regular;
+        public bool Touch { get; private set; }
+        public bool Immersive { get; private set; }
+        public ShellPanel Panel { get; private set; } = ShellPanel.None;
+        public OptionSection Tab { get; private set; } = OptionSection.View;
+        public Detent SheetDetent { get; private set; } = Detent.Medium;
+        public ViewMode Mode { get; private set; } = ViewMode.Both;
+        public bool SidebarOpen { get; private set; }
+        public bool ChromeShown { get; private set; } = true;   // false while a uGUI overlay (bookmarks, palette editor, help) is open
+        public Vector2 ScreenPt { get; private set; }
+        public Rect SafePt { get; private set; }               // top-left origin, points
+        public float Scale { get; private set; } = 1f;         // pixels per point
+        public YafePage Page { get { var l = ResponsiveLayout.Instance; return l != null ? l.ActivePage : YafePage.Welcome; } }
+        public bool OptionsBuilt { get { return options != null && options.Built; } }
+        public int OptionRows { get { return options != null ? options.RowCount : 0; } }
+        public VisualElement Root { get { return root; } }
+        public float SheetHeight { get { return sheet != null && sheet.resolvedStyle.display == DisplayStyle.Flex ? sheet.resolvedStyle.height : 0f; } }
+        public int Relayouts { get; private set; }
+        // Tests: a screen size in points (null = the real screen).
+        public static Vector2? SimulatedScreenPt { get; set; }
+        Vector2 simulatedApplied;
+
+        UIDocument doc;
+        PanelSettings settings;
+        VisualElement root, chromeLayer, panelLayer, overlayLayer;
+        OptionsView options;
+        bool userChoseMode, startPageDone;
+        int startFrames;
+        string layoutKey = "";
+        Rect viewM, viewJ, viewer;
+        Rect lastM, lastJ, lastViewer;
+        float nextReadout, nextSync;
+
+        // ---- creation ----
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void Hook() {
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneLoaded += OnSceneLoaded;
+        }
+
+        static void OnSceneLoaded(Scene scene, LoadSceneMode mode) {
+            if (Instance != null || !ToolkitSwitch.On) return;
+            if (FindFirstObjectByType<TabGroupMain>(FindObjectsInactive.Include) == null) return; // only the app scene
+            new GameObject(ObjectName).AddComponent<ToolkitShell>();
+        }
+
+        void Awake() {
+            Instance = this;
+            Debug.Log("[Toolkit] UI Toolkit shell on (ui=tk)");
+            BuildDocument();
+            YAFE.Input.FractalGestureInput.Tapped += OnViewTapped;
+            YAFE.Input.OrbitGestureInput.Tapped += OnViewTapped;
+            OptionsPanelRegistry.Changed += OnRegistryChanged;
+        }
+
+        void OnDestroy() {
+            YAFE.Input.FractalGestureInput.Tapped -= OnViewTapped;
+            YAFE.Input.OrbitGestureInput.Tapped -= OnViewTapped;
+            OptionsPanelRegistry.Changed -= OnRegistryChanged;
+            if (ReferenceEquals(ResponsiveLayout.Host, this)) ResponsiveLayout.Host = null;
+            if (settings != null) Destroy(settings);
+            if (Instance == this) Instance = null;
+        }
+
+        void BuildDocument() {
+            settings = ScriptableObject.CreateInstance<PanelSettings>();
+            settings.name = "YAFE Toolkit Panel";
+            settings.themeStyleSheet = Resources.Load<ThemeStyleSheet>("YafeToolkit/YafeTheme");
+            settings.scaleMode = PanelScaleMode.ConstantPixelSize;
+            settings.scale = 1f;
+            settings.sortingOrder = 10;
+            settings.clearColor = false;
+            gameObject.SetActive(false);
+            doc = gameObject.AddComponent<UIDocument>();
+            doc.panelSettings = settings;
+            doc.visualTreeAsset = Resources.Load<VisualTreeAsset>("YafeToolkit/YafeShell");
+            gameObject.SetActive(true);
+            var top = doc.rootVisualElement;
+            top.pickingMode = PickingMode.Ignore;
+            foreach (var child in top.Children()) child.pickingMode = PickingMode.Ignore;
+            root = top.Q("Tk Root");
+            if (root == null) {
+                // The tree asset is missing (should not happen): build the layers here.
+                var sheetStyle = Resources.Load<StyleSheet>("YafeToolkit/YafeShell");
+                if (sheetStyle != null) top.styleSheets.Add(sheetStyle);
+                root = Tk.Pass("Tk Root", "tk-root");
+                root.Add(Tk.Pass("Tk Chrome", "tk-layer", "tk-chrome"));
+                root.Add(Tk.Pass("Tk Panels", "tk-layer"));
+                root.Add(Tk.Pass("Tk Overlay", "tk-layer"));
+                top.Add(root);
+            }
+            chromeLayer = root.Q("Tk Chrome");
+            panelLayer = root.Q("Tk Panels");
+            overlayLayer = root.Q("Tk Overlay");
+            options = new OptionsView(OpenMenu);
+            BuildChrome();
+        }
+
+        void OnRegistryChanged(YafePage page) {
+            if (options != null && options.Page == page) options.Clear();
+        }
+
+        // ---- every frame ----
+
+        void Update() {
+            var layout = ResponsiveLayout.Instance;
+            var rc = ResponsiveCanvas.Instance;
+            if (layout == null || rc == null) return;
+            if (!ReferenceEquals(ResponsiveLayout.Host, this)) {
+                ResponsiveLayout.Host = this;
+                layout.MarkDirty();
+            }
+            ChooseStartPage(layout);
+            UpdateMetrics(rc);
+            EnsureOptions(layout);
+            HandleKeys();
+
+            bool chrome = !UguiOverlayOpen();
+            if (chrome != ChromeShown) { ChromeShown = chrome; layoutKey = ""; }
+            string key = LayoutKey();
+            if (key != layoutKey) {
+                layoutKey = key;
+                Relayout();
+                Relayouts++;
+            }
+            if (Time.unscaledTime >= nextReadout) {
+                nextReadout = Time.unscaledTime + 0.25f;
+                UpdateReadout(layout);
+            }
+            if (Time.unscaledTime >= nextSync) {
+                nextSync = Time.unscaledTime + 0.15f;
+                if (options != null && options.Built && Panel != ShellPanel.None) options.Sync(false);
+                SyncButtons();
+            }
+            UpdateToast();
+            UpdateViews(layout, rc);
+        }
+
+        // The app opens on the 2D GPU page (decision 4 of G1; the welcome sheet itself is a later milestone).
+        void ChooseStartPage(ResponsiveLayout layout) {
+            if (startPageDone) return;
+            if (layout.ActivePage != YafePage.Welcome) { startPageDone = true; return; }
+            if (ViewLinkController.StartupLink != null) return;   // the link selects its page
+            if (++startFrames < 3) return;
+            startPageDone = true;
+            SelectPage(YafePage.Gpu2D);
+        }
+
+        public static void SelectPage(YafePage page) {
+            var group = FindFirstObjectByType<TabGroupMain>();
+            if (group == null || group.tabButtons == null) return;
+            var buttons = group.tabButtons.OrderBy(b => b.transform.GetSiblingIndex()).ToList();
+            int i = (int)page - 1;
+            if (i >= 0 && i < buttons.Count && group.selectedTab != buttons[i]) group.OnTabSelected(buttons[i]);
+        }
+
+        void UpdateMetrics(ResponsiveCanvas rc) {
+            float scale = ResponsiveMath.Density(ResponsiveCanvas.DeviceDpi());
+            if (!Mathf.Approximately(scale, settings.scale)) settings.scale = scale;
+            Scale = scale;
+            Vector2 px = rc.PixelSize;
+            if (px.x < 1f || px.y < 1f) px = new Vector2(Screen.width, Screen.height);
+            ScreenPt = px / scale;
+            Rect safePx = rc.SafeAreaPixels;
+            if (safePx.width < 1f || safePx.height < 1f) safePx = new Rect(0f, 0f, px.x, px.y);
+            Rect safe = new Rect(safePx.xMin / scale, (px.y - safePx.yMax) / scale, safePx.width / scale, safePx.height / scale);
+            if (SimulatedScreenPt.HasValue) {
+                // Tests: the shell lays out for this size; the root takes it, so right and bottom offsets follow.
+                ScreenPt = SimulatedScreenPt.Value;
+                safe = new Rect(0f, 0f, ScreenPt.x, ScreenPt.y);
+                if (root != null && simulatedApplied != ScreenPt) {
+                    simulatedApplied = ScreenPt;
+                    root.style.right = StyleKeyword.Auto; root.style.bottom = StyleKeyword.Auto;
+                    root.style.width = ScreenPt.x; root.style.height = ScreenPt.y;
+                }
+            } else if (root != null && simulatedApplied.x > 0f) {
+                simulatedApplied = Vector2.zero;
+                root.style.right = StyleKeyword.Null; root.style.bottom = StyleKeyword.Null;
+                root.style.width = StyleKeyword.Null; root.style.height = StyleKeyword.Null;
+            }
+            if (ToolkitSwitch.TryGetInsets(out float t, out float b, out float l, out float r)) {
+                safe = Rect.MinMaxRect(l, t, ScreenPt.x - r, ScreenPt.y - b);
+            }
+            SafePt = safe;
+            Touch = rc.IsTouch;
+            var c = ShellLayout.Classify(ScreenPt.x, ScreenPt.y);
+            if (c != Class) {
+                Class = c;
+                if (!userChoseMode) Mode = ShellLayout.DefaultMode(c);
+            }
+            if (!userChoseMode && Mode != ShellLayout.ForClass(Mode, c)) Mode = ShellLayout.ForClass(Mode, c);
+        }
+
+        void EnsureOptions(ResponsiveLayout layout) {
+            var page = layout.ActivePage;
+            if (page == YafePage.Welcome || !layout.IsPageReady(page)) return;
+            if (options.Built && options.Page == page && builtTouch == Touch) return;
+            builtTouch = Touch;
+            options.Build(page, OptionsPanelBindings.Build(page, layout.GetPage(page)));
+            ApplyTabToOptions();
+            layoutKey = "";
+            Debug.Log("[Toolkit] options of " + page + ": " + options.RowCount + " rows");
+        }
+
+        bool builtTouch;
+
+        static bool UguiOverlayOpen() {
+            var b = BookmarkController.Instance;
+            if (b != null && (b.OverlayOpen || b.DialogOpen)) return true;
+            var p = PaletteEditor.Instance;
+            if (p != null && p.IsOpen) return true;
+            var l = ResponsiveLayout.Instance;
+            return l != null && l.HelpOpen;
+        }
+
+        string LayoutKey() {
+            return Class + "|" + Touch + "|" + Immersive + "|" + Panel + "|" + Tab + "|" + SheetDetent + "|" + Mode + "|" + SidebarOpen
+                + "|" + ChromeShown + "|" + Page + "|" + ScreenPt.x.ToString("0.#", CultureInfo.InvariantCulture) + "x" + ScreenPt.y.ToString("0.#", CultureInfo.InvariantCulture)
+                + "|" + SafePt.ToString() + "|" + (options != null && options.Built ? options.Page.ToString() : "-") + "|" + sheetDragging;
+        }
+
+        // ---- actions ----
+
+        public void SetImmersive(bool on) {
+            if (Immersive == on) return;
+            Immersive = on;
+            if (on) CloseMenu();
+            Debug.Log("[Toolkit] immersive " + (on ? "on" : "off"));
+        }
+
+        public void OpenOptions(OptionSection tab) {
+            Tab = OptionsView.TabOf(tab);
+            Panel = ShellPanel.Options;
+            if (SheetDetent == Detent.Closed) SheetDetent = Detent.Medium;
+            Immersive = false;
+            ApplyTabToOptions();
+        }
+
+        public void OpenExport() {
+            Panel = ShellPanel.Export;
+            SheetDetent = Detent.Medium;
+            Immersive = false;
+            ApplyTabToOptions();
+        }
+
+        public void ClosePanel() {
+            Panel = ShellPanel.None;
+            CloseMenu();
+        }
+
+        public void SetTab(OptionSection tab) {
+            Tab = OptionsView.TabOf(tab);
+            ApplyTabToOptions();
+        }
+
+        public void SetDetent(Detent d) {
+            if (d == Detent.Closed) { ClosePanel(); return; }
+            SheetDetent = d;
+        }
+
+        public void SetMode(ViewMode mode) {
+            userChoseMode = true;
+            Mode = ShellLayout.ForClass(mode, Class);
+        }
+
+        public void SwapViews() {
+            userChoseMode = true;
+            Mode = ShellLayout.Swap(Mode == ViewMode.Both ? ViewMode.Julia : Mode);
+            Debug.Log("[Toolkit] main view " + Mode);
+        }
+
+        public void ToggleSidebar() { SidebarOpen = !SidebarOpen; }
+
+        void ApplyTabToOptions() {
+            if (options == null || !options.Built) return;
+            if (Panel == ShellPanel.Export) options.ShowExport();
+            else options.ShowTab(Tab);
+        }
+
+        void OnViewTapped() {
+            // A tap on the fractal (touch) shows or hides the controls; an open panel closes first.
+            if (menuOpen) { CloseMenu(); return; }
+            if (!Immersive && Panel != ShellPanel.None && ShellLayout.IsCompact(Class)) { ClosePanel(); return; }
+            SetImmersive(!Immersive);
+        }
+
+        static void Share(bool arm) {
+            var v = ViewLinkController.Instance;
+            if (v == null) return;
+            if (arm) v.BeginShare(); else v.FinishShare();
+        }
+
+        static void ResetView() {
+            var l = ResponsiveLayout.Instance;
+            if (l != null) l.ResetView();
+        }
+
+        static void SaveView() {
+            var b = BookmarkController.Instance;
+            if (b != null) b.SaveCurrentView();
+        }
+
+        static void OpenBookmarks() {
+            var b = BookmarkController.Instance;
+            if (b != null) b.OpenList();
+        }
+
+        static void OpenGallery() {
+            var b = BookmarkController.Instance;
+            if (b != null) b.OpenGallery();
+        }
+
+        void ToggleRotate() {
+            var d = options != null ? options.Find("toggle:Automatic Cam Toggle") as ToggleOption : null;
+            if (d == null || d.get == null || d.set == null) return;
+            d.set(!d.get());
+        }
+
+        // ---- keys (pointer) ----
+
+        void HandleKeys() {
+            if (!UnityEngine.Input.anyKeyDown) return;
+            if (UnityEngine.Input.GetKeyDown(KeyCode.Escape)) {
+                if (menuOpen) { CloseMenu(); return; }
+                if (UguiOverlayOpen()) return;
+                if (Panel != ShellPanel.None) { ClosePanel(); return; }
+                if (Immersive) { SetImmersive(false); return; }
+                return;
+            }
+            if (UguiOverlayOpen() || TextFieldFocused()) return;
+            var page = Page;
+            if (page == YafePage.Welcome) return;
+            // F hides the controls (DIRECTION.md). The 3D page keeps F for its fog (Fractal3D), so there U does it.
+            bool f = page != YafePage.Gpu3D && UnityEngine.Input.GetKeyDown(KeyCode.F);
+            if (f || UnityEngine.Input.GetKeyDown(KeyCode.U)) { SetImmersive(!Immersive); return; }
+            if (UnityEngine.Input.GetKeyDown(KeyCode.M)) { if (Panel == ShellPanel.Options) ClosePanel(); else OpenOptions(Tab); return; }
+            if (UnityEngine.Input.GetKeyDown(KeyCode.K)) { OpenOptions(OptionSection.Colour); return; }
+            if (UnityEngine.Input.GetKeyDown(KeyCode.X)) { OpenExport(); return; }
+            if (UnityEngine.Input.GetKeyDown(KeyCode.L)) { Share(true); Share(false); return; }
+            if (UnityEngine.Input.GetKeyDown(KeyCode.B)) { OpenBookmarks(); return; }
+        }
+
+        static bool TextFieldFocused() {
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            if (es == null || es.currentSelectedGameObject == null) return false;
+            var f = es.currentSelectedGameObject.GetComponent<TMPro.TMP_InputField>();
+            return f != null && f.isFocused;
+        }
+
+        // ---- views (ResponsiveLayout.IViewHost) ----
+
+        public void ViewRects(YafePage page, out Rect mandelbrot, out Rect julia) {
+            mandelbrot = viewM;
+            julia = viewJ;
+        }
+
+        public Rect ViewerArea() { return viewer; }
+
+        // Stage = the part of the screen the fractal fills (top-left origin, points).
+        Rect StageRect() {
+            float W = ScreenPt.x, H = ScreenPt.y;
+            if (Class == SizeClass.Regular) {
+                bool pointer = !Touch;
+                bool push = ShellLayout.Pushes(W);
+                float left = PanelsVisible && SidebarOpen ? ShellLayout.SidebarWidth(pointer) : 0f;
+                float right = PanelsVisible && Panel == ShellPanel.Options ? ShellLayout.InspectorWidth(pointer) : 0f;
+                float l = push ? left : 0f, r = push ? right : 0f;
+                return new Rect(l, 0f, Mathf.Max(1f, W - l - r), H);
+            }
+            float sheetH = PanelsVisible && Panel != ShellPanel.None ? SheetHeight : 0f;
+            if (Class == SizeClass.CompactHeight) {
+                float pw = sheetH > 0f ? ShellLayout.SidePanelWidth + (W - SafePt.xMax) - 12f : 0f;
+                return new Rect(0f, 0f, Mathf.Max(1f, W - pw), H);
+            }
+            return new Rect(0f, 0f, W, Mathf.Max(1f, H - (sheetH > 0f ? sheetH - 12f : 0f)));
+        }
+
+        bool PanelsVisible { get { return !Immersive && ChromeShown; } }
+
+        void UpdateViews(ResponsiveLayout layout, ResponsiveCanvas rc) {
+            Rect stage = StageRect();
+            Rect m = Rect.zero, j = Rect.zero;
+            var mode = ShellLayout.ForClass(Mode, Class);
+            if (mode == ViewMode.Both) {
+                ShellLayout.ViewCells(stage, true, out Rect a, out Rect b);
+                m = ShellLayout.ContainSquare(a);
+                j = ShellLayout.ContainSquare(b);
+            } else {
+                Rect main = ShellLayout.CoverSquare(stage);
+                Rect other = PipRect();
+                if (mode == ViewMode.Julia) { j = main; m = other; } else { m = main; j = other; }
+            }
+            Vector2 canvas = rc.CanvasSize;
+            viewM = m.width > 0f ? ShellLayout.ToCanvas(m, ScreenPt, canvas) : Rect.zero;
+            viewJ = j.width > 0f ? ShellLayout.ToCanvas(j, ScreenPt, canvas) : Rect.zero;
+            viewer = ShellLayout.ToCanvas(stage, ScreenPt, canvas);
+            if (viewM != lastM || viewJ != lastJ || viewer != lastViewer) {
+                lastM = viewM; lastJ = viewJ; lastViewer = viewer;
+                layout.MarkDirty();
+            }
+            PlaceJuliaChip(mode, stage);
+        }
+
+        // The PiP frame (inside its 1 pt border), when it is on screen.
+        Rect PipRect() {
+            if (pip == null || !PanelsVisible || Page == YafePage.Gpu3D || Class == SizeClass.Regular) return Rect.zero;
+            if (pip.resolvedStyle.display != DisplayStyle.Flex || hud.resolvedStyle.display != DisplayStyle.Flex) return Rect.zero;
+            Rect r = pip.worldBound;
+            if (float.IsNaN(r.width) || r.width < 2f) return Rect.zero;
+            return new Rect(r.xMin + 1f, r.yMin + 1f, r.width - 2f, r.height - 2f);
+        }
+
+        // ---- remote control (browser checks and tests; SendMessage takes one argument at most) ----
+
+        // "immersive 1", "panel options View|Colour|Compute", "panel export", "panel none", "detent medium|large",
+        // "mode Both|Mandelbrot|Julia", "swap", "sidebar 1", "page Cpu2D|Gpu2D|Gpu3D".
+        public void Command(string text) {
+            var p = (text ?? "").Trim().Split(' ');
+            string a = p.Length > 1 ? p[1] : "";
+            switch (p[0]) {
+                case "immersive": SetImmersive(a == "1" || a == "on" || a == "true"); break;
+                case "panel":
+                    if (a == "options") OpenOptions(p.Length > 2 && Enum.TryParse(p[2], out OptionSection s) ? s : OptionSection.View);
+                    else if (a == "export") OpenExport();
+                    else ClosePanel();
+                    break;
+                case "detent": SetDetent(a == "large" ? Detent.Large : a == "closed" ? Detent.Closed : Detent.Medium); break;
+                case "mode": if (Enum.TryParse(a, out ViewMode vm)) SetMode(vm); break;
+                case "swap": SwapViews(); break;
+                case "sidebar": SidebarOpen = a == "1" || a == "on" || a == "true"; break;
+                case "page": if (Enum.TryParse(a, out YafePage pg)) SelectPage(pg); break;
+                default: Debug.LogWarning("[Toolkit] unknown command '" + text + "'"); return;
+            }
+            Debug.Log("[Toolkit] command " + text);
+        }
+
+        [Serializable]
+        class StateDump {
+            public string sizeClass, panel, tab, detent, mode, page;
+            public bool touch, immersive, sidebar, chrome, optionsBuilt;
+            public int rows, relayouts;
+            public float width, height, scale, sheetHeight;
+            public float[] safe;
+        }
+
+        // One line of JSON in the log: "[Toolkit] state {...}".
+        public void DumpState() {
+            var d = new StateDump {
+                sizeClass = Class.ToString(), panel = Panel.ToString(), tab = Tab.ToString(), detent = SheetDetent.ToString(),
+                mode = ShellLayout.ForClass(Mode, Class).ToString(), page = Page.ToString(), touch = Touch, immersive = Immersive,
+                sidebar = SidebarOpen, chrome = ChromeShown, optionsBuilt = OptionsBuilt, rows = OptionRows, relayouts = Relayouts,
+                width = ScreenPt.x, height = ScreenPt.y, scale = Scale, sheetHeight = SheetHeight,
+                safe = new[] { SafePt.xMin, SafePt.yMin, SafePt.width, SafePt.height }
+            };
+            Debug.Log("[Toolkit] state " + JsonUtility.ToJson(d));
+        }
+
+        // ---- DescribeUi for the shell (BookmarkController.DescribeUi asks here first) ----
+
+        // The element with this name (or "Parent/Child"), when it is shown: its rect as screen fractions with the origin
+        // at the top left ("x y w h"), the format of BookmarkController.DescribeUi.
+        public bool TryDescribe(string name, out string line) {
+            line = null;
+            var e = FindShown(name);
+            if (e == null) return false;
+            Rect r = e.worldBound;
+            Vector2 s = ScreenPt;
+            if (s.x <= 0f || s.y <= 0f) return false;
+            line = F(r.xMin / s.x) + " " + F(r.yMin / s.y) + " " + F(r.width / s.x) + " " + F(r.height / s.y);
+            return true;
+        }
+
+        public VisualElement FindShown(string path) {
+            if (root == null || string.IsNullOrEmpty(path)) return null;
+            VisualElement current = root;
+            foreach (var part in path.Split('/')) {
+                VisualElement found = null;
+                current.Query<VisualElement>(part).ForEach(e => { if (found == null && IsShown(e)) found = e; });
+                if (found == null) return null;
+                current = found;
+            }
+            return current;
+        }
+
+        // Shown = displayed, visible and not faded out along its ancestors.
+        public static bool IsShown(VisualElement e) {
+            for (var x = e; x != null; x = x.hierarchy.parent) {
+                var rs = x.resolvedStyle;
+                if (rs.display == DisplayStyle.None || rs.visibility == Visibility.Hidden || rs.opacity < 0.01f) return false;
+            }
+            var b = e.worldBound;
+            return !float.IsNaN(b.width) && b.width > 0f && b.height > 0f;
+        }
+
+        static string F(float v) {
+            return v.ToString("0.#####", CultureInfo.InvariantCulture);
+        }
+
+        [Serializable]
+        class Target {
+            public string name;
+            public float x, y, w, h;
+        }
+
+        [Serializable]
+        class TextRun {
+            public string text;
+            public float x, y, w, h, need;
+            public bool clipped, scroll;
+        }
+
+        [Serializable]
+        class TargetDump {
+            public string sizeClass;
+            public bool touch;
+            public float width, height, minTarget;
+            public float[] safe;
+            public Target[] targets;
+            public TextRun[] texts;
+        }
+
+        // Every control a finger can use (class tk-hit) and every text run that is shown, in points (top-left origin):
+        // "[Toolkit] targets {...}". A text run is clipped when its text needs more width than it has, or when the
+        // screen edge or a clipping ancestor cuts it. Runs inside the options scroll area are scroll content.
+        public void DescribeTargets() {
+            var targets = new List<Target>();
+            var texts = new List<TextRun>();
+            Rect screen = new Rect(0f, 0f, ScreenPt.x, ScreenPt.y);
+            root.Query<VisualElement>(className: Tk.Hit).ForEach(e => {
+                if (!IsShown(e)) return;
+                var r = e.worldBound;
+                if (InScroll(e) && !VisibleInScroll(e)) return;
+                targets.Add(new Target { name = e.name, x = r.xMin, y = r.yMin, w = r.width, h = r.height });
+            });
+            root.Query<Label>().ForEach(l => {
+                if (string.IsNullOrEmpty(l.text) || !IsShown(l)) return;
+                bool scroll = InScroll(l);
+                if (scroll && !VisibleInScroll(l)) return;
+                var r = l.worldBound;
+                var need = l.MeasureTextSize(l.text, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined);
+                bool wraps = l.resolvedStyle.whiteSpace == WhiteSpace.Normal;
+                float content = r.width - l.resolvedStyle.paddingLeft - l.resolvedStyle.paddingRight;
+                bool clipped = (!wraps && need.x > content + 0.75f) || (!scroll && (r.xMin < screen.xMin - 0.5f || r.xMax > screen.xMax + 0.5f))
+                    || CutByAncestor(l, r);
+                texts.Add(new TextRun { text = l.text, x = r.xMin, y = r.yMin, w = r.width, h = r.height, need = need.x, clipped = clipped, scroll = scroll });
+            });
+            var d = new TargetDump {
+                sizeClass = Class.ToString(), touch = Touch, width = ScreenPt.x, height = ScreenPt.y, minTarget = ShellLayout.MinTarget(Touch),
+                safe = new[] { SafePt.xMin, SafePt.yMin, SafePt.width, SafePt.height },
+                targets = targets.ToArray(), texts = texts.ToArray()
+            };
+            Debug.Log("[Toolkit] targets " + JsonUtility.ToJson(d));
+        }
+
+        static bool InScroll(VisualElement e) {
+            for (var x = e.hierarchy.parent; x != null; x = x.hierarchy.parent) if (x is ScrollView) return true;
+            return false;
+        }
+
+        static bool VisibleInScroll(VisualElement e) {
+            for (var x = e.hierarchy.parent; x != null; x = x.hierarchy.parent) {
+                if (x is ScrollView sv) {
+                    Rect v = sv.contentViewport.worldBound, r = e.worldBound;
+                    return r.yMin >= v.yMin - 0.5f && r.yMax <= v.yMax + 0.5f;
+                }
+            }
+            return true;
+        }
+
+        // A horizontal cut by an ancestor that clips its children (the shell's clipping containers: the PiP, the sheet,
+        // the panels, the islands). Vertical scroll areas do not count.
+        static readonly string[] Clipping = { "tk-pip", "tk-sheet", "tk-panel", "tk-island", "tk-chip", "tk-statusbtn", "tk-menu" };
+
+        static bool CutByAncestor(VisualElement e, Rect r) {
+            for (var x = e.hierarchy.parent; x != null; x = x.hierarchy.parent) {
+                if (x is ScrollView) return false;
+                bool clips = false;
+                foreach (var cls in Clipping) if (x.ClassListContains(cls)) { clips = true; break; }
+                if (!clips) continue;
+                Rect c = x.worldBound;
+                if (r.xMin < c.xMin - 0.5f || r.xMax > c.xMax + 0.5f) return true;
+            }
+            return false;
+        }
+    }
+}

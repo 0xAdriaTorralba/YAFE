@@ -109,6 +109,9 @@ namespace YAFE.Input {
     // Touch, wheel/trackpad and middle-drag input for one 2D fractal view.
     //  - one finger drag: pan          - pinch: zoom around the pinch centre (with simultaneous pan)
     //  - double tap: zoom in x2        - tap on the Mandelbrot set: pick the Julia constant
+    //  With the UI Toolkit shell ([43], YAFE.UI.Toolkit.ToolkitSwitch) on touch: a tap shows or hides the controls
+    //  (Tapped), press and hold on the Mandelbrot set then drag picks the Julia constant, and a pan glides on after
+    //  the release (inertia). Without the shell nothing changes.
     //  - mouse wheel / trackpad scroll on CPU views: zoom around the pointer (GPU views keep their own wheel zoom)
     //  - middle mouse drag: pan
     // Existing mouse and keyboard controls stay in InterfaceController / CameraMovementController.
@@ -194,6 +197,22 @@ namespace YAFE.Input {
         // Raised after a tap on a Mandelbrot view picked a new Julia constant.
         public static event Action<FractalGestureInput> SeedPicked;
 
+        // UI Toolkit shell: a single tap on a view (touch). The shell shows or hides its controls.
+        public static event Action Tapped;
+
+        static bool Shell { get { return YAFE.UI.Toolkit.ToolkitSwitch.On; } }
+
+        // Shell: press and hold picks the seed, then the finger drags it.
+        private bool seedHold;
+        private float lastPickTime;
+        private Vector2 lastPickPos, holdFingerPos;
+        private bool pendingTapToggles;
+        // Shell: pan inertia after a one-finger drag.
+        private YAFE.UI.Toolkit.Inertia inertia;
+        private bool gliding;
+        public bool IsGliding { get { return gliding; } }
+        public bool IsSeedHold { get { return seedHold; } }
+
         void Awake() {
             rt = (RectTransform)transform;
             // Touches are handled here; stop Unity from also turning them into mouse clicks
@@ -231,6 +250,8 @@ namespace YAFE.Input {
         public void OnPointerExit(PointerEventData e) { pointerInside = false; }
 
         void OnDisable() {
+            gliding = false;
+            seedHold = false;
             if (gestureActive) EndGesture(false);
             ReleasePreview();
             tapPending = false;
@@ -286,6 +307,7 @@ namespace YAFE.Input {
                 return;
             }
             UpdatePendingTap();
+            if (gliding) StepGlide();
             if (Src.TouchCount > 0 || fingers.Count > 0) {
                 HandleTouches();
                 return;
@@ -304,6 +326,8 @@ namespace YAFE.Input {
 
         // Drops every gesture in progress without a commit (the pending single tap is cancelled too).
         void CancelInput() {
+            gliding = false;
+            seedHold = false;
             if (gestureActive) EndGesture(false);
             tapPending = false;
             lastTapTime = -1f;
@@ -330,6 +354,8 @@ namespace YAFE.Input {
                 }
                 if (GestureMath.StartsThisFrame(t.phase, seenLastFrame.Contains(t.fingerId), fingers.Count > 0)) {
                     if (Contains(t.position) && IsTopmostAt(t.position) && !fingers.Contains(t.fingerId)) {
+                        // A new finger stops the glide of the last pan where it is.
+                        if (gliding) StopGlide();
                         fingers.Add(t.fingerId);
                         lastPos[t.fingerId] = t.position;
                         if (fingers.Count == 1) {
@@ -360,6 +386,13 @@ namespace YAFE.Input {
 
             if (gestureActive && current.Count > 0) {
                 maxFingers = Mathf.Max(maxFingers, current.Count);
+                if (Shell && !seedHold && maxFingers == 1 && current.Count == 1 && target.IsMandelbrot
+                    && YAFE.UI.Toolkit.Hold.IsHold(Time.unscaledTime - touchStartTime, travel, tapSlop * dpiScale)) {
+                    // Press and hold: the seed follows the finger from now on (decision 1 of G1).
+                    seedHold = true;
+                    foreach (var kv in current) { holdFingerPos = kv.Value; PickSeedAt(kv.Value, true); }
+                }
+                if (seedHold && current.Count > 1) seedHold = false;
                 ApplyTouchDelta(current);
             }
 
@@ -373,6 +406,17 @@ namespace YAFE.Input {
                 float duration = Time.unscaledTime - touchStartTime;
                 bool still = travel <= tapSlop * dpiScale;
                 bool tap = maxFingers == 1 && GestureMath.IsTap(duration, travel, 0.3f, tapSlop * dpiScale);
+                if (seedHold) {
+                    seedHold = false;
+                    PickSeedAt(holdFingerPos, true);
+                    EndGesture(false);
+                    SeedPicked?.Invoke(this);
+                    return;
+                }
+                if (Shell && !tap && !still && maxFingers == 1) {
+                    Vector2 v = inertia.Release(Time.unscaledTime, 4f);
+                    if (v.magnitude > 0.15f) { gliding = true; return; }
+                }
                 // A long press without movement neither taps nor redraws.
                 EndGesture(!tap && !(maxFingers == 1 && still));
                 if (tap) OnTap(touchStartPos);
@@ -387,9 +431,15 @@ namespace YAFE.Input {
             if (ids.Count == 1) {
                 Vector2 a0 = lastPos[ids[0]], a1 = current[ids[0]];
                 travel += (a1 - a0).magnitude;
+                if (seedHold) {
+                    holdFingerPos = a1;
+                    PickSeedAt(a1, false);
+                    return;
+                }
                 // A finger still inside the tap slop does not move the view (a tap stays a tap).
                 if (maxFingers == 1 && travel <= tapSlop * dpiScale) return;
                 Vector2 d = ToUV(a1) - ToUV(a0);
+                if (Shell) inertia.Track(d, Time.unscaledTime);
                 currentWindow = GestureMath.PanBy(currentWindow, d.x, d.y);
             } else {
                 Vector2 a0 = lastPos[ids[0]], b0 = lastPos[ids[1]];
@@ -422,6 +472,13 @@ namespace YAFE.Input {
             }
             lastTapTime = now;
             lastTapPos = screen;
+            if (Shell) {
+                // The shell: a single tap shows or hides the controls, once no second tap can follow.
+                tapPending = true;
+                pendingTapToggles = true;
+                pendingTapTime = now;
+                return;
+            }
             if (target.IsMandelbrot) {
                 tapPending = true;
                 pendingTapTime = now;
@@ -435,6 +492,11 @@ namespace YAFE.Input {
         void UpdatePendingTap() {
             if (!tapPending || Time.unscaledTime - pendingTapTime <= GestureMath.DoubleTapInterval) return;
             tapPending = false;
+            if (pendingTapToggles) {
+                pendingTapToggles = false;
+                Tapped?.Invoke();
+                return;
+            }
             var w = pendingTapWindow;
             target.PickJuliaSeed(w.ToComplexX(pendingTapUV.x), w.ToComplexY(pendingTapUV.y));
             SeedPicked?.Invoke(this);
@@ -484,10 +546,42 @@ namespace YAFE.Input {
             }
         }
 
+        // ---- shell: seed by press and hold, pan inertia ----
+
+        // Picks the Julia seed under a screen point. CPU views redraw the Julia set per pick, so a drag picks at most
+        // every 0.12 s there; GPU views follow every move.
+        void PickSeedAt(Vector2 screen, bool force) {
+            float now = Time.unscaledTime;
+            if (!force && ((screen - lastPickPos).sqrMagnitude < 1f || (!target.LiveUpdates && now - lastPickTime < 0.12f))) return;
+            lastPickTime = now;
+            lastPickPos = screen;
+            Vector2 uv = ToUV(screen);
+            var w = target.GetDisplayedWindow();
+            target.PickJuliaSeed(w.ToComplexX(uv.x), w.ToComplexY(uv.y));
+        }
+
+        void StepGlide() {
+            if (!gestureActive) { gliding = false; return; }
+            if (!inertia.Step(Time.unscaledDeltaTime, out Vector2 d)) {
+                StopGlide();
+                return;
+            }
+            currentWindow = target.ClampWindow(GestureMath.PanBy(currentWindow, d.x, d.y));
+            Show(currentWindow);
+        }
+
+        // Ends the glide where it is and makes that window final.
+        void StopGlide() {
+            gliding = false;
+            inertia.Reset();
+            if (gestureActive) EndGesture(true);
+        }
+
         // ---- gesture state ----
 
         void BeginGesture() {
             gestureActive = true;
+            inertia.Reset();
             // Start from what is on screen, so the first live update does not jump.
             startWindow = target.GetDisplayedWindow();
             currentWindow = startWindow;

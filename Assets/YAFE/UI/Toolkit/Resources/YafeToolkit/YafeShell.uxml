@@ -1,0 +1,10 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <!-- YAFE UI Toolkit shell ([43] phase 2b). ToolkitShell fills the layers in code (per size class); the
+         fractal views stay in the uGUI canvas under this panel, so every layer lets empty areas through. -->
+    <Style src="YafeShell.uss" />
+    <ui:VisualElement name="Tk Root" class="tk-root" picking-mode="Ignore">
+        <ui:VisualElement name="Tk Chrome" class="tk-layer tk-chrome" picking-mode="Ignore" />
+        <ui:VisualElement name="Tk Panels" class="tk-layer" picking-mode="Ignore" />
+        <ui:VisualElement name="Tk Overlay" class="tk-layer" picking-mode="Ignore" />
+    </ui:VisualElement>
+</ui:UXML>
