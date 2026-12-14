@@ -249,3 +249,11 @@ Task B, the flip:
   clears it after. It goes away with the uGUI interface.
 - The ui=tk checks take `TK_NO_UI=1` to open the addresses without `ui=tk`: one run with it proves that the default
   is the shell.
+
+Task C, a margin at the limit (open choice 1 of the G2 report):
+
+- `CameraMovementController.MaxZoom = 4.5`. At the widest zoom the narrow side of the part on screen is 4.5 wide
+  (without the shell: width 4.5; desktop 1280x800 in the shell: 5.63; phone 390x844: 9.74). After a full zoom-out
+  from the start view (centre 0) the whole set, also the thin tip at x -2, has a margin of 0.25. The whole set fits
+  for a view centre between x -1.78 and 0.25. The task A notes above give the limit as 4; it is now 4.5.
+- The CPU page keeps half size 2 (open choice 2 of the G2 report stays open).

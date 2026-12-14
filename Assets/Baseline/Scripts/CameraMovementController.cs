@@ -23,10 +23,11 @@ public class CameraMovementController : MonoBehaviour
     private double minZoom = MinZoomFloat;
 
     // The zoom value is the width of the square view. At the widest zoom the narrow side of the part on screen is
-    // MaxZoom wide (the same as the CPU page, half size 2): that shows the whole Mandelbrot set (x -2..0.47,
-    // y +-1.12) ([43] G2). The UI Toolkit shell shows a crop of the square (RawImage.uvRect, YAFE.UI.ViewCrop), so
-    // there the square can be wider; without a crop the limit is MaxZoom. The start view stays at width 2.
-    public const double MaxZoom = 4.0;
+    // MaxZoom wide: 4.5 shows the whole Mandelbrot set (x -2..0.47, y +-1.12) with a margin of 0.25 at the start
+    // centre 0, also the thin tip at x -2 ([43] G2). The UI Toolkit shell shows a crop of the square
+    // (RawImage.uvRect, YAFE.UI.ViewCrop), so there the square can be wider; without a crop the limit is MaxZoom.
+    // The start view stays at width 2.
+    public const double MaxZoom = 4.5;
     public const double StartZoom = 2.0;
     private RawImage view;
 

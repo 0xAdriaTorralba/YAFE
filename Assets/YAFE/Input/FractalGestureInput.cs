@@ -96,7 +96,7 @@ namespace YAFE.Input {
             return new ViewWindow(-camera.GetDisplayedPositionX(), -camera.GetDisplayedPositionY(), h, h);
         }
         // Same limits as CameraMovementController.Clamp (zoom MinZoom..MaxZoomNow = half size MinZoom/2..MaxZoomNow/2;
-        // centre +-2). Without a crop MaxZoomNow is 4, so the half size goes up to 2, the same as the CPU page.
+        // centre +-2). Without a crop MaxZoomNow is 4.5, so the half size goes up to 2.25.
         public ViewWindow ClampWindow(ViewWindow w) {
             return GestureMath.ClampWindow(w, 0.5 * camera.MinZoom, 0.5 * camera.MaxZoomNow, 2.0);
         }
