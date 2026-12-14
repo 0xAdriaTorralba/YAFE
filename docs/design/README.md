@@ -18,17 +18,18 @@ The approved direction of the new interface (gate G1, issue 44) and the notes of
 
 ## The switch (phase 2b)
 
-The new shell is the default since gate G2 (2026-12-14). The old uGUI interface does not change when the switch is
-off, and `ui=ugui` is the way back to it until its removal. The default is one constant, `ToolkitSwitch.DefaultOn`
-(`Assets/YAFE/UI/Toolkit/Core/ToolkitSwitch.cs`), now `true`.
+The uGUI interface is removed ([task E](#task-e-the-ugui-interface-is-removed-2026-12-14), 2026-12-14). The UI Toolkit
+shell is the only interface. There is no switch any more:
 
-- Browser: add `?ui=tk` (or `ui=tk` in the hash) to the address. `ui=ugui` turns it off, also when `DefaultOn` is
-  true. Without `ui` in the address the default decides. The browser ignores the saved key.
-- Editor, desktop and phone app: an address with `ui` (a deep link) decides first, then the PlayerPrefs key
-  `yafe.ui.toolkit` (1 = shell, 0 = uGUI), then the default.
-- Browser checks only: `tkinsets=top,bottom,left,right` simulates the safe-area insets in points.
+- `ui=tk` and `ui=ugui` in the address (query or hash) and the saved PlayerPrefs key `yafe.ui.toolkit` of the apps
+  are accepted and ignored. Old links and old app installs open the shell.
+- Browser checks only: `tkinsets=top,bottom,left,right` simulates the safe-area insets in points
+  (`ToolkitSwitch.TryGetInsets`; `ToolkitSwitch` now only reads the address).
 
-Code: `Assets/YAFE/UI/Toolkit/` (`Core/` holds the switch and the layout math, with EditMode tests).
+Before task E the shell was the default since gate G2, and `ui=ugui` (or the saved key 0) opened the uGUI interface.
+The milestone notes below keep the words of their time ("the switch on", "the uGUI overlay").
+
+Code: `Assets/YAFE/UI/Toolkit/` (`Core/` holds the address reader and the layout math, with EditMode tests).
 
 ## Milestone 1
 
@@ -290,3 +291,49 @@ section for the 2D pages of the shell.
 Tests: `ToolkitMouseCoreTests` (EditMode: the wheel math), `MouseOnTheGpuPage` / `MouseOnTheCpuPage` (PlayMode: drag,
 wheel, click, hold-then-drag, the Julia view, nothing over a control), `HelpListsTheMouseOfTheShell`; the browser
 check `uitk-mouse-check` (Chromium and WebKit, desktop).
+
+## Task E: the uGUI interface is removed (2026-12-14)
+
+Adrià: "i like it, you can commit this new layout and ui". The UI Toolkit shell is the only interface, in the browser
+and in the iOS app (the same scene).
+
+Removed:
+
+- Scene (`FractalsUIScene`): the main tab bar (`Tab Area`), the welcome page (`Page 0 - Welcome Page` with the About
+  dialog), the tab bars of the 2D pages (Preferences / Export tabs) and the log panels (`Logs`, `LogsController`).
+- Code: the options panel and dock (`OptionsPanel`, `ControlDock`, `ResponsiveLayoutChrome`), the help overlay
+  (`HelpOverlay`), the view switch (`ViewSegmentedControl`, `ViewSwitch`), the uGUI kit (`UIControls`, `UIStyle`,
+  `ColorMath`), the bookmark overlay and dialog (`BookmarkOverlay`, `BookmarkDialog`, `BookmarkIcons`), the palette
+  editor (`PaletteEditor`), the tab scripts (`TabGroup*`, `TabButton*`), `WelcomePageController`, the uGUI screenshot
+  tool and the one-time scene migration `ApplyResponsiveUI`.
+- The switch (`ToolkitSwitch.DefaultOn`, `Override`, the saved key) and the old mouse controls that ran only without
+  the shell (the continuous left-button seed, the GPU wheel of `CameraMovementController`). The P key still starts the
+  CPU orbit.
+- `ExportBridge.ReportLayout` (it reported the places of the uGUI export buttons).
+
+New or changed:
+
+- `PageSwitcher` (on `Canvas/Safe Area/Page Area`) shows a page (`YafePage`): it replaces the main tab bar. The shell,
+  the shared links, the bookmarks and `RememberSettings` call `PageSwitcher.SelectPage`.
+- `ResponsiveLayout` is the view host only: the safe area, `IsPageReady`, and the layout of the hosted views
+  (`IViewHost`, the cover crop).
+- `LogsController` is a static class: the newest status message (`LastMessage`, `Logged`); the shell shows it as a
+  toast.
+- `BookmarkController` draws only on the shell surface; `PaletteRuntime` opens only the shell editor; `HelpTopics` has
+  only the shell texts.
+
+Stays as hidden data holders (the next milestone, "options rows to models"): the uGUI parameter controls of the pages
+(the Preferences / Export / Dummy areas of the 2D pages, the 3D Preferences area, the CPU utility inputs, the GPU
+zoom and pan labels, the complex-number labels and the Julia inputs, the progress and FPS labels, the parallel and
+smooth toggles, the export buttons of `ExportListener`). The engine scripts (`InterfaceController`, `InterfaceControllerGPU`,
+`FractalParametersListener`, `FractalParametersListenerGPU`, `Fractal3D`, `ExportListener3DScene`) find them by tag
+or by name, and `OptionsPanelBindings` reads and writes them for the shell rows. They are never shown. Moving them to
+models changes these scripts, their callers and their tests: larger than this task.
+
+Tests: the tests of the removed views are deleted; the tests of behaviour that stays (export, gestures, links,
+bookmarks, palettes, GPU and compute) open the pages through `AppScene` (`YAFE.GPU.TestShared`: skip the welcome,
+`PageSwitcher.SelectPage`) and read the shell option rows. `OldTestsUseUgui` is gone; `OldSwitchKeyIsIgnored` checks
+that the saved key 0 opens the shell.
+
+Browser checks: the checks pinned to `ui=ugui` are retired. The main set is the `uitk-*` checks without `ui=` in the
+address (`TK_NO_UI=1`), with remote, link and pwa.
