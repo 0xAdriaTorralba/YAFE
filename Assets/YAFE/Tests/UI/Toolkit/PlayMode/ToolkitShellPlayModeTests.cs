@@ -11,13 +11,14 @@ using YAFE.UI.Toolkit;
 
 namespace YAFE.Tests.UI.Toolkit.PlayMode {
 
-    // The UI Toolkit shell ([43] phase 2b, milestone 1) in the running scene: the switch, the layout per size class
-    // and the sheet detents. The shell lives in Assembly-CSharp, so it is reached by reflection.
+    // The UI Toolkit shell ([43] phase 2b, milestone 1) in the running scene: the shell is the only interface (task E),
+    // the layout per size class and the sheet detents. The shell lives in Assembly-CSharp, so it is reached by reflection.
     public partial class ToolkitShellPlayModeTests {
 
         const string SceneName = "FractalsUIScene";
         const string ShellObject = "YAFE Toolkit Shell";
         const string WelcomeKey = "yafe.welcome.seen";
+        const string OldSwitchKey = "yafe.ui.toolkit";   // the saved switch before task E: accepted and ignored
         const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         const BindingFlags AnyStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
 
@@ -36,15 +37,13 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             PlayerPrefs.SetInt(WelcomeKey, 1);   // the welcome has its own tests
             ViewLinkBridge.SetStartupHash(null);
             LogAssert.ignoreFailingMessages = true;
-            ToolkitSwitch.Override = null;
         }
 
         [TearDown]
         public void TearDown() {
             var go = GameObject.Find(ShellObject);
             if (go != null) UnityEngine.Object.DestroyImmediate(go);
-            ToolkitSwitch.Override = null;
-            ToolkitSwitch.Reset();
+            PlayerPrefs.DeleteKey(OldSwitchKey);
             SetStatic(ShellType(), "SimulatedScreenPt", null);
             SetStatic(ShellType(), "SimulatedInsets", null);
             SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedTouch", null);
@@ -112,9 +111,8 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             return all.Length > 0 ? (Component)all[0] : null;
         }
 
-        // Loads the scene with the switch on and waits until the shell has opened the 2D GPU page and built its options.
+        // Loads the scene and waits until the shell has opened the 2D GPU page and built its options.
         static IEnumerator OpenShell(Action<Component> done, string page = "Gpu2D") {
-            ToolkitSwitch.Override = true;
             SceneManager.LoadScene(SceneName);
             yield return null;
             Component shell = null;
@@ -155,36 +153,19 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             Assert.IsNull(Shown(shell, name), name + " should be hidden");
         }
 
-        // ---- switch ----
+        // ---- the only interface ----
 
+        // The saved switch of the old builds ("yafe.ui.toolkit" = 0, the way back to uGUI) no longer switches: the shell
+        // runs and the uGUI tab bar, dock and welcome page are gone from the scene.
         [UnityTest]
-        public IEnumerator SwitchOffKeepsTheOldInterface() {
-            ToolkitSwitch.Override = false;
-            SceneManager.LoadScene(SceneName);
-            yield return Frames(10);
-            var layout = FindLayout();
-            Assert.IsNotNull(layout, "ResponsiveLayout not found");
-            Assert.IsNull(GameObject.Find(ShellObject), "the shell must not exist with the switch off");
-            Assert.IsNull(GetStatic(AppType("YAFE.UI.ResponsiveLayout"), "Host"), "no view host with the switch off");
-            Assert.AreEqual("Welcome", Get(layout, "ActivePage").ToString(), "the old interface opens on the welcome page");
-            Assert.IsNull(UnityEngine.Object.FindAnyObjectByType<UIDocument>(), "no UI Toolkit document with the switch off");
-        }
-
-        [Test]
-        public void SwitchReadsTheSavedKeyInTheEditor() {
-            ToolkitSwitch.Override = null;
-            PlayerPrefs.SetInt(ToolkitSwitch.PrefKey, 1);
-            ToolkitSwitch.Reset();
-            try {
-                Assert.IsTrue(ToolkitSwitch.On, "saved key 1: the shell");
-                PlayerPrefs.SetInt(ToolkitSwitch.PrefKey, 0);
-                ToolkitSwitch.Reset();
-                Assert.IsFalse(ToolkitSwitch.On, "saved key 0: uGUI (the way back in the apps)");
-            } finally {
-                PlayerPrefs.DeleteKey(ToolkitSwitch.PrefKey);
-                ToolkitSwitch.Reset();
-            }
-            Assert.AreEqual(ToolkitSwitch.DefaultOn, ToolkitSwitch.On, "no saved key: the default (the shell since G2)");
+        public IEnumerator OldSwitchKeyIsIgnored() {
+            PlayerPrefs.SetInt(OldSwitchKey, 0);
+            Component shell = null;
+            yield return OpenShell(s => shell = s);
+            Assert.AreSame(shell, GetStatic(AppType("YAFE.UI.ResponsiveLayout"), "Host"), "the shell places the views");
+            foreach (var name in new[] { "Tab Area", "Page 0 - Welcome Page", "YAFE Control Dock", "LogsController" })
+                Assert.IsNull(GameObject.Find(name), name + " is removed from the scene");
+            Assert.IsNotNull(UnityEngine.Object.FindAnyObjectByType(AppType("YAFE.UI.PageSwitcher")), "the page switcher shows the pages");
         }
 
         [UnityTest]
@@ -195,9 +176,6 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             Assert.Greater((int)Get(shell, "OptionRows"), 10, "the inspector rows come from the option descriptors");
             Assert.IsNotNull(UnityEngine.Object.FindAnyObjectByType<UIDocument>(), "the UI Toolkit document exists");
             Assert.AreEqual("None", Get(shell, "Panel").ToString(), "no welcome once it was seen");
-            // The old tab bar and dock are hidden.
-            var tabBar = GameObject.Find("TabBar") ?? GameObject.Find("Tab Bar");
-            if (tabBar != null) Assert.IsFalse(tabBar.activeInHierarchy, "the old tab bar is hidden");
         }
 
         // ---- layout per size class ----

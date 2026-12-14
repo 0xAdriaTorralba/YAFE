@@ -194,19 +194,17 @@ public class InterfaceControllerGPU : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
-        if (clMandelbrot.getIsPointerIn() && Input.GetKey(KeyCode.R)){
+        // The page keys do nothing while the user types in a text field of the shell (a bookmark name, a value).
+        bool typing = YAFE.UI.Toolkit.ToolkitShell.Typing;
+        if (!typing && clMandelbrot.getIsPointerIn() && Input.GetKey(KeyCode.R)){
             RestartFractalMandelbrot();
         }
 
-        if (clJulia.getIsPointerIn() && Input.GetKey(KeyCode.R)){
+        if (!typing && clJulia.getIsPointerIn() && Input.GetKey(KeyCode.R)){
             RestartFractalJulia();
         }
 
-        bool touchActive = YAFE.Input.TouchGuard.Active;
-        // With the UI Toolkit shell the left button pans and a click or a hold picks c in FractalGestureInput ([43] task D).
-        if(!touchActive && !YAFE.UI.Toolkit.ToolkitSwitch.On && Input.GetMouseButton(0) && clMandelbrot.getIsPointerIn()){
-            SelectJuliaSeed(rezM, imzM);
-        }
+        // The left button pans, and a click or a hold picks c, in FractalGestureInput ([43] task D).
 
 
         if (allowEnterJulia && (Input.GetKey (KeyCode.Return) || Input.GetKey(KeyCode.KeypadEnter))){

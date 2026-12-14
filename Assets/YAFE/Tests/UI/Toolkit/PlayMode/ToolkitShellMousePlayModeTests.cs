@@ -183,7 +183,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
         public void HelpListsTheMouseOfTheShell() {
             var topics = AppType("YAFE.UI.HelpTopics");
             foreach (var page in new[] { "Cpu2D", "Gpu2D" }) {
-                var sections = (IEnumerable)topics.GetMethod("Sections").Invoke(null, new[] { Page(page), false, true });
+                var sections = (IEnumerable)topics.GetMethod("Sections").Invoke(null, new[] { Page(page), false });
                 var keys = new List<string>();
                 foreach (var s in sections) {
                     if ((string)Get(s, "title") != "Mouse and trackpad") continue;
@@ -191,10 +191,6 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 }
                 foreach (var k in new[] { "Drag", "Wheel", "Pinch", "Click", "Hold and drag", "Middle drag" })
                     CollectionAssert.Contains(keys, k, page + ": the shell help has the mouse row " + k);
-                var old = (IEnumerable)topics.GetMethod("Sections").Invoke(null, new[] { Page(page), false, false });
-                bool middle = false;
-                foreach (var s in old) if ((string)Get(s, "title") == "Mouse") foreach (var r in (IEnumerable)Get(s, "rows")) middle |= (string)Get(r, "keys") == "Middle drag";
-                Assert.IsTrue(middle, page + ": the old help keeps its mouse section");
             }
         }
     }

@@ -43,6 +43,7 @@ namespace YAFE.Compute.Tests {
             savedPalettes = PlayerPrefs.HasKey(PaletteStore.PrefKey) ? PlayerPrefs.GetString(PaletteStore.PrefKey) : null;
             PlayerPrefs.DeleteKey(PaletteStore.PrefKey);
             YafePrefs.DeleteAll();
+            AppScene.SkipWelcome();
             ViewLinkBridge.SetStartupHash(null);
             logs.Clear();
             Application.logMessageReceived += OnLog;
@@ -159,19 +160,29 @@ namespace YAFE.Compute.Tests {
             return (bool)AppType("YAFE.UI.PaletteRuntime").GetMethod("UseOnPage").Invoke(null, new[] { Page(page), name });
         }
 
-        static Component Editor() {
-            var e = (Component)StaticGet(AppType("YAFE.UI.PaletteEditor"), "Instance");
-            return e != null ? e : null;
+        // The palette editor of the UI Toolkit shell (PaletteRuntime.ShellEditor) and the shell itself.
+        static object Editor() { return StaticGet(AppType("YAFE.UI.PaletteRuntime"), "ShellEditor"); }
+
+        static Component Shell() {
+            var go = GameObject.Find("YAFE Toolkit Shell");
+            return go != null ? go.GetComponent(AppType("YAFE.UI.Toolkit.ToolkitShell")) : null;
         }
 
         static bool EditorOpen() {
             var e = Editor();
-            return e != null && (bool)Get(e, "IsOpen");
+            return e != null && (bool)Get(e, "IsOpen") && Get(e, "Session") != null;
         }
 
         static PaletteEditSession Session() { return (PaletteEditSession)Get(Editor(), "Session"); }
 
-        static string EditorStatus() { return (string)Get(Editor(), "StatusText"); }
+        static string EditorStatus() { return Session().Status; }
+
+        // The "Edit palettes..." row of the shell options of the page.
+        static IEnumerator ClickEditRow(int page) {
+            object row = null;
+            yield return AppScene.WaitShellRow(page, "palettes:edit", r => row = r);
+            AppScene.RowField<Action>(row, "click")();
+        }
 
         static string FpColormap(Component fractal) { return (string)Get(Get(fractal, "fp"), "colorMap"); }
 
@@ -201,63 +212,6 @@ namespace YAFE.Compute.Tests {
                 var controller = go != null ? go.GetComponent("ViewLinkController") : null;
                 return controller != null && (int)Get(controller, "AppliedCount") >= 1;
             }, 30f, () => "the link was not applied");
-        }
-
-        static Transform FindDeep(Transform root, string name) {
-            if (root == null) return null;
-            if (root.name == name) return root;
-            for (int i = 0; i < root.childCount; i++) {
-                var t = FindDeep(root.GetChild(i), name);
-                if (t != null) return t;
-            }
-            return null;
-        }
-
-        static GameObject EditorChild(string name) {
-            var t = FindDeep(Editor().transform, name);
-            Assert.IsNotNull(t, "editor control '" + name + "' not found");
-            return t.gameObject;
-        }
-
-        // An active object of the scene with this name (the options rows are made at runtime).
-        static GameObject FindActive(string name) {
-            foreach (var t in UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)) {
-                if (t.name == name && t.gameObject.activeInHierarchy) return t.gameObject;
-            }
-            return null;
-        }
-
-        static Camera EventCamera(GameObject go) {
-            var canvas = go.GetComponentInParent<Canvas>();
-            canvas = canvas != null ? canvas.rootCanvas : null;
-            return canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
-        }
-
-        // Screen point at the normalised place (0..1, 0..1) of a UI rectangle.
-        static Vector2 ScreenPoint(GameObject go, Vector2 normalised) {
-            var rt = (RectTransform)go.transform;
-            Rect r = rt.rect;
-            Vector3 world = rt.TransformPoint(new Vector3(r.xMin + normalised.x * r.width, r.yMin + normalised.y * r.height, 0f));
-            return RectTransformUtility.WorldToScreenPoint(EventCamera(go), world);
-        }
-
-        static PointerEventData Pointer(GameObject target, Vector2 screen) {
-            var data = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left, position = screen };
-            var canvas = target.GetComponentInParent<Canvas>();
-            var raycaster = canvas != null ? canvas.rootCanvas.GetComponent<GraphicRaycaster>() : null;
-            var hit = new RaycastResult { gameObject = target, module = raycaster, screenPosition = screen };
-            data.pointerPressRaycast = hit;
-            data.pointerCurrentRaycast = hit;
-            return data;
-        }
-
-        // A click as the event system sends it (the Button checks that it is active and interactable).
-        static void Click(GameObject go) {
-            var button = go.GetComponentInChildren<Button>(true);
-            Assert.IsNotNull(button, go.name + " has no button");
-            Assert.IsTrue(button.IsActive() && button.IsInteractable(), go.name + " is not active and interactable");
-            ExecuteEvents.Execute(button.gameObject, Pointer(button.gameObject, ScreenPoint(button.gameObject, new Vector2(0.5f, 0.5f))),
-                                  ExecuteEvents.pointerClickHandler);
         }
 
         static int Escaped(Color32 c) { return c.r + c.g + c.b; }
@@ -420,18 +374,14 @@ namespace YAFE.Compute.Tests {
                 Assert.IsTrue(texels[k].r == lut[k].r && texels[k].g == lut[k].g && texels[k].b == lut[k].b, "texel " + k);
             }
 
-            // The options row of the GPU page opens the editor with the palette of the page.
-            Call(Layout(), "SetDockOpen", true);
-            GameObject row = null;
-            yield return WaitUntil(() => (row = FindActive("Button Edit palettes...")) != null, 10f, () => "no active 'Edit palettes...' row");
-            Click(row);
+            // The options row of the GPU page opens the shell editor with the palette of the page.
+            yield return ClickEditRow(AppScene.Gpu2D);
             yield return WaitUntil(EditorOpen, 5f, () => "the editor did not open");
             Assert.AreEqual(g.name, Session().Working.name, "the editor opens the palette of the page");
             Assert.IsFalse(Session().Dirty);
-            Assert.AreEqual("Gpu2D", Get(Editor(), "Page").ToString());
-            Click(EditorChild("Palette Close Button"));
+            Assert.IsTrue((bool)Call(Shell(), "ClosePaletteEditor", true), "Back closes an editor without changes at once");
             yield return null;
-            Assert.IsFalse(EditorOpen(), "Close closes an editor without changes at once");
+            Assert.IsFalse((bool)Get(Editor(), "IsOpen"), "the editor is closed");
         }
 
         [UnityTest]
@@ -440,60 +390,27 @@ namespace YAFE.Compute.Tests {
             string before = ColormapOf("Cpu2D");
             Assert.IsNotNull(before);
 
-            Call(Layout(), "SetDockOpen", true);
-            GameObject row = null;
-            yield return WaitUntil(() => (row = FindActive("Button Edit palettes...")) != null, 10f, () => "no active 'Edit palettes...' row");
-            Click(row);
+            yield return ClickEditRow(AppScene.Cpu2D);
             yield return WaitUntil(EditorOpen, 5f, () => "the editor did not open");
-            Assert.AreEqual("Cpu2D", Get(Editor(), "Page").ToString());
             var session = Session();
             Assert.IsTrue(session.IsNew, "a built-in colormap on the page: the editor starts a new palette");
             int stops = session.Working.Count;
 
-            // Add a stop, colour it with the sliders, name the palette.
-            Click(EditorChild("Palette Add Stop Button"));
+            // Add a stop, colour it, name the palette (what the shell controls call).
+            session.AddStopInLargestGap();
             yield return null;
             Assert.AreEqual(stops + 1, session.Working.Count, "Add stop");
-            EditorChild("Palette Saturation Slider").GetComponent<Slider>().value = 80f;
-            EditorChild("Palette Brightness Slider").GetComponent<Slider>().value = 90f;
-            EditorChild("Palette Hue Slider").GetComponent<Slider>().value = 200f;
-            yield return null;
             Color32 expectedColour = Color.HSVToRGB(200f / 360f, 0.8f, 0.9f);
+            session.SetSelectedColor(expectedColour);
             Color32 got = session.SelectedStop.Color;
             Assert.LessOrEqual(Math.Abs(got.r - expectedColour.r) + Math.Abs(got.g - expectedColour.g) + Math.Abs(got.b - expectedColour.b), 3,
-                               "slider colour " + got + ", expected " + expectedColour);
-            var nameField = EditorChild("Palette Name Field").GetComponent<TMP_InputField>();
-            nameField.text = "Test Night";
-            nameField.onEndEdit.Invoke(nameField.text);
+                               "stop colour " + got + ", expected " + expectedColour);
+            session.SetName("Test Night");
             yield return null;
             Assert.AreEqual("Test Night", session.Working.name);
 
-            // A click on the gradient bar adds a stop there; a drag of its handle moves it.
-            var bar = EditorChild("Palette Gradient Bar");
-            int count = session.Working.Count;
-            float free = LargestGapMiddle(session.Working);
-            ExecuteEvents.Execute(bar, Pointer(bar, ScreenPoint(bar, new Vector2(free, 0.5f))), ExecuteEvents.pointerClickHandler);
-            yield return null;
-            Assert.AreEqual(count + 1, session.Working.Count, "a click on the bar adds a stop");
-            float added = session.SelectedStop.position / (float)PaletteGradient.Scale;
-            Assert.AreEqual(free, added, 0.02f, "the new stop is where the bar was clicked");
-            int selected = session.Selected;
-            var handle = EditorChild("Palette Stop " + selected);
-            Vector2 from = ScreenPoint(bar, new Vector2(added, 0.5f));
-            float target = added > 0.5f ? added - 0.08f : added + 0.08f;
-            Vector2 to = ScreenPoint(bar, new Vector2(target, 0.5f));
-            var drag = Pointer(handle, from);
-            ExecuteEvents.Execute(handle, drag, ExecuteEvents.pointerDownHandler);
-            drag.position = Vector2.Lerp(from, to, 0.5f);
-            ExecuteEvents.Execute(handle, drag, ExecuteEvents.beginDragHandler);
-            drag.position = to;
-            ExecuteEvents.Execute(handle, drag, ExecuteEvents.dragHandler);
-            ExecuteEvents.Execute(handle, drag, ExecuteEvents.endDragHandler);
-            yield return null;
-            Assert.AreEqual(target, session.SelectedStop.position / (float)PaletteGradient.Scale, 0.02f, "the handle drag moves the stop");
-
             // Save: the palette is saved and the page uses it.
-            Click(EditorChild("Palette Save Button"));
+            Call(Shell(), "SavePalette");
             yield return null;
             StringAssert.Contains("Saved", EditorStatus());
             Assert.AreEqual(1, PaletteStore.Instance.Count);
@@ -506,13 +423,11 @@ namespace YAFE.Compute.Tests {
             yield return WaitUntil(() => RenderParams(mandel).Colormap == colormap && RenderFinished(mandel), 60f,
                                    () => "Mandelbrot did not render with the new palette");
             Assert.AreEqual("Test Night", FpColormap(mandel));
-            var preview = (Color32[])Call(Editor(), "PreviewPixels");
-            Assert.IsNotNull(preview, "editor preview");
 
-            // Close: one click without unsaved changes.
-            Click(EditorChild("Palette Close Button"));
+            // Close: at once without unsaved changes.
+            Assert.IsTrue((bool)Call(Shell(), "ClosePaletteEditor", true), "the editor closes");
             yield return null;
-            Assert.IsFalse(EditorOpen(), "the editor closes");
+            Assert.IsFalse((bool)Get(Editor(), "IsOpen"), "the editor is closed");
 
             // Reload without a link: the saved tab, the palette list and the colormap of the page come back.
             ViewLinkBridge.SetStartupHash(null);
@@ -524,20 +439,6 @@ namespace YAFE.Compute.Tests {
             Assert.IsTrue(PaletteStore.Instance.Find("Test Night").SameStopsAs(saved), "the palette after the reload");
             mandel = Find("MandelbrotCPU");
             yield return WaitUntil(() => FpColormap(mandel) == "Test Night", 10f, () => "page colormap " + FpColormap(mandel));
-        }
-
-        // Middle of the largest free space between stops (cyclic), as a phase 0..1, kept away from the ends.
-        static float LargestGapMiddle(PaletteGradient g) {
-            var positions = new List<int>();
-            foreach (var s in g.Stops) positions.Add(s.position);
-            positions.Sort();
-            float best = 0.5f, bestGap = -1f;
-            for (int i = 0; i < positions.Count; i++) {
-                float a = positions[i] / (float)PaletteGradient.Scale;
-                float b = i + 1 < positions.Count ? positions[i + 1] / (float)PaletteGradient.Scale : 1f;
-                if (b - a > bestGap) { bestGap = b - a; best = (a + b) * 0.5f; }
-            }
-            return Mathf.Clamp(best, 0.1f, 0.9f);
         }
 
         [UnityTest]

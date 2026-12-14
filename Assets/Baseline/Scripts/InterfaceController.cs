@@ -212,9 +212,8 @@ public class InterfaceController : MonoBehaviour
         bool valuesChanged = true;
         bool imageCleaned = true;
         while(true){
-            // With the UI Toolkit shell the left button pans the Julia view ([43] task D); P still draws orbits.
-            bool leftOrbits = Input.GetMouseButton(0) && !YAFE.Input.TouchGuard.Active && !YAFE.UI.Toolkit.ToolkitSwitch.On;
-            if ((Input.GetKey(KeyCode.P) || leftOrbits) && clJulia.getIsPointerIn() && fractalJulia.GetFinished()){
+            // The left button pans the Julia view ([43] task D); the P key draws the orbits.
+            if (Input.GetKey(KeyCode.P) && !YAFE.UI.Toolkit.ToolkitShell.Typing && clJulia.getIsPointerIn() && fractalJulia.GetFinished()){
                 if (valuesChanged){
                     fractalJulia.RestoreImage();
                     x = (int) clJulia.getX();
@@ -568,12 +567,7 @@ public class InterfaceController : MonoBehaviour
     void Update()
     {
         // Choose 'c' value for Julia
-        bool touchActive = YAFE.Input.TouchGuard.Active;
-        // With the UI Toolkit shell the left button pans and a click picks c in FractalGestureInput ([43] task D).
-        bool shell = YAFE.UI.Toolkit.ToolkitSwitch.On;
-        if(!touchActive && !shell && Input.GetMouseButtonDown(0) && clMandelbrot.getIsPointerIn()){
-            SelectJuliaSeed(rezM, imzM);
-        }
+        // The left button pans, and a click picks c, in FractalGestureInput ([43] task D).
 
         // Zoom over Mandelbrot.
         if(Input.GetMouseButtonDown(1) && clMandelbrot.getIsPointerIn()){
@@ -618,13 +612,15 @@ public class InterfaceController : MonoBehaviour
             reverse = false;
         }
 
-        if (clMandelbrot.getIsPointerIn() && Input.GetKeyDown(KeyCode.R) && fractalMandelbrot.GetFinished()){
+        // The page keys do nothing while the user types in a text field of the shell (a bookmark name, a value).
+        bool typing = YAFE.UI.Toolkit.ToolkitShell.Typing;
+        if (!typing && clMandelbrot.getIsPointerIn() && Input.GetKeyDown(KeyCode.R) && fractalMandelbrot.GetFinished()){
             fractalMandelbrot.ResetRenderParameters();
             ResetInputFieldsMandelbrot();
             fractalMandelbrot.StartDraw();
         }
 
-        if (clJulia.getIsPointerIn() && Input.GetKeyDown(KeyCode.R) && fractalJulia.GetFinished()){
+        if (!typing && clJulia.getIsPointerIn() && Input.GetKeyDown(KeyCode.R) && fractalJulia.GetFinished()){
             fractalJulia.ResetRenderParameters();
             ResetInputFieldsJulia();
             fractalJulia.RedrawCurrent();

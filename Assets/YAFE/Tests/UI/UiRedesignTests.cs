@@ -5,44 +5,9 @@ using YAFE.UI;
 
 namespace YAFE.Tests.UI {
 
-    // Pure logic of the UI redesign ([41]): contrast math, the status readout text, the shortcut table, the option
-    // groups and the line icons. The token pairs themselves are checked in PlayMode (UIStyle lives in Assembly-CSharp).
+    // Pure logic of the UI redesign ([41]) that the UI Toolkit shell uses: the status readout text, the shortcut table,
+    // the option groups and the line icons.
     public class UiRedesignTests {
-
-        // ---- ColorMath ----
-
-        [Test]
-        public void ContrastOfBlackAndWhiteIs21AndOfEqualColoursIs1() {
-            Assert.AreEqual(21f, ColorMath.Contrast(Color.white, Color.black), 0.01f);
-            Assert.AreEqual(21f, ColorMath.Contrast(Color.black, Color.white), 0.01f);
-            Assert.AreEqual(1f, ColorMath.Contrast(ColorMath.Hex(0x1C2B5A), ColorMath.Hex(0x1C2B5A)), 0.001f);
-        }
-
-        [Test]
-        public void ContrastMatchesKnownWcagValues() {
-            // #767676 on white is the classic 4.54:1 grey.
-            Assert.AreEqual(4.54f, ColorMath.Contrast(ColorMath.Hex(0x767676), Color.white), 0.01f);
-            // The brand navy under the primary text: measured 12.50 in DESIGN.md.
-            Assert.AreEqual(12.50f, ColorMath.Contrast(ColorMath.Hex(0xF3F5FC), ColorMath.Hex(0x1C2B5A)), 0.02f);
-        }
-
-        [Test]
-        public void TranslucentForegroundIsCompositedOverTheBackground() {
-            var half = new Color(1f, 1f, 1f, 0.5f);
-            var over = ColorMath.Over(half, Color.black);
-            Assert.AreEqual(0.5f, over.r, 1e-4f);
-            Assert.AreEqual(1f, over.a, 1e-4f);
-            Assert.Less(ColorMath.Contrast(half, Color.black), ColorMath.Contrast(Color.white, Color.black));
-        }
-
-        [Test]
-        public void HexRoundTrip() {
-            var navy = ColorMath.Hex(0x1C2B5A);
-            Assert.AreEqual(0x1C / 255f, navy.r, 1e-4f);
-            Assert.AreEqual(0x2B / 255f, navy.g, 1e-4f);
-            Assert.AreEqual(0x5A / 255f, navy.b, 1e-4f);
-            StringAssert.AreEqualIgnoringCase("#1C2B5A", ColorMath.ToHex(navy));
-        }
 
         // ---- StatusText ----
 

@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
-using UnityEngine.UI;
 
 namespace YAFE.UI {
 
@@ -15,7 +13,7 @@ namespace YAFE.UI {
     //    directory in memory, so each change is also stored in IndexedDB (BookmarkBridge.Flush).
     //  - A bookmark holds the text of a shared link (ViewLink). To open a bookmark or a place is to apply that
     //    link: ViewLinkController.ApplyLink.
-    [DefaultExecutionOrder(200)] // after ResponsiveLayout (100): its metrics are current in LateUpdate
+    [DefaultExecutionOrder(200)] // after ResponsiveLayout (100)
     public class BookmarkController : MonoBehaviour {
 
         public const string ObjectName = "YAFE Bookmarks";
@@ -24,7 +22,6 @@ namespace YAFE.UI {
         // than the longest render of a view: an orbit accumulation of the CPU page (Buddhabrot) ends at the latest
         // after FractalCPU.buddhabrotMaxSeconds (60 s), and a loaded or slow device needs more than 30 s for one.
         public const float PictureWaitSeconds = 90f;
-        const float ToastPad = 16f;
 
         public static BookmarkController Instance { get; private set; }
 
@@ -34,9 +31,9 @@ namespace YAFE.UI {
         public static Func<string, string, string> TextPrompt { get; set; }
 
         public BookmarkStore Store { get; private set; }
-        // Where the list and the dialogs show: the uGUI overlay, or the UI Toolkit shell (ShellSurface).
+        // Where the list and the dialogs show: the library of the UI Toolkit shell (ShellSurface).
         public IBookmarkSurface Overlay { get; private set; }
-        // The UI Toolkit shell ([43] M3) sets its surface here while it is on; null = the uGUI overlay.
+        // The UI Toolkit shell ([43] M3) sets its surface here; the uGUI overlay is removed (task E).
         public static IBookmarkSurface ShellSurface { get; set; }
         // Number of times the list file was written.
         public int SavedCount { get; private set; }
@@ -69,8 +66,6 @@ namespace YAFE.UI {
 
         static bool rowsRegistered;
 
-        UIStyle style;
-        BookmarkOverlay ugui;
         YafePage openedOnPage;
         readonly List<Behaviour> paused = new List<Behaviour>();
         bool resumeAfterEscape;
@@ -94,15 +89,7 @@ namespace YAFE.UI {
         string trackedHash = "";
         float nextTrack;
 
-        // Short message over the page.
-        RectTransform toast;
-        TextMeshProUGUI toastText;
-        CanvasGroup toastGroup;
-        float toastUntil, toastFont = -1f;
-        int toastVersion = -1;
-
         int layoutVersion = -1;
-        float layoutFont = -1f, layoutTouch = -1f;
 
         // ---- creation ----
 
@@ -114,7 +101,7 @@ namespace YAFE.UI {
 
         static void OnSceneLoaded(Scene scene, LoadSceneMode mode) {
             if (Instance != null) return;
-            if (FindFirstObjectByType<TabGroupMain>(FindObjectsInactive.Include) == null) return; // only the app scene
+            if (PageSwitcher.Find() == null) return; // only the app scene
             RegisterRows();
             new GameObject(ObjectName).AddComponent<BookmarkController>();
         }
@@ -153,31 +140,15 @@ namespace YAFE.UI {
             if (Instance == this) Instance = null;
         }
 
+        // False while the shell has no surface yet (the first frames of the scene).
         bool EnsureOverlay() {
             var shell = ShellSurface;
-            if (shell != null) {
-                UseSurface(shell);
-                return true;
-            }
-            if (ugui == null) {
-                var layout = ResponsiveLayout.Instance;
-                if (layout == null) return false;
-                style = new UIStyle();
-                style.CaptureFrom(layout.transform);
-                if (style.uiSprite == null) style.uiSprite = Resources.GetBuiltinResource<Sprite>("UI/Skin/UISprite.psd");
-                Transform parent = layout.safeArea != null ? layout.safeArea : layout.transform;
-                ugui = BookmarkOverlay.Create(parent, style);
-                ugui.SaveRequested += SaveCurrentView;
-                ugui.OpenRequested += OpenBookmark;
-                ugui.RenameRequested += RenameBookmark;
-                ugui.DeleteRequested += DeleteBookmark;
-                ugui.PlaceRequested += OpenGalleryPlace;
-            }
-            UseSurface(ugui);
+            if (shell == null) return false;
+            UseSurface(shell);
             return true;
         }
 
-        // Switches to another surface (the shell turned on or off): the old one closes.
+        // Switches to another surface (a new shell): the old one closes.
         void UseSurface(IBookmarkSurface surface) {
             if (ReferenceEquals(Overlay, surface)) return;
             if (Alive(Overlay)) {
@@ -198,11 +169,11 @@ namespace YAFE.UI {
 
         // ---- the list ----
 
-        public void OpenList() { Open(BookmarkOverlay.Tab.Mine); }
+        public void OpenList() { Open(BookmarkTab.Mine); }
 
-        public void OpenGallery() { Open(BookmarkOverlay.Tab.Gallery); }
+        public void OpenGallery() { Open(BookmarkTab.Gallery); }
 
-        void Open(BookmarkOverlay.Tab tab) {
+        void Open(BookmarkTab tab) {
             if (!EnsureOverlay()) return;
             // The shell's library is a panel beside the fractal, not a modal list: the page keeps its input.
             if (Overlay.ListIsModal) BeginModal();
@@ -289,8 +260,9 @@ namespace YAFE.UI {
             BeginModal();
             state = ViewLinkController.Read() ?? state;
             saveState = state;
-            // Portrait shows one 2D view: that one. With two views on screen: the one the user changed last.
-            saveJulia = state.Is2D && (ViewSwitch.UsesSingleView(layout.Mode) ? state.juliaView : lastTouchedJulia);
+            // A layout with one 2D view: that one. With two views on screen: the one the user changed last.
+            var shell = YAFE.UI.Toolkit.ToolkitShell.Instance;
+            saveJulia = state.Is2D && (shell != null && shell.ShowsOneView ? state.juliaView : lastTouchedJulia);
             saveDefault = DefaultNameFor(saveJulia);
             var request = new BookmarkDialogRequest {
                 title = "Save bookmark",
@@ -388,7 +360,7 @@ namespace YAFE.UI {
             if (stored) Notify("Saved bookmark '" + BookmarkText.ForDisplay(b.name) + "'.", true, !returnToList);
             if (stored) Saved?.Invoke(b.id);
             if (returnToList && Alive(Overlay)) {
-                Overlay.ShowList(BookmarkOverlay.Tab.Mine, Store);
+                Overlay.ShowList(BookmarkTab.Mine, Store);
             }
             returnToList = false;
         }
@@ -527,63 +499,7 @@ namespace YAFE.UI {
 
         void ShowToast(string text) {
             if (!EnsureOverlay()) return;
-            if (Overlay.ShowToast(text)) return;   // the shell shows its own message
-            if (ResponsiveLayout.Instance == null || ResponsiveCanvas.Instance == null || ugui == null) return;
-            if (toast == null) {
-                toast = UIFactory.CreateRect("YAFE Bookmarks Toast", ugui.Root.parent);
-                UIFactory.AddImage(toast, UIStyle.Ground, style.uiSprite, false);
-                var edge = UIFactory.CreateRect("Edge", toast);
-                UIFactory.Stretch(edge);
-                UIFactory.AddImage(edge, UIStyle.Border, Sprites.Outline(UIStyle.RadiusSmall, 1f), false);
-                toastGroup = toast.gameObject.AddComponent<CanvasGroup>();
-                toastGroup.blocksRaycasts = false;
-                toastGroup.interactable = false;
-                toastText = UIFactory.CreateText("Text", toast, "", style, 16f, UIStyle.TextPrimary, TextAlignmentOptions.Center);
-                UIFactory.Stretch(toastText.rectTransform, ToastPad, 0f, ToastPad, 0f);
-                toastText.richText = false;
-            }
-            toastText.text = text;
-            LayoutToast();
-            toast.SetAsLastSibling();
-            toast.gameObject.SetActive(true);
-            toastGroup.alpha = 1f;
-            toastUntil = Time.unscaledTime + 2.8f;
-        }
-
-        // Size and place of the message for the current screen.
-        void LayoutToast() {
-            var layout = ResponsiveLayout.Instance;
-            var rc = ResponsiveCanvas.Instance;
-            if (toast == null || layout == null || rc == null) return;
-            var m = layout.Current;
-            float font = m.font > 0f ? m.font : 24f;
-            Vector2 area = SafeAreaFitter.SafeRectUnits(rc).size;
-            toastText.fontSize = font;
-            // One line when the text fits the screen, else two lines (a longer text ends with "...").
-            float maxText = Mathf.Max(88f, area.x - 32f - 2f * ToastPad);
-            Vector2 wanted = toastText.GetPreferredValues(toastText.text, maxText, 0f);
-            float line = font * 1.25f;
-            float textH = Mathf.Clamp(Mathf.Ceil(wanted.y), line, 2f * line);
-            float width = Mathf.Min(maxText, Mathf.Ceil(wanted.x) + 2f) + 2f * ToastPad;
-            // Under the tab bar: the bottom of a phone screen holds the options sheet.
-            toast.anchorMin = toast.anchorMax = new Vector2(0.5f, 1f);
-            toast.pivot = new Vector2(0.5f, 1f);
-            toast.sizeDelta = new Vector2(Mathf.Max(120f, width), textH + font * 1.1f);
-            toast.anchoredPosition = new Vector2(0f, -(m.bar + 12f));
-            toast.localScale = Vector3.one;
-            toastVersion = rc.Version;
-            toastFont = m.font;
-        }
-
-        void UpdateToast() {
-            if (toast == null || !toast.gameObject.activeSelf) return;
-            // A screen that changed (a phone that turned) gets the message in its new size.
-            var rc = ResponsiveCanvas.Instance;
-            var layout = ResponsiveLayout.Instance;
-            if (rc != null && layout != null && (rc.Version != toastVersion || !Mathf.Approximately(layout.Current.font, toastFont))) LayoutToast();
-            float left = toastUntil - Time.unscaledTime;
-            if (left <= 0f) toast.gameObject.SetActive(false);
-            else if (left < 0.4f) toastGroup.alpha = left / 0.4f;
+            Overlay.ShowToast(text);   // the shell shows the message
         }
 
         // ---- every frame ----
@@ -591,7 +507,6 @@ namespace YAFE.UI {
         void Update() {
             TrackTouchedView();
             UpdatePending();
-            UpdateToast();
             if (resumeAfterEscape && !UnityEngine.Input.GetKey(KeyCode.Escape)) ResumePage();
             if (!OverlayOpen) return;
 
@@ -622,21 +537,14 @@ namespace YAFE.UI {
         void LateUpdate() {
             if (!OverlayOpen) return;
             var rc = ResponsiveCanvas.Instance;
-            var layout = ResponsiveLayout.Instance;
-            if (rc == null || layout == null) return;
-            var m = layout.Current;
-            if (rc.Version == layoutVersion && Mathf.Approximately(m.font, layoutFont) && Mathf.Approximately(m.touch, layoutTouch)) return;
+            if (rc == null || rc.Version == layoutVersion) return;
             Surface.Layout();
             RememberLayout();
         }
 
         void RememberLayout() {
             var rc = ResponsiveCanvas.Instance;
-            var layout = ResponsiveLayout.Instance;
-            if (rc == null || layout == null) return;
-            layoutVersion = rc.Version;
-            layoutFont = layout.Current.font;
-            layoutTouch = layout.Current.touch;
+            if (rc != null) layoutVersion = rc.Version;
         }
 
         // Finds the 2D view the user changed last, from the link that follows the view (ViewLinkController).
@@ -697,7 +605,7 @@ namespace YAFE.UI {
                 overlay = OverlayOpen, list = ListOpen, dialog = DialogOpen, pending = ThumbnailPending,
                 focused = DialogFieldFocused, prompt = TextPromptForPlatform() != null,
                 touch = ResponsiveCanvas.Instance != null && ResponsiveCanvas.Instance.IsTouch,
-                mobile = Application.isMobilePlatform, screenKeyboard = BookmarkDialog.DeviceHasScreenKeyboard(),
+                mobile = Application.isMobilePlatform, screenKeyboard = BookmarkResources.DeviceHasScreenKeyboard(),
                 page = layout != null ? layout.ActivePage.ToString() : "", tab = CurrentTab,
                 dialogTitle = DialogTitle, dialogText = DialogText, storage = LastStorageResult, message = LastMessage,
                 directory = Directory == Application.persistentDataPath ? "persistent" : "other",

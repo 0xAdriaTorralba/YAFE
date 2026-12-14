@@ -92,13 +92,9 @@ namespace YAFE.Export.PlayModeTests {
             return null;
         }
 
-        static IEnumerator OpenPage(string tab, int frames) {
-            SceneManager.LoadScene(SceneName);
-            yield return Frames(5);
-            GameObject t = FindPath(tab);
-            Assert.IsNotNull(t, tab);
-            ExecuteEvents.Execute(t, new PointerEventData(EventSystem.current), ExecuteEvents.pointerClickHandler);
-            yield return Frames(frames);
+        // Loads the scene and shows a page (1 CPU 2D, 2 GPU 2D, 3 GPU 3D) with the page switcher of the shell.
+        static IEnumerator OpenPage(int page, int frames) {
+            yield return AppScene.Open(page, frames);
         }
 
         static Component Listener(string path, string type) {
@@ -464,7 +460,7 @@ namespace YAFE.Export.PlayModeTests {
             yield return CheckExportShowsTheScreen(false, "gpu2d");
         }
 
-        // Deep zoom forced On from the options panel: the screen and the export draw with the double-single path.
+        // Deep zoom forced On from the shell options: the screen and the export draw with the double-single path.
         [UnityTest]
         public IEnumerator Gpu2D_Export_ShowsTheScreenView_DeepZoomPath() {
             GpuTestGuard.RequireGraphicsDevice();
@@ -472,16 +468,18 @@ namespace YAFE.Export.PlayModeTests {
         }
 
         static IEnumerator CheckExportShowsTheScreen(bool forceDeepZoom, string name) {
-            yield return OpenPage("Canvas/Tab Area/Tab 2 - Main", 30);
+            yield return OpenPage(2, 30);
             GameObject mandel = FindPath(Page2 + "/Fractal Mandelbrot");
             Assert.IsNotNull(mandel, "Fractal Mandelbrot");
             if (forceDeepZoom) {
-                GameObject row = FindPath("Canvas/Dropdown Deep zoom");
-                Assert.IsNotNull(row, "options row 'Deep zoom'");
-                TMP_Dropdown mode = row.GetComponentInChildren<TMP_Dropdown>(true);
-                int on = mode.options.FindIndex(o => o.text == "On");
+                // The Deep zoom row of the shell options (a dropdown descriptor of the GPU catalog).
+                object row = null;
+                yield return AppScene.WaitShellRow(AppScene.Gpu2D, "Deep zoom", r => row = r);
+                var choices = AppScene.RowField<Func<IList<string>>>(row, "options")();
+                int on = -1;
+                for (int i = 0; i < choices.Count; i++) if (choices[i] == "On") on = i;
                 Assert.GreaterOrEqual(on, 0, "'On' in the Deep zoom row");
-                mode.value = on;
+                AppScene.RowField<Action<int>>(row, "set")(on);
             }
             // An asymmetric view with structure (the default view is mostly the black inside).
             Component move = mandel.GetComponent("CameraMovementController");
@@ -490,8 +488,9 @@ namespace YAFE.Export.PlayModeTests {
             move.GetType().GetMethod("SetPosition").Invoke(move, new object[] { 0.45, -0.5 });
             yield return Frames(200);   // smooth zoom and pan settle
 
+            // The shell shows a crop of the square view (ViewCrop, RawImage.uvRect); the export has the whole square.
             var image = mandel.GetComponent<RawImage>();
-            Assert.AreEqual(new Rect(0f, 0f, 1f, 1f), image.uvRect, "the comparison assumes the whole view is shown");
+            Rect crop = image.uvRect;
             Fractal2DSettings s = SettingsOf(mandel, "MandelbrotGPU");
             Assert.AreEqual(forceDeepZoom ? DeepZoomMode.On : DeepZoomMode.Auto, s.deepZoom, "deep zoom mode on screen");
             Canvas canvas = FindPath("Canvas").GetComponent<Canvas>();
@@ -509,14 +508,17 @@ namespace YAFE.Export.PlayModeTests {
             PlaneView full = ExportGeometry.GpuExportView(s, W, H);
             double fx = Math.Abs(s.zoom) / Math.Abs(full.ExtentX), fy = Math.Abs(s.zoom * s.aspect) / Math.Abs(full.ExtentY);
             int subW = (int)Math.Round(W * fx), subH = (int)Math.Round(H * fy);
-            var re = new RectInt((W - subW) / 2, (H - subH) / 2, subW, subH);
+            var square = new RectInt((W - subW) / 2, (H - subH) / 2, subW, subH);
+            // The part of the square the screen shows.
+            var re = new RectInt(square.x + Mathf.RoundToInt(crop.x * square.width), square.y + Mathf.RoundToInt(crop.y * square.height),
+                                 Mathf.RoundToInt(crop.width * square.width), Mathf.RoundToInt(crop.height * square.height));
             float diff = MeanCellDiff(Of(screen), rs, Of(rgb, W), re, 32, false);
             float flipped = MeanCellDiff(Of(screen), rs, Of(rgb, W), re, 32, true);
 
             File.WriteAllBytes(Path.Combine(OutDir(), name + "_screen.png"), screen.EncodeToPNG());
             SavePng(name + "_export_1280x720.png", rgb, W, H);
             string info = name + ": export vs screen mean diff=" + diff.ToString("F4") + " (flipped " + flipped.ToString("F4") +
-                          "); screen rect " + rs + "; screen view in export " + re + "; zoom=" + s.zoom + " aspect=" + s.aspect;
+                          "); screen rect " + rs + "; screen view in export " + re + " (crop " + crop + "); zoom=" + s.zoom + " aspect=" + s.aspect;
             Debug.Log("[TiledExportPlayModeTests] " + info);
             Assert.Greater(DistinctColours(rgb), 20, "export has structure: " + info);
             Assert.Less(diff, 0.05f, info);
@@ -527,7 +529,7 @@ namespace YAFE.Export.PlayModeTests {
 
         [UnityTest]
         public IEnumerator Cpu2D_ScreenSizeExport_IsTheScreenImage_AndBandsStitch() {
-            yield return OpenPage("Canvas/Tab Area/Tab 1 - Main", 10);
+            yield return OpenPage(1, 10);
             GameObject go = FindPath(Page1 + "/Fractal Mandelbrot");
             Assert.IsNotNull(go, "CPU Fractal Mandelbrot");
             Component fractal = go.GetComponent("MandelbrotCPU");
@@ -569,7 +571,7 @@ namespace YAFE.Export.PlayModeTests {
         [UnityTest]
         public IEnumerator Gpu2D_ExportButton_SavesScreenAnd1080p() {
             GpuTestGuard.RequireGraphicsDevice();
-            yield return OpenPage("Canvas/Tab Area/Tab 2 - Main", 30);
+            yield return OpenPage(2, 30);
             var files = CaptureFiles();
             Button button = Listener(Page2 + "/Save Mandelbrot Button", "ExportListener").GetComponent<Button>();
 
@@ -599,7 +601,7 @@ namespace YAFE.Export.PlayModeTests {
 
         [UnityTest]
         public IEnumerator Cpu2D_ExportButton_Saves1080pJpg() {
-            yield return OpenPage("Canvas/Tab Area/Tab 1 - Main", 10);
+            yield return OpenPage(1, 10);
             GameObject go = FindPath(Page1 + "/Fractal Mandelbrot");
             Assert.IsNotNull(go, "CPU Fractal Mandelbrot");
             yield return WaitCpuFinished(go.GetComponent("MandelbrotCPU"), 120f);
@@ -628,11 +630,11 @@ namespace YAFE.Export.PlayModeTests {
             Debug.Log("[TiledExportPlayModeTests] CPU 1080p: " + ExportPipeline.Last);
         }
 
-        // A tab click deactivates the page of the export button (TabGroupMain.ResetPages), and Unity stops the
-        // coroutines of a deactivated object. The export must finish anyway, and the next export must start.
+        // A page switch deactivates the page of the export button (PageSwitcher), and Unity stops the coroutines of a
+        // deactivated object. The export must finish anyway, and the next export must start.
         [UnityTest]
         public IEnumerator Cpu2D_PageSwitchDuringExport_TheExportFinishes() {
-            yield return OpenPage("Canvas/Tab Area/Tab 1 - Main", 10);
+            yield return OpenPage(1, 10);
             GameObject go = FindPath(Page1 + "/Fractal Mandelbrot");
             Assert.IsNotNull(go, "CPU Fractal Mandelbrot");
             yield return WaitCpuFinished(go.GetComponent("MandelbrotCPU"), 120f);
@@ -646,8 +648,7 @@ namespace YAFE.Export.PlayModeTests {
             Assert.IsTrue(ExportSelection.Select("4k"));
             button.onClick.Invoke();
             Assert.IsTrue(ExportPipeline.Busy, "the 4K export runs; last: " + ExportPipeline.Last);
-            GameObject tab2 = FindPath("Canvas/Tab Area/Tab 2 - Main");
-            ExecuteEvents.Execute(tab2, new PointerEventData(EventSystem.current), ExecuteEvents.pointerClickHandler);
+            AppScene.SelectPage(AppScene.Gpu2D);
             Assert.IsFalse(button.gameObject.activeInHierarchy, "the CPU page closed during the export");
             Assert.IsTrue(ExportPipeline.Busy, "the export still runs after the page switch");
 
@@ -697,7 +698,7 @@ namespace YAFE.Export.PlayModeTests {
 
         /// The 3D page with a still camera at full resolution (no automatic rotation, no adaptive quality).
         static IEnumerator Open3DStill() {
-            yield return OpenPage("Canvas/Tab Area/Tab 3 - Main", 60);
+            yield return OpenPage(3, 60);
             Toggle rotation = null;
             foreach (Toggle t in UnityEngine.Object.FindObjectsByType<Toggle>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
                 if (t.name == "Automatic Cam Toggle" && t.gameObject.scene.IsValid()) rotation = t;
@@ -830,23 +831,41 @@ namespace YAFE.Export.PlayModeTests {
             Debug.Log("[TiledExportPlayModeTests] 3D 1080p: " + ExportPipeline.Last);
         }
 
-        // ---------------------------------------------------------------- options panel row
+        // ---------------------------------------------------------------- options row
 
+        // The "Export resolution" row is in the shell options of the three pages and sets the export choice.
         [UnityTest]
-        public IEnumerator ExportResolutionRow_IsInTheOptionsPanel_OfTheThreePages() {
-            foreach (string tab in new[] { "Canvas/Tab Area/Tab 1 - Main", "Canvas/Tab Area/Tab 2 - Main", "Canvas/Tab Area/Tab 3 - Main" }) {
-                yield return OpenPage(tab, 40);
-                GameObject row = FindPath("Canvas/Dropdown Export resolution");
-                Assert.IsNotNull(row, "'Export resolution' row on " + tab);
-                TMP_Dropdown dropdown = row.GetComponentInChildren<TMP_Dropdown>(true);
-                Assert.IsNotNull(dropdown, "dropdown in the row on " + tab);
-                var labels = dropdown.options.ConvertAll(o => o.text);
-                CollectionAssert.AreEqual(ExportSelection.Labels(), labels, tab);
-                dropdown.value = labels.IndexOf(ExportPresets.UHD4K.Label);   // a user choice
+        public IEnumerator ExportResolutionRow_IsInTheShellOptions_OfTheThreePages() {
+            foreach (int page in new[] { AppScene.Cpu2D, AppScene.Gpu2D, AppScene.Gpu3D }) {
+                yield return OpenPage(page, 5);
+                object row = null;
+                float start = Time.realtimeSinceStartup;
+                while (row == null && Time.realtimeSinceStartup - start < 30f) {
+                    row = ShellRow("export:resolution", page);
+                    if (row == null) yield return null;
+                }
+                Assert.IsNotNull(row, "'Export resolution' row on page " + page);
+                var options = (Func<IList<string>>)row.GetType().GetField("options").GetValue(row);
+                CollectionAssert.AreEqual(ExportSelection.Labels(), options(), "page " + page);
+                var set = (Action<int>)row.GetType().GetField("set").GetValue(row);
+                set(new List<string>(options()).IndexOf(ExportPresets.UHD4K.Label));   // a user choice
                 yield return null;
-                Assert.AreSame(ExportPresets.UHD4K, ExportSelection.Selected, "the row sets the choice on " + tab);
+                Assert.AreSame(ExportPresets.UHD4K, ExportSelection.Selected, "the row sets the choice on page " + page);
                 ExportSelection.Selected = ExportPresets.Screen;
             }
+        }
+
+        // A row of the options the shell built for the page, or null.
+        static object ShellRow(string id, int page) {
+            GameObject go = GameObject.Find("YAFE Toolkit Shell");
+            if (go == null) return null;
+            Component shell = go.GetComponent(Type.GetType("YAFE.UI.Toolkit.ToolkitShell, Assembly-CSharp"));
+            if (shell == null) return null;
+            const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            object options = shell.GetType().GetField("options", all).GetValue(shell);
+            if (options == null || !(bool)options.GetType().GetProperty("Built").GetValue(options)) return null;
+            if (Convert.ToInt32(options.GetType().GetProperty("Page").GetValue(options)) != page) return null;
+            return options.GetType().GetMethod("Find").Invoke(options, new object[] { id });
         }
     }
 }

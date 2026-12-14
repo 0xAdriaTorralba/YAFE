@@ -6,7 +6,7 @@ using YAFE.UI;
 namespace YAFE.Tests.UI {
 
     // The state of the colour palette editor (PaletteEditSession): palettes, stops, the second request of the actions
-    // that lose work, import and export. The overlay (PaletteEditor) only shows this state.
+    // that lose work, import and export. The shell editor only shows this state.
     public class PaletteEditSessionTests {
 
         const string TestKey = "yafe.palettes.session.test";

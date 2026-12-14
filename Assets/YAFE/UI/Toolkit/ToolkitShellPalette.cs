@@ -8,7 +8,7 @@ namespace YAFE.UI.Toolkit {
 
     // The palette editor as a panel screen ([43] phase 2b M3, mockup state g): the bottom sheet at 64 % on phones
     // (the fractal above it stays visible), the inspector on iPad and desktop. It edits the saved palettes through
-    // PaletteEditSession, as the uGUI editor (PaletteEditor) does: palette choice, name, gradient bar (a click adds a
+    // PaletteEditSession: palette choice, name, gradient bar (a click adds a
     // stop), stop handles (drag), the selected stop (position, colour, hue / saturation / brightness), Add and Delete
     // stop, Revert and Save; the menu has New, Duplicate, Import, Export and Delete.
     public partial class ToolkitShell {

@@ -73,17 +73,18 @@ public class CameraMovementController : MonoBehaviour
     }
 
     private void HandleInputs(){
+        // No keys while the user types in a text field of the shell (W A S D and +/- are letters of a name).
+        if (YAFE.UI.Toolkit.ToolkitShell.Typing) return;
 
         // Capture inputs
         // Plus also on the '=' key and the keypad (most layouts have no dedicated Plus key).
         bool zoomInKey = Input.GetKey(KeyCode.Plus) || Input.GetKey(KeyCode.KeypadPlus) || Input.GetKey(KeyCode.Equals);
         bool zoomOutKey = Input.GetKey(KeyCode.Minus) || Input.GetKey(KeyCode.KeypadMinus);
-        // With the UI Toolkit shell the wheel zooms around the pointer in FractalGestureInput ([43] task D).
-        float wheel = YAFE.UI.Toolkit.ToolkitSwitch.On ? 0f : Input.GetAxis("Mouse ScrollWheel");
-        if (wheel > 0f  || zoomInKey){ // forward
+        // The wheel zooms around the pointer in FractalGestureInput ([43] task D); the keys zoom here.
+        if (zoomInKey){
             scale *= .98;
 
-        }else if (wheel < 0f || zoomOutKey){ // backwards
+        }else if (zoomOutKey){
             scale *= 1.02;
         }
 

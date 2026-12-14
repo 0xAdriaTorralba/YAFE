@@ -9,8 +9,7 @@ using UnityEngine.UIElements;
 
 namespace YAFE.UI.Toolkit {
 
-    // The new UI shell in UI Toolkit ([43] phase 2b, milestone 1), behind ToolkitSwitch. The old uGUI interface stays the
-    // default until gate G2.
+    // The interface of the app in UI Toolkit ([43]; the only interface since task E, the uGUI interface is removed).
     //  - The fractal views stay in the uGUI canvas, under this panel, with their renderers unchanged. ResponsiveLayout
     //    hides its own chrome and places the views where this shell asks (ResponsiveLayout.IViewHost): one view covers
     //    the screen, the other one sits under the PiP frame; "Both" shows the two views side by side.
@@ -33,7 +32,7 @@ namespace YAFE.UI.Toolkit {
         public Detent SheetDetent { get; private set; } = Detent.Medium;
         public ViewMode Mode { get; private set; } = ViewMode.Both;
         public bool SidebarOpen { get; private set; }
-        public bool ChromeShown { get; private set; } = true;   // false while a uGUI overlay (bookmarks, palette editor, help) is open
+        public bool ChromeShown { get; private set; } = true;   // always true since the uGUI overlays are removed (task E)
         public Vector2 ScreenPt { get; private set; }
         public Rect SafePt { get; private set; }               // top-left origin, points
         public float Scale { get; private set; } = 1f;         // pixels per point
@@ -69,14 +68,14 @@ namespace YAFE.UI.Toolkit {
         }
 
         static void OnSceneLoaded(Scene scene, LoadSceneMode mode) {
-            if (Instance != null || !ToolkitSwitch.On) return;
-            if (FindFirstObjectByType<TabGroupMain>(FindObjectsInactive.Include) == null) return; // only the app scene
+            if (Instance != null) return;
+            if (PageSwitcher.Find() == null) return; // only the app scene
             new GameObject(ObjectName).AddComponent<ToolkitShell>();
         }
 
         void Awake() {
             Instance = this;
-            Debug.Log("[Toolkit] UI Toolkit shell on (ui=tk)");
+            Debug.Log("[Toolkit] UI Toolkit shell on");
             BuildDocument();
             YAFE.Input.FractalGestureInput.Tapped += OnViewTapped;
             YAFE.Input.OrbitGestureInput.Tapped += OnViewTapped;
@@ -163,8 +162,6 @@ namespace YAFE.UI.Toolkit {
             EnsureOptions(layout);
             HandleKeys();
 
-            bool chrome = !UguiOverlayOpen();
-            if (chrome != ChromeShown) { ChromeShown = chrome; layoutKey = ""; }
             string key = LayoutKey();
             if (key != layoutKey) {
                 layoutKey = key;
@@ -200,11 +197,7 @@ namespace YAFE.UI.Toolkit {
         }
 
         public static void SelectPage(YafePage page) {
-            var group = FindFirstObjectByType<TabGroupMain>();
-            if (group == null || group.tabButtons == null) return;
-            var buttons = group.tabButtons.OrderBy(b => b.transform.GetSiblingIndex()).ToList();
-            int i = (int)page - 1;
-            if (i >= 0 && i < buttons.Count && group.selectedTab != buttons[i]) group.OnTabSelected(buttons[i]);
+            PageSwitcher.SelectPage(page);
         }
 
         void UpdateMetrics(ResponsiveCanvas rc) {
@@ -275,16 +268,6 @@ namespace YAFE.UI.Toolkit {
 
         bool builtTouch;
 
-        // Only the uGUI overlays hide the shell: the shell's own library, dialogs and palette editor do not.
-        static bool UguiOverlayOpen() {
-            var b = BookmarkController.Instance;
-            if (b != null && b.Overlay is BookmarkOverlay && (b.OverlayOpen || b.DialogOpen)) return true;
-            var p = PaletteEditor.Instance;
-            if (p != null && p.IsOpen) return true;
-            var l = ResponsiveLayout.Instance;
-            return l != null && l.HelpOpen;
-        }
-
         string LayoutKey() {
             return Class + "|" + Touch + "|" + Immersive + "|" + Panel + "|" + Tab + "|" + SheetDetent + "|" + Mode + "|" + SidebarOpen
                 + "|" + ChromeShown + "|" + Page + "|" + ScreenPt.x.ToString("0.#", CultureInfo.InvariantCulture) + "x" + ScreenPt.y.ToString("0.#", CultureInfo.InvariantCulture)
@@ -346,6 +329,9 @@ namespace YAFE.UI.Toolkit {
                 return m == ViewMode.Julia || (m == ViewMode.Both && linkJulia);
             }
         }
+
+        // The layout shows one 2D view (the main view), not both.
+        public bool ShowsOneView { get { return ShellLayout.ForClass(Mode, Class) != ViewMode.Both; } }
 
         public void ApplyLinkView(bool julia) {
             linkJulia = julia;
@@ -462,12 +448,11 @@ namespace YAFE.UI.Toolkit {
             if (UnityEngine.Input.GetKeyDown(KeyCode.Escape)) {
                 if (TextFieldFocused()) return;   // the value field reverts and blurs itself
                 if (menuOpen) { CloseMenu(); return; }
-                if (UguiOverlayOpen()) return;
                 if (Panel != ShellPanel.None) { ClosePanel(); return; }
                 if (Immersive) { SetImmersive(false); return; }
                 return;
             }
-            if (UguiOverlayOpen() || TextFieldFocused()) return;
+            if (TextFieldFocused()) return;
             if (Panel == ShellPanel.Palette && paletteSession != null) PaletteKeys();
             var page = Page;
             // F1 (every page) and H (not on the 3D page: H is its shadows key) open and close the help.
@@ -482,6 +467,10 @@ namespace YAFE.UI.Toolkit {
             if (UnityEngine.Input.GetKeyDown(KeyCode.L)) { Share(true); Share(false); return; }
             if (UnityEngine.Input.GetKeyDown(KeyCode.B)) { ToggleLibrary(); return; }
         }
+
+        // True while a text field of the shell (or a uGUI input field) has the keyboard focus: the keys of the pages
+        // (R resets a view, W A S D and +/- move the GPU view, P draws orbits) must not act on the typed text.
+        public static bool Typing { get { return Instance != null && Instance.TextFieldFocused(); } }
 
         bool TextFieldFocused() {
             // A value field of the shell (UI Toolkit) or a uGUI input field.
@@ -599,8 +588,8 @@ namespace YAFE.UI.Toolkit {
         class StateDump {
             public string sizeClass, panel, tab, detent, mode, page, section, exportSize, exportView, exportFormat, palette, paletteStatus;
             public string place, colormap;
-            public bool touch, immersive, sidebar, chrome, optionsBuilt, dialog, exportBusy, paletteDirty, previewing, uguiHelp;
-            public bool hapticsOn, menuOpen, uiToolkitDefault;
+            public bool touch, immersive, sidebar, chrome, optionsBuilt, dialog, exportBusy, paletteDirty, previewing;
+            public bool hapticsOn, menuOpen;
             public int rows, relayouts, libraryRows, paletteStops, paletteCount, exportSizes;
             public int hapticSelection, hapticLight, hapticSuccess, hapticDropped;
             public float width, height, scale, sheetHeight;
@@ -621,11 +610,10 @@ namespace YAFE.UI.Toolkit {
                 palette = paletteSession != null ? paletteSession.Working.name : "", paletteStops = paletteSession != null ? paletteSession.Working.Count : 0,
                 paletteDirty = paletteSession != null && paletteSession.Dirty, paletteStatus = paletteSession != null ? paletteSession.Status : "",
                 place = CurrentPlaceId ?? "", colormap = PaletteRuntime.ColormapOf(Page) ?? "", previewing = PaletteRuntime.Previewing,
-                uguiHelp = ResponsiveLayout.Instance != null && ResponsiveLayout.Instance.HelpOpen,
                 paletteCount = PaletteCount(Page), exportSizes = ExportSizeRowCount,
                 hapticSelection = ShellHaptics.Count(HapticKind.Selection), hapticLight = ShellHaptics.Count(HapticKind.ImpactLight),
                 hapticSuccess = ShellHaptics.Count(HapticKind.Success), hapticDropped = ShellHaptics.Dropped,
-                hapticsOn = ShellHaptics.Enabled, menuOpen = menuOpen, uiToolkitDefault = ToolkitSwitch.DefaultOn
+                hapticsOn = ShellHaptics.Enabled, menuOpen = menuOpen
             };
             Debug.Log("[Toolkit] state " + JsonUtility.ToJson(d));
         }

@@ -109,23 +109,17 @@ namespace YAFE.Input {
         public bool TryGetImageWindow(out ViewWindow w) { w = GetDisplayedWindow(); return false; }
     }
 
-    // Touch, wheel/trackpad and middle-drag input for one 2D fractal view.
-    //  - one finger drag: pan          - pinch: zoom around the pinch centre (with simultaneous pan)
-    //  - double tap: zoom in x2        - tap on the Mandelbrot set: pick the Julia constant
-    //  With the UI Toolkit shell ([43], YAFE.UI.Toolkit.ToolkitSwitch) on touch: a tap shows or hides the controls
-    //  (Tapped), press and hold on the Mandelbrot set then drag picks the Julia constant, and a pan glides on after
-    //  the release (inertia). Without the shell nothing changes.
-    //  - mouse wheel / trackpad scroll on CPU views: zoom around the pointer (GPU views keep their own wheel zoom)
-    //  - middle mouse drag: pan
-    // Existing mouse and keyboard controls stay in InterfaceController / CameraMovementController.
-    // With the shell, the mouse and trackpad ([43] task D) on both 2D pages, the Mandelbrot and the Julia view:
+    // Touch, mouse and trackpad input for one 2D fractal view of the UI Toolkit shell ([43]).
+    // Touch:
+    //  - one finger drag: pan (it glides on after the release)   - pinch: zoom around the pinch centre (with pan)
+    //  - double tap: zoom in x2   - a single tap shows or hides the controls of the shell (Tapped)
+    //  - press and hold on the Mandelbrot set, then drag: pick the Julia constant
+    // Mouse and trackpad ([43] task D), on the Mandelbrot and the Julia view:
     //  - left drag: pan (the image follows the pointer; it glides on after a quick release, like touch)
     //  - click on the Mandelbrot view: pick the Julia constant there; press and hold, then drag: move it
     //  - wheel: zoom around the pointer, x1.2 per notch; trackpad scroll in proportion; trackpad pinch (ctrl+wheel)
     //    zooms smoothly (YAFE.UI.Toolkit.BrowserWheel, the same on the CPU and GPU pages)
     //  - middle drag: pan; the right button keeps its old meaning. Nothing starts on a shell control (ShellPointer).
-    // InterfaceController, InterfaceControllerGPU and CameraMovementController skip their left-button and wheel code
-    // while the shell is on.
     //
     // CPU views redraw once per change. While a gesture runs they show a preview: copies of earlier images ("layers"),
     // moved and scaled inside a clipped child of the view. The view RectTransform itself never moves, so pointer
@@ -176,8 +170,6 @@ namespace YAFE.Input {
         // Single tap waiting for the double-tap interval (a second tap cancels it).
         private bool tapPending;
         private float pendingTapTime;
-        private Vector2 pendingTapUV;
-        private ViewWindow pendingTapWindow;
 
         private float wheelIdleTime;
         private bool middleDragging;
@@ -229,13 +221,10 @@ namespace YAFE.Input {
             return c;
         }
 
-        static bool Shell { get { return YAFE.UI.Toolkit.ToolkitSwitch.On; } }
-
         // Shell: press and hold picks the seed, then the finger drags it.
         private bool seedHold;
         private float lastPickTime;
         private Vector2 lastPickPos, holdFingerPos;
-        private bool pendingTapToggles;
         // Shell: pan inertia after a one-finger drag.
         private YAFE.UI.Toolkit.Inertia inertia;
         private bool gliding;
@@ -421,7 +410,7 @@ namespace YAFE.Input {
 
             if (gestureActive && current.Count > 0) {
                 maxFingers = Mathf.Max(maxFingers, current.Count);
-                if (Shell && !seedHold && maxFingers == 1 && current.Count == 1 && target.IsMandelbrot
+                if (!seedHold && maxFingers == 1 && current.Count == 1 && target.IsMandelbrot
                     && YAFE.UI.Toolkit.Hold.IsHold(Time.unscaledTime - touchStartTime, travel, tapSlop * dpiScale)) {
                     // Press and hold: the seed follows the finger from now on (decision 1 of G1).
                     seedHold = true;
@@ -449,7 +438,7 @@ namespace YAFE.Input {
                     SeedPicked?.Invoke(this);
                     return;
                 }
-                if (Shell && !tap && !still && maxFingers == 1) {
+                if (!tap && !still && maxFingers == 1) {
                     Vector2 v = inertia.Release(Time.unscaledTime, 4f);
                     if (v.magnitude > 0.15f) { gliding = true; return; }
                 }
@@ -475,7 +464,7 @@ namespace YAFE.Input {
                 // A finger still inside the tap slop does not move the view (a tap stays a tap).
                 if (maxFingers == 1 && travel <= tapSlop * dpiScale) return;
                 Vector2 d = ToUV(a1) - ToUV(a0);
-                if (Shell) inertia.Track(d, Time.unscaledTime);
+                inertia.Track(d, Time.unscaledTime);
                 currentWindow = GestureMath.PanBy(currentWindow, d.x, d.y);
             } else {
                 Vector2 a0 = lastPos[ids[0]], b0 = lastPos[ids[1]];
@@ -510,34 +499,16 @@ namespace YAFE.Input {
             }
             lastTapTime = now;
             lastTapPos = screen;
-            if (Shell) {
-                // The shell: a single tap shows or hides the controls, once no second tap can follow.
-                tapPending = true;
-                pendingTapToggles = true;
-                pendingTapTime = now;
-                return;
-            }
-            if (target.IsMandelbrot) {
-                tapPending = true;
-                pendingTapTime = now;
-                pendingTapUV = uv;
-                // The window the user saw when tapping (GPU views may still be gliding to their target).
-                pendingTapWindow = target.GetDisplayedWindow();
-            }
+            // A single tap shows or hides the controls of the shell, once no second tap can follow.
+            tapPending = true;
+            pendingTapTime = now;
         }
 
         // Runs the single-tap action once no second tap can follow.
         void UpdatePendingTap() {
             if (!tapPending || Time.unscaledTime - pendingTapTime <= GestureMath.DoubleTapInterval) return;
             tapPending = false;
-            if (pendingTapToggles) {
-                pendingTapToggles = false;
-                Tapped?.Invoke();
-                return;
-            }
-            var w = pendingTapWindow;
-            target.PickJuliaSeed(w.ToComplexX(pendingTapUV.x), w.ToComplexY(pendingTapUV.y));
-            SeedPicked?.Invoke(this);
+            Tapped?.Invoke();
         }
 
         // ---- mouse / trackpad ----
@@ -548,7 +519,7 @@ namespace YAFE.Input {
             Vector2 mouse = src.MousePosition;
 
             // Middle button drag pans (without the shell, left and right buttons keep their original meaning).
-            if (src.GetMouseButtonDown(2) && pointerInside && !leftDown && !(Shell && YAFE.UI.Toolkit.ShellPointer.IsOver(mouse))) {
+            if (src.GetMouseButtonDown(2) && pointerInside && !leftDown && !YAFE.UI.Toolkit.ShellPointer.IsOver(mouse)) {
                 // Commit a pending wheel zoom first, so it is not lost.
                 if (gestureActive) EndGesture(true);
                 middleDragging = true;
@@ -568,33 +539,7 @@ namespace YAFE.Input {
                 return;
             }
 
-            if (Shell) { HandleShellPointer(src, mouse); return; }
-
-            // GPU views zoom with the wheel in CameraMovementController. Here only the zoom limit is told: a wheel step
-            // that the limit would stop ([43] M4.1 haptics).
-            if (target.LiveUpdates) {
-                float scroll = src.MouseScrollDelta.y;
-                if (pointerInside && Mathf.Abs(scroll) > 0.01f) {
-                    var w = target.GetWindow();
-                    var z = GestureMath.ZoomAbout(w, GestureMath.WheelFactor(scroll), 0.5f, 0.5f);
-                    ClampZoom(w, z);
-                }
-            }
-
-            // Wheel / two-finger trackpad scroll: CPU views only (GPU views zoom in CameraMovementController).
-            if (!target.LiveUpdates) {
-                float scroll = src.MouseScrollDelta.y;
-                if (pointerInside && Mathf.Abs(scroll) > 0.01f) {
-                    if (!gestureActive) BeginGesture();
-                    Vector2 uv = ToUV(mouse);
-                    currentWindow = ClampZoom(currentWindow, GestureMath.ZoomAbout(currentWindow, GestureMath.WheelFactor(scroll), uv.x, uv.y));
-                    Show(currentWindow);
-                    wheelIdleTime = 0f;
-                } else if (gestureActive) {
-                    wheelIdleTime += Time.unscaledDeltaTime;
-                    if (wheelIdleTime >= wheelCommitDelay) EndGesture(true);
-                }
-            }
+            HandleShellPointer(src, mouse);
         }
 
         // ---- shell: mouse and trackpad ([43] task D) ----

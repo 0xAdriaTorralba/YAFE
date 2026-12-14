@@ -30,7 +30,6 @@ namespace YAFE.Input {
 
         // UI Toolkit shell: a single tap (touch). The shell shows or hides its controls.
         public static event Action Tapped;
-        static bool Shell { get { return YAFE.UI.Toolkit.ToolkitSwitch.On; } }
         private bool pendingTap;
         private float pendingTapTime;
         private YAFE.UI.Toolkit.Inertia inertia;
@@ -158,9 +157,10 @@ namespace YAFE.Input {
                 } else {
                     lastTapTime = now;
                     lastTapPos = startPos;
-                    if (Shell) { pendingTap = true; pendingTapTime = now; }
+                    pendingTap = true;
+                    pendingTapTime = now;
                 }
-            } else if (Shell && ended.Count > 0 && fingers.Count == 0 && maxFingers == 1) {
+            } else if (ended.Count > 0 && fingers.Count == 0 && maxFingers == 1) {
                 float screen = Mathf.Max(1f, Mathf.Min(Screen.width, Screen.height));
                 Vector2 v = inertia.Release(Time.unscaledTime, 4f * screen);
                 gliding = v.magnitude > 3f * GlideStopPx;
@@ -186,7 +186,7 @@ namespace YAFE.Input {
             if (ids.Count == 1) {
                 Vector2 d = current[ids[0]] - lastPos[ids[0]];
                 travel += d.magnitude;
-                if (Shell) inertia.Track(d, Time.unscaledTime);
+                inertia.Track(d, Time.unscaledTime);
                 OrbitStep(c, d.x / screen * degreesPerScreen, -d.y / screen * degreesPerScreen);
             } else if (ids.Count >= 2) {
                 Vector2 a0 = lastPos[ids[0]], b0 = lastPos[ids[1]], a1 = current[ids[0]], b1 = current[ids[1]];

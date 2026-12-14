@@ -231,17 +231,7 @@ namespace YAFE.Compute.Tests {
         }
 
         private IEnumerator OpenCpuTab() {
-            SceneManager.LoadScene(SceneName);
-            yield return null;
-            yield return null;
-            GameObject page = null;
-            foreach (GameObject go in Resources.FindObjectsOfTypeAll<GameObject>()) {
-                if (go.name == CpuPageName && go.scene.IsValid()) { page = go; break; }
-            }
-            Assert.IsNotNull(page, "CPU page not found");
-            Transform t = page.transform;
-            while (t != null) { t.gameObject.SetActive(true); t = t.parent; }
-            yield return null;
+            yield return YAFE.GPU.TestShared.AppScene.Open(YAFE.GPU.TestShared.AppScene.Cpu2D, 1);
             mandelbrot = GameObject.FindGameObjectWithTag("Mandelbrot").GetComponent("MandelbrotCPU");
             julia = GameObject.FindGameObjectWithTag("Julia").GetComponent("JuliaCPU");
             Assert.IsNotNull(mandelbrot, "MandelbrotCPU missing");
@@ -732,44 +722,39 @@ namespace YAFE.Compute.Tests {
         }
 
         // The options rows of the CPU page drive the tone and the stop: the Exposure and Gamma sliders and the "Stop
-        // accumulation" button (OptionsPanel rows "Slider Exposure", "Slider Gamma", "Button Stop accumulation"). They
-        // show only in an orbit mode; the button only while an accumulation runs.
+        // accumulation" button of the shell options (descriptors "buddhabrot:exposure", "buddhabrot:gamma",
+        // "buddhabrot:stop"). They show only in an orbit mode; the button only while an accumulation runs.
         [UnityTest]
         [Timeout(LongTestMs)]
         public IEnumerator Buddhabrot_OptionsRows_DriveToneAndStop() {
-            yield return Guarded(RowsBody);
+            yield return Guarded(RowsSteps);
         }
 
-        private static GameObject PanelRow(string name) {
-            foreach (Transform t in Resources.FindObjectsOfTypeAll<Transform>()) {
-                if (t.name == name && t.gameObject.scene.IsValid()) return t.gameObject;
-            }
-            return null;
+        // A row of the options that the shell built for the open page, or null.
+        private static object ShellRow(string id) {
+            GameObject go = GameObject.Find("YAFE Toolkit Shell");
+            if (go == null) return null;
+            Component shell = go.GetComponent(Type.GetType("YAFE.UI.Toolkit.ToolkitShell, Assembly-CSharp"));
+            if (shell == null) return null;
+            object options = Field(shell, "options");
+            if (options == null || !Prop<bool>(options, "Built")) return null;
+            return Call(options, "Find", id);
         }
 
-        private IEnumerator RowsBody() {
-            // A closed dock does not update its rows (the panel syncs them in its Update); open it like the Options
-            // button does (as GpuPageRenderTests do), and give it back its state at the end (the state is a PlayerPref).
-            Component layout = Find("YAFE.UI.ResponsiveLayout");
-            bool dockWasOpen = Prop<bool>(layout, "DockOpen");
-            Call(layout, "SetDockOpen", true);
-            try {
-                yield return RowsSteps();
-            } finally {
-                Call(layout, "SetDockOpen", dockWasOpen);
-            }
+        private static bool RowShown(object row) {
+            var visible = (Func<bool>)Field(row, "visible");
+            return visible == null || visible();
         }
 
         private IEnumerator RowsSteps() {
-            yield return WaitUntil(() => PanelRow("Slider Exposure") != null, 10f, "no Exposure row in the options panel");
-            GameObject exposureRow = PanelRow("Slider Exposure"), gammaRow = PanelRow("Slider Gamma");
-            GameObject stopRow = PanelRow("Button Stop accumulation");
+            yield return WaitUntil(() => ShellRow("buddhabrot:exposure") != null, 20f, "no Exposure row in the shell options");
+            object exposureRow = ShellRow("buddhabrot:exposure"), gammaRow = ShellRow("buddhabrot:gamma");
+            object stopRow = ShellRow("buddhabrot:stop");
             Assert.IsNotNull(gammaRow, "Gamma row");
             Assert.IsNotNull(stopRow, "Stop row");
             // Escape-time algorithm: the rows are hidden.
-            yield return new WaitForSecondsRealtime(0.4f);
-            Assert.IsFalse(exposureRow.activeSelf, "Exposure row in escape-time mode");
-            Assert.IsFalse(stopRow.activeSelf, "Stop row in escape-time mode");
+            Assert.IsFalse(RowShown(exposureRow), "Exposure row in escape-time mode");
+            Assert.IsFalse(RowShown(stopRow), "Stop row in escape-time mode");
 
             SetField(Rp(mandelbrot), "parallel", true);
             SetField(mandelbrot, "buddhabrotMaxSeconds", 300f);
@@ -780,19 +765,18 @@ namespace YAFE.Compute.Tests {
             SetAlgorithm("Buddhabrot");
             Draw(mandelbrot);
             yield return WaitUntil(() => Images(mandelbrot) >= 1, 60f, "no image");
-            // The panel shows or hides its rows every 0.15 s.
-            yield return WaitUntil(() => exposureRow.activeSelf && gammaRow.activeSelf, 10f, "Exposure and Gamma rows in orbit mode");
-            yield return WaitUntil(() => stopRow.activeSelf, 10f, "Stop row while the accumulation runs");
+            yield return WaitUntil(() => RowShown(exposureRow) && RowShown(gammaRow), 10f, "Exposure and Gamma rows in orbit mode");
+            yield return WaitUntil(() => RowShown(stopRow), 10f, "Stop row while the accumulation runs");
             Assert.IsTrue(Running(mandelbrot), "the accumulation ended before the test could use the rows");
 
-            UnityEngine.UI.Slider exposure = exposureRow.GetComponentInChildren<UnityEngine.UI.Slider>(true);
-            UnityEngine.UI.Slider gamma = gammaRow.GetComponentInChildren<UnityEngine.UI.Slider>(true);
-            Assert.AreEqual(-4f, exposure.minValue, 1e-6f);
-            Assert.AreEqual(4f, exposure.maxValue, 1e-6f);
+            Assert.AreEqual(-4f, (float)Field(exposureRow, "min"), 1e-6f);
+            Assert.AreEqual(4f, (float)Field(exposureRow, "max"), 1e-6f);
+            var setExposure = (Action<float>)Field(exposureRow, "set");
+            var setGamma = (Action<float>)Field(gammaRow, "set");
             int serial = RenderSerial(mandelbrot);
             int uploads = Uploads(mandelbrot);
-            exposure.value = 1.5f;
-            gamma.value = 3f;
+            setExposure(1.5f);
+            setGamma(3f);
             yield return null;
             var tone = Prop<BuddhabrotTone>(mandelbrot, "OrbitTone");
             Assert.AreEqual(1.5f, tone.Exposure, 1e-4f, "Exposure row -> view");
@@ -800,16 +784,16 @@ namespace YAFE.Compute.Tests {
             yield return WaitUntil(() => Uploads(mandelbrot) > uploads, BusyWaitSeconds, "the new tone was not shown");
             Assert.AreEqual(serial, RenderSerial(mandelbrot), "the sliders restarted the render");
 
-            stopRow.GetComponentInChildren<UnityEngine.UI.Button>(true).onClick.Invoke();
+            ((Action)Field(stopRow, "click"))();
             yield return WaitUntil(() => Finished(mandelbrot), BusyWaitSeconds, "the Stop row did not end the accumulation");
             Assert.AreEqual("stopped", Stop(mandelbrot));
-            yield return WaitUntil(() => !stopRow.activeSelf, 10f, "Stop row after the end");
-            Assert.IsTrue(exposureRow.activeSelf, "Exposure row stays for the finished orbit image");
+            yield return WaitUntil(() => !RowShown(stopRow), 10f, "Stop row after the end");
+            Assert.IsTrue(RowShown(exposureRow), "Exposure row stays for the finished orbit image");
 
             SetAlgorithm("Escape Algorithm");
-            yield return WaitUntil(() => !exposureRow.activeSelf, 10f, "Exposure row after the change back to escape time");
-            exposure.value = 0f;
-            gamma.value = 2f;
+            yield return WaitUntil(() => !RowShown(exposureRow), 10f, "Exposure row after the change back to escape time");
+            setExposure(0f);
+            setGamma(2f);
         }
 
         // Export of an orbit image, through the export button (ExportListener) as a user starts it. "Screen" saves the

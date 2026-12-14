@@ -4,8 +4,8 @@ using YAFE.UI.Toolkit;
 
 namespace YAFE.Tests.UI.Toolkit {
 
-    // Milestone 4.1 of the UI Toolkit shell ([43] phase 2b): the default switch for gate G2, the haptics setting and the
-    // shell flag that keeps Esc from quitting the app.
+    // Milestone 4.1 of the UI Toolkit shell ([43] phase 2b): the haptics setting and the shell flag that keeps Esc from
+    // quitting the app.
     public class ToolkitM41CoreTests {
 
         bool hadHapticsKey;
@@ -28,61 +28,6 @@ namespace YAFE.Tests.UI.Toolkit {
             ShellHaptics.Reset();
             ShellHaptics.Sink = null;
             ShellPointer.Probe = null;
-        }
-
-        // ---- default switch (gate G2) ----
-
-        [Test]
-        public void DefaultSwitchIsOnSinceG2() {
-            Assert.IsTrue(ToolkitSwitch.DefaultOn, "gate G2: the shell is the default");
-            Assert.IsNull(ToolkitSwitch.DefaultOverride);
-            Assert.IsTrue(ToolkitSwitch.Default);
-            Assert.IsTrue(ToolkitSwitch.Resolve("https://example.org/yafe/", -1, true, ToolkitSwitch.DefaultOn), "the browser without ui= gets the shell");
-            Assert.IsFalse(ToolkitSwitch.Resolve("https://example.org/yafe/?ui=ugui", -1, true, ToolkitSwitch.DefaultOn), "ui=ugui is the way back");
-        }
-
-        [Test]
-        public void DefaultOnMakesTheShellTheDefault() {
-            // Browser: no "ui" in the address -> the default.
-            Assert.IsTrue(ToolkitSwitch.Resolve("https://example.org/yafe/", -1, true, true));
-            Assert.IsTrue(ToolkitSwitch.Resolve("https://example.org/yafe/#v=1&t=gpu2d", 0, true, true), "the saved key does not count in the browser");
-            Assert.IsTrue(ToolkitSwitch.Resolve("", -1, false, true));
-            Assert.IsTrue(ToolkitSwitch.Resolve("", 2, false, true), "an unknown saved value is the default");
-        }
-
-        [Test]
-        public void UguiForcesTheOldInterfaceWithEitherDefault() {
-            foreach (bool def in new[] { false, true }) {
-                Assert.IsFalse(ToolkitSwitch.Resolve("https://example.org/yafe/?ui=ugui", -1, true, def), "query, default " + def);
-                Assert.IsFalse(ToolkitSwitch.Resolve("https://example.org/yafe/#v=1&t=gpu2d&ui=ugui", -1, true, def), "hash, default " + def);
-                Assert.IsFalse(ToolkitSwitch.Resolve("https://example.org/yafe/?ui=ugui#v=1", -1, true, def), "query with a hash, default " + def);
-                Assert.IsFalse(ToolkitSwitch.Resolve("yafe://open?ui=ugui", 1, false, def), "app deep link, default " + def);
-                Assert.IsFalse(ToolkitSwitch.Resolve("", 0, false, def), "app saved key 0, default " + def);
-                Assert.IsTrue(ToolkitSwitch.Resolve("https://example.org/yafe/?ui=tk", -1, true, def), "ui=tk, default " + def);
-            }
-        }
-
-        [Test]
-        public void SwitchPropertyFollowsTheDefaultOverride() {
-            bool hadKey = PlayerPrefs.HasKey(ToolkitSwitch.PrefKey);
-            int saved = PlayerPrefs.GetInt(ToolkitSwitch.PrefKey, -1);
-            try {
-                ToolkitSwitch.Override = null;
-                PlayerPrefs.DeleteKey(ToolkitSwitch.PrefKey);
-                foreach (bool def in new[] { false, true }) {
-                    ToolkitSwitch.DefaultOverride = def;
-                    ToolkitSwitch.Reset();
-                    Assert.AreEqual(def, ToolkitSwitch.On, "no saved key, default " + def);
-                }
-                ToolkitSwitch.DefaultOverride = true;
-                PlayerPrefs.SetInt(ToolkitSwitch.PrefKey, 0);
-                ToolkitSwitch.Reset();
-                Assert.IsFalse(ToolkitSwitch.On, "a saved 0 keeps uGUI after the default changes");
-            } finally {
-                ToolkitSwitch.DefaultOverride = null;
-                if (hadKey) PlayerPrefs.SetInt(ToolkitSwitch.PrefKey, saved); else PlayerPrefs.DeleteKey(ToolkitSwitch.PrefKey);
-                ToolkitSwitch.Reset();
-            }
         }
 
         // ---- haptics setting ----

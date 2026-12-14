@@ -10,7 +10,7 @@ Find the Final Degree Project memory [here](http://diposit.ub.edu/dspace/handle/
 ## Features
 
 ### 2D fractals on the CPU
-- Mandelbrot (Multibrot of any degree) and Julia sets, side by side. Click or tap the Mandelbrot set to pick the Julia seed.
+- Mandelbrot (Multibrot of any degree) and Julia sets, side by side. Click the Mandelbrot set (press and hold on a touch screen) to pick the Julia seed. Drag to pan; the wheel, the trackpad pinch or a two-finger pinch zooms.
 - Families: Polynomial, Burning Ship, Tricorn (Mandelbar) and Celtic.
 - Algorithms: escape time, the Henriksen algorithm (periodic orbits), and the Buddhabrot, Anti-Buddhabrot and Nebulabrot (orbit accumulation, with exposure and gamma).
 - Multithreaded on desktop (threads) and on the web (Web Workers).
@@ -31,7 +31,13 @@ Find the Final Degree Project memory [here](http://diposit.ub.edu/dspace/handle/
 - **Palette editor:** make your own colour gradients. They apply on the CPU and the GPU pages. Import and export JSON, Fractint `.map` and Ultra Fractal gradients.
 - **Export images:** Screen, 1080p, 4K and 8K (16K on desktop), rendered in tiles. PNG or JPG.
 
+### Interface
+- One interface for every screen size, built with Unity UI Toolkit: a phone layout with a nav bar, a toolbar and sheets, and an iPad and desktop layout with floating islands, a library sidebar and an inspector. Notes: [docs/design/README.md](docs/design/README.md).
+- The earlier uGUI interface is removed (December 2026). Old links with `ui=ugui` or `ui=tk` still open; the address part is ignored.
+
 ## Screenshots
+
+These screenshots show the earlier uGUI interface.
 
 ### 2D fractals on the CPU
 ![2D CPU page with the options panel](docs/images/desktop-cpu2d-open.jpg "2D CPU page")

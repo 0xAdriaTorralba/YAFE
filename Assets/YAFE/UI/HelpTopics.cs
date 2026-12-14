@@ -19,21 +19,21 @@ namespace YAFE.UI {
         public HelpSection Note(string text) { notes.Add(text); return this; }
     }
 
-    // The help of a page as data ([43] phase 2b M4). The uGUI overlay (HelpOverlay) writes it as rich text; the UI
-    // Toolkit shell shows it in its help sheet (phones) or help card (iPad, desktop). shell = the texts of the shell:
-    // F hides the controls (U too), a tap shows or hides them, a press and hold picks the Julia constant.
+    // The help of a page as data ([43] phase 2b M4). The UI Toolkit shell shows it in its help sheet (phones) or help
+    // card (iPad, desktop): F hides the controls (U too), a tap shows or hides them, a press and hold picks the Julia
+    // constant.
     // Touch screens get the touch gestures first; keyboard and mouse follow (a touch laptop has both).
     public static class HelpTopics {
 
         public const string CloseNote = "Tap or click anywhere to close.";
 
-        public static List<HelpSection> Sections(YafePage page, bool touch, bool shell) {
+        public static List<HelpSection> Sections(YafePage page, bool touch) {
             var list = new List<HelpSection>();
-            if (touch) list.Add(Touch(page, true, shell));
-            if (page != YafePage.Welcome) list.Add(Keys(page, shell));
+            if (touch) list.Add(Touch(page, true));
+            if (page != YafePage.Welcome) list.Add(Keys(page));
             switch (page) {
-                case YafePage.Cpu2D when shell:
-                case YafePage.Gpu2D when shell:
+                case YafePage.Cpu2D:
+                case YafePage.Gpu2D:
                     list.Add(ShellMouse(page));
                     list.Add(page == YafePage.Cpu2D
                         ? new HelpSection("Keyboard")
@@ -41,24 +41,6 @@ namespace YAFE.UI {
                             .Row("R", "Reset the view under the pointer")
                             .Row("Tab", "Next input field (Left Shift + Tab: previous); Enter applies")
                         : GpuKeys());
-                    break;
-                case YafePage.Cpu2D:
-                    list.Add(new HelpSection("Mouse")
-                        .Row("Left click", "On the Mandelbrot set: pick the Julia constant c")
-                        .Row("Wheel", "Zoom around the pointer (trackpad scroll too)")
-                        .Row("Right click", "Zoom in; with Left Shift, zoom out")
-                        .Row("Middle drag", "Pan")
-                        .Row("Hold left", "On the Julia set (or P): draw orbits"));
-                    list.Add(new HelpSection("Keyboard")
-                        .Row("R", "Reset the view under the pointer")
-                        .Row("Tab", "Next input field (Left Shift + Tab: previous); Enter applies"));
-                    break;
-                case YafePage.Gpu2D:
-                    list.Add(new HelpSection("Mouse")
-                        .Row("Hold left", "On the Mandelbrot set: move the Julia constant c")
-                        .Row("Wheel", "Zoom")
-                        .Row("Middle drag", "Pan"));
-                    list.Add(GpuKeys());
                     break;
                 case YafePage.Gpu3D:
                     list.Add(new HelpSection("Mouse")
@@ -79,15 +61,14 @@ namespace YAFE.UI {
                     break;
                 default:
                     list.Add(new HelpSection("Welcome")
-                        .Line(shell ? "Pick a page in the page menu: 2D CPU, 2D GPU or 3D."
-                                    : "Pick a tab at the top: 2D Fractals CPU, 2D Fractals GPU or 3D Fractals GPU."));
+                        .Line("Pick a page in the page menu: 2D CPU, 2D GPU or 3D."));
                     break;
             }
-            if (!touch) list.Add(Touch(page, false, shell));
+            if (!touch) list.Add(Touch(page, false));
             return list;
         }
 
-        // The mouse and trackpad on the 2D pages of the shell ([43] task D).
+        // The mouse and trackpad on the 2D pages ([43] task D).
         static HelpSection ShellMouse(YafePage page) {
             var s = new HelpSection("Mouse and trackpad")
                 .Row("Drag", "Pan")
@@ -117,49 +98,38 @@ namespace YAFE.UI {
 
         // The app keys (Shortcuts.Table). The shell hides its controls with F (U works too) and closes its panels
         // with Esc.
-        static HelpSection Keys(YafePage page, bool shell) {
+        static HelpSection Keys(YafePage page) {
             var s = new HelpSection("Shortcuts");
             foreach (var e in Shortcuts.Table) {
                 if (e.action == UiAction.ResetView && page == YafePage.Gpu3D) { s.Row("R", "Reset the camera"); continue; }
                 string keys = e.action == UiAction.Help && page != YafePage.Gpu3D ? e.label + " or H" : e.label;
                 string text = e.description;
-                if (shell) {
-                    if (e.action == UiAction.ToggleControls) { keys = "F"; text = "Hide all controls (Esc or F shows them again; U also works)"; }
-                    else if (e.action == UiAction.Bookmarks) text = "Open the saved views";
-                    else if (e.action == UiAction.Close) text = "Close the open panel or this help, or show the controls again";
-                }
+                if (e.action == UiAction.ToggleControls) { keys = "F"; text = "Hide all controls (Esc or F shows them again; U also works)"; }
+                else if (e.action == UiAction.Bookmarks) text = "Open the saved views";
+                else if (e.action == UiAction.Close) text = "Close the open panel or this help, or show the controls again";
                 s.Row(keys, text);
             }
-            s.Note(shell ? "The buttons on the screen do the same. Point at a button to see its name."
-                         : "The buttons at the edge of the screen do the same. Point at a button to see its name and key.");
+            s.Note("The buttons on the screen do the same. Point at a button to see its name.");
             return s;
         }
 
-        static HelpSection Touch(YafePage page, bool touch, bool shell) {
+        static HelpSection Touch(YafePage page, bool touch) {
             var s = new HelpSection(touch ? "Touch" : "Touch (touch screens)");
             if (page == YafePage.Gpu3D) {
                 s.Row("Drag", "Orbit the camera around the fractal")
                  .Row("Pinch", "Move closer or further away")
                  .Row("Twist", "Turn around the fractal (two fingers)")
                  .Row("2-finger drag", "Move the camera")
-                 .Row("Double tap", "Reset the camera");
-                if (shell) s.Row("Tap", "Show or hide the controls");
-            } else if (shell) {
-                s.Row("Drag", "Pan")
-                 .Row("Pinch", "Zoom around the point between your fingers")
-                 .Row("Double tap", "Zoom in at that point")
-                 .Row("Hold", "On the Mandelbrot set: pick the Julia constant c; keep the finger down and drag to move it")
-                 .Row("Tap", "Show or hide the controls")
-                 .Note("On a phone one view fills the screen; the small view in the corner shows the other set. Tap it to swap the views.");
+                 .Row("Double tap", "Reset the camera")
+                 .Row("Tap", "Show or hide the controls");
                 return s;
-            } else {
-                s.Row("Drag", "Pan")
-                 .Row("Pinch", "Zoom around the point between your fingers")
-                 .Row("Double tap", "Zoom in at that point")
-                 .Row("Tap", "On the Mandelbrot set: pick the Julia constant c")
-                 .Note("In portrait the Mandelbrot | Julia switch shows one view at a time; the Julia button flashes when c changes.");
             }
-            if (!shell) s.Note("Long-press a button to see its name.");
+            s.Row("Drag", "Pan")
+             .Row("Pinch", "Zoom around the point between your fingers")
+             .Row("Double tap", "Zoom in at that point")
+             .Row("Hold", "On the Mandelbrot set: pick the Julia constant c; keep the finger down and drag to move it")
+             .Row("Tap", "Show or hide the controls")
+             .Note("On a phone one view fills the screen; the small view in the corner shows the other set. Tap it to swap the views.");
             return s;
         }
     }
