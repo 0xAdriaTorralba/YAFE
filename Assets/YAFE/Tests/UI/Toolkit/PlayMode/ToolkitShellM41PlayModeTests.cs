@@ -197,7 +197,8 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             public Vector2 scroll;
             public override int TouchCount { get { return 0; } }
             public override bool MousePresent { get { return true; } }
-            public override Vector2 MousePosition { get { return new Vector2(Screen.width * 0.25f, Screen.height * 0.5f); } }
+            public Vector2? position;
+            public override Vector2 MousePosition { get { return position ?? new Vector2(Screen.width * 0.25f, Screen.height * 0.5f); } }
             public override Vector2 MouseScrollDelta { get { return scroll; } }
             public override bool GetMouseButtonDown(int button) { return false; }
             public override bool GetMouseButton(int button) { return false; }
@@ -238,6 +239,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             try {
                 GestureInputSource.Current = input;
                 SetField(view, "pointerInside", true);
+                input.position = ScreenAt(view, 0.5f, 0.5f);   // the shell wheel needs the pointer on the view ([43] task D)
                 // The widest window (half size MaxZoomNow / 2, [43] G2): a step out is past the limit.
                 var cam = view.GetComponent(AppType("CameraMovementController"));
                 double widest = 0.5 * (double)Get(cam, "MaxZoomNow");
@@ -246,6 +248,8 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 yield return null;
                 double hx = ((ViewWindow)target.GetType().GetMethod("GetWindow").Invoke(target, null)).hx;
                 Assert.AreEqual(widest, hx, 1e-6, "the GPU view is zoomed out fully");
+                // The shell wheel zooms from the window on screen: wait until the smooth movement reaches it ([43] task D).
+                yield return WaitFor(() => Math.Abs(((ViewWindow)target.GetType().GetMethod("GetDisplayedWindow").Invoke(target, null)).hx - widest) < 1e-4 * widest, 10f, "the GPU view shows the widest window");
                 input.scroll = new Vector2(0f, -1f);
                 yield return Frames(3);
                 Assert.AreEqual(1, told, "three wheel steps out at the limit tell it once");

@@ -118,6 +118,14 @@ namespace YAFE.Input {
     //  - mouse wheel / trackpad scroll on CPU views: zoom around the pointer (GPU views keep their own wheel zoom)
     //  - middle mouse drag: pan
     // Existing mouse and keyboard controls stay in InterfaceController / CameraMovementController.
+    // With the shell, the mouse and trackpad ([43] task D) on both 2D pages, the Mandelbrot and the Julia view:
+    //  - left drag: pan (the image follows the pointer; it glides on after a quick release, like touch)
+    //  - click on the Mandelbrot view: pick the Julia constant there; press and hold, then drag: move it
+    //  - wheel: zoom around the pointer, x1.2 per notch; trackpad scroll in proportion; trackpad pinch (ctrl+wheel)
+    //    zooms smoothly (YAFE.UI.Toolkit.BrowserWheel, the same on the CPU and GPU pages)
+    //  - middle drag: pan; the right button keeps its old meaning. Nothing starts on a shell control (ShellPointer).
+    // InterfaceController, InterfaceControllerGPU and CameraMovementController skip their left-button and wheel code
+    // while the shell is on.
     //
     // CPU views redraw once per change. While a gesture runs they show a preview: copies of earlier images ("layers"),
     // moved and scaled inside a clipped child of the view. The view RectTransform itself never moves, so pointer
@@ -281,6 +289,7 @@ namespace YAFE.Input {
             lastPos.Clear();
             pointerInside = false;
             middleDragging = false;
+            leftDown = leftPanning = false;
         }
 
         void OnDestroy() {
@@ -361,6 +370,7 @@ namespace YAFE.Input {
             seenLastFrame.Clear();
             pointerInside = false;
             middleDragging = false;
+            leftDown = leftPanning = false;
             wheelIdleTime = 0f;
         }
 
@@ -537,8 +547,8 @@ namespace YAFE.Input {
             if (!src.MousePresent) return;
             Vector2 mouse = src.MousePosition;
 
-            // Middle button drag pans (left and right buttons keep their original meaning).
-            if (src.GetMouseButtonDown(2) && pointerInside) {
+            // Middle button drag pans (without the shell, left and right buttons keep their original meaning).
+            if (src.GetMouseButtonDown(2) && pointerInside && !leftDown && !(Shell && YAFE.UI.Toolkit.ShellPointer.IsOver(mouse))) {
                 // Commit a pending wheel zoom first, so it is not lost.
                 if (gestureActive) EndGesture(true);
                 middleDragging = true;
@@ -557,6 +567,8 @@ namespace YAFE.Input {
                 }
                 return;
             }
+
+            if (Shell) { HandleShellPointer(src, mouse); return; }
 
             // GPU views zoom with the wheel in CameraMovementController. Here only the zoom limit is told: a wheel step
             // that the limit would stop ([43] M4.1 haptics).
@@ -582,6 +594,97 @@ namespace YAFE.Input {
                     wheelIdleTime += Time.unscaledDeltaTime;
                     if (wheelIdleTime >= wheelCommitDelay) EndGesture(true);
                 }
+            }
+        }
+
+        // ---- shell: mouse and trackpad ([43] task D) ----
+
+        private bool leftDown, leftPanning;
+        private float leftDownTime, leftTravel;
+        private Vector2 leftDownPos, leftLastPos, leftPanFrom;
+        public bool IsLeftPanning { get { return leftPanning; } }
+
+        // A click moves at most this many pixels (6 at 96 dpi).
+        static float MouseSlop { get { return 6f * Mathf.Max(1f, Screen.dpi / 96f); } }
+
+        // The pointer is over this view and not over a control of the shell or another uGUI element.
+        bool PointerOnView(Vector2 screen) {
+            return Contains(screen) && !YAFE.UI.Toolkit.ShellPointer.IsOver(screen) && IsTopmostAt(screen);
+        }
+
+        void HandleShellPointer(GestureInputSource src, Vector2 mouse) {
+            float now = Time.unscaledTime;
+            if (!leftDown && src.GetMouseButtonDown(0) && PointerOnView(mouse)) {
+                if (gliding) StopGlide();
+                if (gestureActive) EndGesture(true);   // a wheel zoom that waits for its commit
+                leftDown = true;
+                leftPanning = false;
+                seedHold = false;
+                leftDownTime = now;
+                leftTravel = 0f;
+                leftDownPos = leftLastPos = leftPanFrom = mouse;
+                BeginGesture();
+            }
+            if (leftDown) {
+                if (src.GetMouseButton(0)) {
+                    leftTravel += (mouse - leftLastPos).magnitude;
+                    leftLastPos = mouse;
+                    if (!seedHold && !leftPanning && target.IsMandelbrot
+                        && YAFE.UI.Toolkit.Hold.IsHold(now - leftDownTime, leftTravel, MouseSlop)) {
+                        // Press and hold: the seed follows the pointer from now on (as the touch hold).
+                        seedHold = true;
+                        holdFingerPos = mouse;
+                        PickSeedAt(mouse, true);
+                        SeedHoldStarted?.Invoke();
+                    }
+                    if (seedHold) {
+                        holdFingerPos = mouse;
+                        PickSeedAt(mouse, false);
+                    } else if (leftPanning || leftTravel > MouseSlop) {
+                        // The image follows the pointer from the press point (1:1).
+                        leftPanning = true;
+                        Vector2 d = ToUV(mouse) - ToUV(leftPanFrom);
+                        leftPanFrom = mouse;
+                        inertia.Track(d, now);
+                        currentWindow = target.ClampWindow(GestureMath.PanBy(currentWindow, d.x, d.y));
+                        Show(currentWindow);
+                    }
+                } else {
+                    leftDown = false;
+                    if (seedHold) {
+                        seedHold = false;
+                        PickSeedAt(holdFingerPos, true);
+                        EndGesture(false);
+                        SeedPicked?.Invoke(this);
+                    } else if (leftPanning) {
+                        leftPanning = false;
+                        Vector2 v = inertia.Release(now, 4f);
+                        if (v.magnitude > 0.15f) gliding = true;
+                        else EndGesture(true);
+                    } else {
+                        // A click: on the Mandelbrot view it picks the Julia constant at the press point.
+                        EndGesture(false);
+                        if (target.IsMandelbrot) {
+                            PickSeedAt(leftDownPos, true);
+                            SeedPicked?.Invoke(this);
+                        }
+                    }
+                }
+                return;
+            }
+
+            // Wheel, trackpad scroll and pinch: zoom around the pointer.
+            double log = YAFE.UI.Toolkit.BrowserWheel.LogFactorThisFrame;
+            if (Math.Abs(log) > 1e-6 && PointerOnView(mouse)) {
+                if (gliding) StopGlide();
+                if (!gestureActive) BeginGesture();
+                Vector2 uv = ToUV(mouse);
+                currentWindow = ClampZoom(currentWindow, GestureMath.ZoomAbout(currentWindow, YAFE.UI.Toolkit.PointerWheel.Factor(log), uv.x, uv.y));
+                Show(currentWindow);
+                wheelIdleTime = 0f;
+            } else if (gestureActive && !gliding) {
+                wheelIdleTime += Time.unscaledDeltaTime;
+                if (wheelIdleTime >= wheelCommitDelay) EndGesture(true);
             }
         }
 

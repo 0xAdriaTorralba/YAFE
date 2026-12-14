@@ -257,3 +257,36 @@ Task C, a margin at the limit (open choice 1 of the G2 report):
   from the start view (centre 0) the whole set, also the thin tip at x -2, has a margin of 0.25. The whole set fits
   for a view centre between x -1.78 and 0.25. The task A notes above give the limit as 4; it is now 4.5.
 - The CPU page keeps half size 2 (open choice 2 of the G2 report stays open).
+
+## Task D: the mouse and the trackpad on desktop (2026-12-14)
+
+Adrià: pan and zoom with the mouse on desktop. Only in the shell; `?ui=ugui` keeps the old controls.
+
+On both 2D pages (CPU and GPU), on the Mandelbrot and the Julia view, in every view mode
+(`FractalGestureInput.HandleShellPointer`):
+
+- Left drag pans 1:1 (the point under the pointer stays under it). A release while the pointer moves glides, as on
+  touch (`ShellLayout.Inertia`: no glide after a rest of 80 ms).
+- A click (the pointer moves at most 6 px at 96 dpi) on the Mandelbrot view picks the Julia constant under the
+  pointer at once. Press and hold (`Hold.HoldSeconds`, 0.35 s, the same as touch), then drag: the constant follows
+  the pointer.
+- The wheel zooms around the pointer, x1.2 per notch of 120 px, the same on CPU and GPU (`PointerWheel`). Trackpad
+  scroll zooms in proportion to the pixels. The trackpad pinch (the browser sends it as ctrl+wheel; ctrl+wheel with a
+  mouse is the same) zooms smoothly: e^(-deltaY/100), at most 50 px per event.
+- Middle drag still pans. The right button keeps its old meaning (CPU: zoom).
+- Nothing starts on a press or a wheel over a control of the shell (`ShellPointer.IsOver`) or over another uGUI
+  element.
+
+The browser bridge: Unity's scroll delta has neither the pixels nor the ctrl key, so `YafeToolkit.jslib`
+(`YAFE_TK_WheelTake`) listens for the wheel events on the canvas (capture, not passive; ctrl+wheel calls
+`preventDefault`, so the page does not zoom) and gives the sums of the frame. `BrowserWheel` reads them once per
+frame; in the editor and the apps it reads the Unity scroll delta (one notch per step).
+
+With the shell on, the old mouse controls are off: the continuous left-button seed (`InterfaceController`,
+`InterfaceControllerGPU`, also the left-button orbit on the CPU Julia view; the P key stays) and the GPU wheel of
+`CameraMovementController` (it depends on the frame rate). The help (`HelpTopics`) has a "Mouse and trackpad"
+section for the 2D pages of the shell.
+
+Tests: `ToolkitMouseCoreTests` (EditMode: the wheel math), `MouseOnTheGpuPage` / `MouseOnTheCpuPage` (PlayMode: drag,
+wheel, click, hold-then-drag, the Julia view, nothing over a control), `HelpListsTheMouseOfTheShell`; the browser
+check `uitk-mouse-check` (Chromium and WebKit, desktop).
