@@ -238,11 +238,14 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             try {
                 GestureInputSource.Current = input;
                 SetField(view, "pointerInside", true);
-                // The widest window (half size 1): a step out is past the limit.
-                target.GetType().GetMethod("SetWindow").Invoke(target, new object[] { new ViewWindow(-0.5, 0.0, 1.0, 1.0), true });
+                // The widest window (half size MaxZoomNow / 2, [43] G2): a step out is past the limit.
+                var cam = view.GetComponent(AppType("CameraMovementController"));
+                double widest = 0.5 * (double)Get(cam, "MaxZoomNow");
+                Assert.GreaterOrEqual(widest, 2.0 - 1e-9, "the GPU view zooms out to half size 2 or more");
+                target.GetType().GetMethod("SetWindow").Invoke(target, new object[] { new ViewWindow(-0.5, 0.0, widest, widest), true });
                 yield return null;
                 double hx = ((ViewWindow)target.GetType().GetMethod("GetWindow").Invoke(target, null)).hx;
-                Assert.AreEqual(1.0, hx, 1e-6, "the GPU view is zoomed out fully");
+                Assert.AreEqual(widest, hx, 1e-6, "the GPU view is zoomed out fully");
                 input.scroll = new Vector2(0f, -1f);
                 yield return Frames(3);
                 Assert.AreEqual(1, told, "three wheel steps out at the limit tell it once");

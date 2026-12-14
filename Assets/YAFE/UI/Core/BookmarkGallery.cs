@@ -99,7 +99,8 @@ namespace YAFE.UI {
             return null;
         }
 
-        // True when the GPU 2D page can show the whole window of the place.
+        // True when the place opens on the GPU 2D page. Since [43] G2 the GPU page zooms out to half size 2, but wider
+        // places (the whole Julia sets) still open on the CPU page, as before (GpuMaxHalfSize stays 1).
         public static bool FitsGpu(GalleryPlace place) {
             return place != null && !place.is3D && place.half <= GpuMaxHalfSize;
         }

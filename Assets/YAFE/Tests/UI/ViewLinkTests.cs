@@ -114,7 +114,7 @@ namespace YAFE.Tests.UI {
             Assert.AreEqual(ViewLink.MaxCentre, s.mx);
             Assert.AreEqual(-ViewLink.MaxCentre, s.my);
             Assert.AreEqual(ViewLink.MinHalfSize, s.mz);
-            Assert.AreEqual(ViewLink.MaxHalfSize, s.jz);
+            Assert.AreEqual(ViewLink.MaxZoom, s.jz);
             Assert.AreEqual(-ViewLink.MaxSeed, s.cr);
             Assert.AreEqual(ViewLink.MinIterations, s.iterations);
             Assert.AreEqual(ViewLink.MaxThreshold, s.threshold);
