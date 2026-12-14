@@ -176,12 +176,15 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             PlayerPrefs.SetInt(ToolkitSwitch.PrefKey, 1);
             ToolkitSwitch.Reset();
             try {
-                Assert.IsTrue(ToolkitSwitch.On);
+                Assert.IsTrue(ToolkitSwitch.On, "saved key 1: the shell");
+                PlayerPrefs.SetInt(ToolkitSwitch.PrefKey, 0);
+                ToolkitSwitch.Reset();
+                Assert.IsFalse(ToolkitSwitch.On, "saved key 0: uGUI (the way back in the apps)");
             } finally {
                 PlayerPrefs.DeleteKey(ToolkitSwitch.PrefKey);
                 ToolkitSwitch.Reset();
             }
-            Assert.IsFalse(ToolkitSwitch.On);
+            Assert.AreEqual(ToolkitSwitch.DefaultOn, ToolkitSwitch.On, "no saved key: the default (the shell since G2)");
         }
 
         [UnityTest]

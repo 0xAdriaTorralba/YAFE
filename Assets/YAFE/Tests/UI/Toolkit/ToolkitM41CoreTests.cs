@@ -33,10 +33,12 @@ namespace YAFE.Tests.UI.Toolkit {
         // ---- default switch (gate G2) ----
 
         [Test]
-        public void DefaultSwitchIsStillOff() {
-            Assert.IsFalse(ToolkitSwitch.DefaultOn, "the default stays uGUI until gate G2 is decided");
+        public void DefaultSwitchIsOnSinceG2() {
+            Assert.IsTrue(ToolkitSwitch.DefaultOn, "gate G2: the shell is the default");
             Assert.IsNull(ToolkitSwitch.DefaultOverride);
-            Assert.IsFalse(ToolkitSwitch.Default);
+            Assert.IsTrue(ToolkitSwitch.Default);
+            Assert.IsTrue(ToolkitSwitch.Resolve("https://example.org/yafe/", -1, true, ToolkitSwitch.DefaultOn), "the browser without ui= gets the shell");
+            Assert.IsFalse(ToolkitSwitch.Resolve("https://example.org/yafe/?ui=ugui", -1, true, ToolkitSwitch.DefaultOn), "ui=ugui is the way back");
         }
 
         [Test]

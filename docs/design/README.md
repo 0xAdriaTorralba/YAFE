@@ -18,8 +18,9 @@ The approved direction of the new interface (gate G1, issue 44) and the notes of
 
 ## The switch (phase 2b)
 
-The new shell is off by default. The old uGUI interface does not change when the switch is off. The default is one
-constant, `ToolkitSwitch.DefaultOn` (`Assets/YAFE/UI/Toolkit/Core/ToolkitSwitch.cs`); gate G2 changes it to `true`.
+The new shell is the default since gate G2 (2026-12-14). The old uGUI interface does not change when the switch is
+off, and `ui=ugui` is the way back to it until its removal. The default is one constant, `ToolkitSwitch.DefaultOn`
+(`Assets/YAFE/UI/Toolkit/Core/ToolkitSwitch.cs`), now `true`.
 
 - Browser: add `?ui=tk` (or `ui=tk` in the hash) to the address. `ui=ugui` turns it off, also when `DefaultOn` is
   true. Without `ui` in the address the default decides. The browser ignores the saved key.
@@ -213,3 +214,38 @@ The default stays uGUI (`ToolkitSwitch.DefaultOn = false`).
 - Export and crop: the Screen export is the whole square of the view with any crop (GPU: the render texture of the
   auxiliary camera; CPU: the sprite texture), and the export leaves the crop as it was. A PlayMode test compares the
   Screen export with the shell's crop and with the whole square on the GPU and the CPU page.
+
+## Gate G2 (2026-12-14)
+
+Adrià approved G2 with one change (task A). Two commits, merged and deployed one after the other.
+
+Task A, the GPU 2D zoom-out (commit 1259d8d):
+
+- The GPU page now zooms out until the whole Mandelbrot set (x -2..0.47, y +-1.12) is on screen. At the widest zoom
+  the narrow side of the part on screen is 4 wide, the same as the CPU page (half size 2).
+  `CameraMovementController.MaxZoomNow` is `MaxZoom` (4) over the narrow side of the view crop: 4 without a crop (uGUI,
+  the square view), more in the shell, which shows a crop of the square (desktop 1280x800: 5.0; phone 390x844: 8.66).
+  The GPU `ClampWindow` of `FractalGestureInput` uses the same limit, so the zoom-limit haptic fires there.
+- The start view stays at width 2 (the scene asks for 10; `StartZoom` keeps the old start). The reset button also
+  goes back to width 2.
+- Links: `mz` / `jz` accept up to 16; each page limits the value again (the CPU page to half size 2).
+- The gallery still opens the places wider than half size 1 (the whole Julia sets) on the CPU page.
+- The GPU shaders have no zoom limit of their own: the browser check shows clean images at widths 4, 5 and 8.66.
+- At width 4 the whole set fits for a view centre between x -1.53 and 0. The start centre is 0, the edge of that
+  range: after a full zoom-out the thin tip at x -2 is at the left edge, and a pan or pinch to the right moves the
+  tip off screen. A centred view (x -0.765) shows the whole set with a margin on all sides.
+- Tests: `ToolkitShellG2PlayModeTests` (the limit with the crop on a phone in portrait, on desktop and in Both mode;
+  without the shell; the start view); the browser check `uitk-gpu-zoomout-check` (ui=tk and ui=ugui, desktop and
+  phone: the zoom stops at the limit with the wheel or pinches, and the set is on screen by geometry and by pixels).
+
+Task B, the flip:
+
+- `ToolkitSwitch.DefaultOn = true`. The browser without `ui` in the address and the apps without a saved key open the
+  shell. `?ui=ugui` (or `ui=ugui` in the hash, or the saved key 0 in the apps) opens the uGUI interface. The uGUI views
+  stay in the scene until their removal.
+- `DefaultSwitchIsOnSinceG2` (EditMode) replaces `DefaultSwitchIsStillOff`.
+- The PlayMode tests of the uGUI interface (every test outside `YAFE.Tests.UI.Toolkit`) keep uGUI: `OldTestsUseUgui`
+  (a test-run callback in the shell PlayMode tests) sets `ToolkitSwitch.Override = false` before each of them and
+  clears it after. It goes away with the uGUI interface.
+- The ui=tk checks take `TK_NO_UI=1` to open the addresses without `ui=tk`: one run with it proves that the default
+  is the shell.

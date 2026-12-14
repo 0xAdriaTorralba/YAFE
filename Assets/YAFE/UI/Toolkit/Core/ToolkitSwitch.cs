@@ -5,7 +5,7 @@ using UnityEngine;
 namespace YAFE.UI.Toolkit {
 
     // The switch between the uGUI interface and the UI Toolkit shell ([43] phase 2b). DefaultOn is the interface when
-    // nothing names one (gate G2 changes it to true).
+    // nothing names one: the shell since gate G2 (2026-12-14). "ui=ugui" is the way back to the old interface.
     //  - Browser build: the address names it, as a query or hash value: "?ui=tk" or "#...&ui=tk". "ui=ugui" turns it
     //    off, also when DefaultOn is true (the old browser checks pin it). The browser build ignores the saved key, so
     //    a visit with "ui=tk" never changes the next visit. Without "ui" in the address: DefaultOn.
@@ -14,8 +14,8 @@ namespace YAFE.UI.Toolkit {
     // The value is read once per app start (the scene is built for one interface).
     public static class ToolkitSwitch {
 
-        // Gate G2: the one place that makes the shell the default. Keep false until gate G2 is decided.
-        public const bool DefaultOn = false;
+        // Gate G2 (decided 2026-12-14): the one place that makes the shell the default.
+        public const bool DefaultOn = true;
 
         // Tests: replaces DefaultOn (null = DefaultOn).
         public static bool? DefaultOverride { get; set; }
