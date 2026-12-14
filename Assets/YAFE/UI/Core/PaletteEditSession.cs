@@ -7,7 +7,7 @@ namespace YAFE.UI {
 
     /// <summary>
     /// The state of the colour palette editor, without its controls: the palette that is edited (a copy; the store
-    /// changes only at Save), the selected colour stop and the status line. PaletteEditor shows this state and calls
+    /// changes only at Save), the selected colour stop and the status line. The shell editor (ToolkitShellPalette) shows this state and calls
     /// these methods.
     ///
     /// An action that would lose changes that are not saved (another palette, a new palette, close) and the delete of

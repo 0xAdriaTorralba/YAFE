@@ -80,12 +80,12 @@ namespace YAFE.UI {
             }
         }
 
-        // Original controls replaced by the options panel.
+        // Original controls replaced by the shell options. They stay as hidden data holders of the engine scripts.
         public static IEnumerable<string> HiddenOriginals(YafePage page) {
             switch (page) {
                 case YafePage.Cpu2D:
                 case YafePage.Gpu2D:
-                    return new[] { "Page Area", "Tab Area" };
+                    return new[] { "Page Area" };
                 case YafePage.Gpu3D:
                     return new[] { "Preferences Area" };
                 default:

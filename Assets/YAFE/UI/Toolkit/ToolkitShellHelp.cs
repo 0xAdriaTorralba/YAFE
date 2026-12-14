@@ -7,8 +7,7 @@ namespace YAFE.UI.Toolkit {
     // The help of the shell ([43] phase 2b M4): the touch gestures, the mouse and the keys of the page (HelpTopics, the
     // shell texts). Phones: the large bottom sheet (side panel in landscape) with the title "Help". iPad and desktop: a
     // card in the middle of the screen. The help button (nav bar, left island), F1 and H (not on the 3D page, where H
-    // is the shadows key) open and close it; Esc and the close button close it. The uGUI help overlay never opens while
-    // the shell is on (ResponsiveLayout.ToggleHelp comes here).
+    // is the shadows key) open and close it; Esc and the close button close it.
     public partial class ToolkitShell {
 
         VisualElement helpCard, helpHead, helpButtonRegular;
@@ -62,7 +61,7 @@ namespace YAFE.UI.Toolkit {
             helpScroll.Clear();
             helpHaptics = null;
             int n = 0;
-            foreach (var s in HelpTopics.Sections(Page, Touch, true)) {
+            foreach (var s in HelpTopics.Sections(Page, Touch)) {
                 var cap = Tk.Text(s.title.ToUpperInvariant(), "tk-help-sec");
                 cap.name = "Tk Help Section " + s.title;
                 if (n++ == 0) cap.style.marginTop = 4f;

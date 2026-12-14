@@ -1,58 +1,23 @@
-﻿using System.Collections;
-using System.Collections.Generic;
-using UnityEngine;
-using UnityEngine.UI;
-using System;
+﻿using System;
 
-public class LogsController : MonoBehaviour
+// The newest status message of the app (render started or finished, input errors, links, bookmarks). The UI Toolkit
+// shell shows it as a toast (YAFE.UI.Toolkit.ToolkitShell). It used to write a log panel of the uGUI pages; that panel
+// is removed with the uGUI interface ([43] task E).
+public static class LogsController
 {
-    private static Text textLogs;
-
-    private static Queue<string> logs;
-    private static LogsController instance;
-
-    // The newest message, for the status bar of the redesigned UI (YAFE.UI.ResponsiveLayout).
     public static string LastMessage { get; private set; } = "";
     public static string LastColour { get; private set; } = "";
     public static int Count { get; private set; }
     public static event Action<string, string> Logged;
 
-    void Awake(){
-        instance = this;
-    }
-
-    void OnEnable(){
-        instance = this;
-    }
-
-    public static void UpdateLogs(string[] newLogs, String color){
-        if (logs == null){
-            logs = new Queue<string>();
+    // Only the first message counts (the callers send one).
+    public static void UpdateLogs(string[] newLogs, string color){
+        if (newLogs == null || newLogs.Length == 0 || newLogs[0] == null){
+            return;
         }
-        textLogs = GameObject.FindGameObjectWithTag("TextLogs").GetComponent<Text>();
-        instance.StartCoroutine(DisplayNextLog(newLogs, color));
-    }
-
-    private static IEnumerator DisplayNextLog(string[] newLogs, String color){
-        yield return new WaitForEndOfFrame();
-
-        logs.Clear();
-        foreach(string log in newLogs){
-            logs.Enqueue(log);
-        }
-
-        if (logs.Count == 0){
-            yield break;
-        }
-        DateTime date = DateTime.Now;
-        string newLog = logs.Dequeue();
-        LastMessage = newLog;
-        LastColour = color;
+        LastMessage = newLogs[0];
+        LastColour = color ?? "";
         Count++;
-        if (Logged != null) Logged(newLog, color);
-        // Status colours of the UI tokens (YAFE.UI.UIStyle.LogColour) instead of pure green, orange and red.
-        newLog = "<color=" + YAFE.UI.ColorMath.ToHex(YAFE.UI.UIStyle.LogColour(color)) + ">" + '<' + DateTime.Now.ToString("HH:mm:ss") + "> " + newLog + "</color>";
-        string[] currentLogs = textLogs.text.Split('\n', (char) StringSplitOptions.RemoveEmptyEntries);
-        textLogs.text = currentLogs[1] + '\n' + currentLogs[2] + '\n' + currentLogs[3] + '\n' + currentLogs[4] + '\n' + newLog;
+        Logged?.Invoke(LastMessage, LastColour);
     }
 }

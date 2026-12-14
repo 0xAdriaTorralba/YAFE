@@ -28,16 +28,12 @@ namespace YAFE.UI {
         }
 
         IEnumerator Start() {
-            // TabGroupMain shows the welcome page in its Start; select the saved tab after that.
+            // Select the saved page after the first frames (the shell and a link may choose first).
             yield return null;
             yield return null;
             // A shared link in the URL selects its own tab (ViewLinkController).
             int tab = ViewLinkController.StartupLink != null ? 0 : PlayerPrefs.GetInt(PrefTab, 0);
-            var group = FindFirstObjectByType<TabGroupMain>();
-            if (group != null && tab >= 1 && tab <= 3 && group.tabButtons != null) {
-                var buttons = group.tabButtons.OrderBy(b => b.transform.GetSiblingIndex()).ToList();
-                if (tab - 1 < buttons.Count && group.selectedTab != buttons[tab - 1]) group.OnTabSelected(buttons[tab - 1]);
-            }
+            if (tab >= 1 && tab <= 3) PageSwitcher.SelectPage((YafePage)tab);
             tabRestored = true;
         }
 

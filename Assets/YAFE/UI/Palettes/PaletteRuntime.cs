@@ -18,7 +18,7 @@ namespace YAFE.UI {
     //    FractalCatalog.SetCustomPalettes (palette texture). Both pages show a palette with the same colours when the
     //    GPU palette options have their first values (offset 0, density 0.03, no cycling).
     //  - The palettes are in the colormap choice of both 2D pages, after the built-in maps.
-    //  - The row "Edit palettes..." in the options panel of both 2D pages opens the editor (PaletteEditor).
+    //  - The row "Edit palettes..." in the options panel of both 2D pages opens the editor of the shell (ShellEditor).
     //  - Shared-view links: see PrepareLink.
     public static class PaletteRuntime {
 
@@ -51,7 +51,7 @@ namespace YAFE.UI {
                     var p = page;
                     OptionsPanelRegistry.Register(p, root => Options.Button("palettes:edit", EditRowLabel, () => {
                         var shell = ShellEditor;
-                        if (shell == null || !shell.Open(p)) PaletteEditor.Open(p);
+                        if (shell != null) shell.Open(p);
                     }));
                 }
             }
@@ -68,7 +68,7 @@ namespace YAFE.UI {
         }
 
         static void OnSceneLoaded(Scene scene, LoadSceneMode mode) {
-            if (UnityEngine.Object.FindFirstObjectByType<TabGroupMain>(FindObjectsInactive.Include) == null) return;   // only the app scene
+            if (PageSwitcher.Find() == null) return;   // only the app scene
             // The saved palettes decide (a test, or another tab of the browser, can have changed them).
             PaletteStore.Instance.Load();
             Push(null, null);
@@ -264,11 +264,11 @@ namespace YAFE.UI {
         }
     }
 
-    // A palette editor other than the uGUI PaletteEditor (the UI Toolkit shell): PaletteRuntime.ShellEditor.
+    // The palette editor of the UI Toolkit shell: PaletteRuntime.ShellEditor.
     public interface IPaletteEditorView {
         bool IsOpen { get; }
         PaletteEditSession Session { get; }
-        // Opens the editor for the page; false when it cannot (the uGUI editor opens then).
+        // Opens the editor for the page; false when it cannot.
         bool Open(YafePage page);
         // The browser file input: "F<name>\n<text>" or "E<message>".
         void OnBrowserFile(string payload);
@@ -281,9 +281,7 @@ namespace YAFE.UI {
         // Browser file input (YAFEPaletteFiles.jslib): "F<name>\n<text>" or "E<message>".
         public void OnPaletteFile(string payload) {
             var shell = PaletteRuntime.ShellEditor;
-            if (shell != null && shell.Session != null) { shell.OnBrowserFile(payload); return; }
-            var editor = PaletteEditor.Instance;
-            if (editor != null) editor.OnBrowserFile(payload);
+            if (shell != null && shell.Session != null) shell.OnBrowserFile(payload);
         }
 
         // ---- hooks of the browser check ----
@@ -297,13 +295,11 @@ namespace YAFE.UI {
             sb.Append(" palettes=").Append(string.Join("|", store.Names().ToArray()));
             sb.Append(" page=").Append(page);
             sb.Append(" colormap=").Append(PaletteRuntime.ColormapOf(page) ?? "-");
-            var editor = PaletteEditor.Instance;
             var shell = PaletteRuntime.ShellEditor;
-            bool shellOpen = shell != null && shell.IsOpen && shell.Session != null;
-            bool open = shellOpen || (editor != null && editor.IsOpen);
+            bool open = shell != null && shell.IsOpen && shell.Session != null;
             sb.Append(" editor=").Append(open ? "open" : "closed");
             if (open) {
-                var s = shellOpen ? shell.Session : editor.Session;
+                var s = shell.Session;
                 sb.Append(" working=").Append(s.Working.name).Append(" stops=").Append(s.Working.Count)
                   .Append(" selected=").Append(s.Selected)
                   .Append(" position=").Append(PaletteCodec.PositionText(s.SelectedStop.position))

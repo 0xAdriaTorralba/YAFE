@@ -48,7 +48,7 @@ namespace YAFE.UI {
 
         static void OnSceneLoaded(Scene scene, LoadSceneMode mode) {
             if (Instance != null) return;
-            if (FindFirstObjectByType<TabGroupMain>(FindObjectsInactive.Include) == null) return; // only the app scene
+            if (PageSwitcher.Find() == null) return; // only the app scene
             RegisterRows();
             new GameObject(ObjectName).AddComponent<ViewLinkController>();
         }
@@ -111,7 +111,7 @@ namespace YAFE.UI {
         public IEnumerator Apply(ViewLinkState link) {
             Applying = true;
             var page = (YafePage)link.page;
-            // TabGroupMain shows the welcome page in its Start; select the tab after that.
+            // Wait a few frames after the scene start, then select the page of the link.
             yield return null;
             yield return null;
             yield return null;
@@ -162,8 +162,6 @@ namespace YAFE.UI {
                 else if (page == YafePage.Gpu2D) ApplyGpuViews(link);
                 else ApplyCamera(link, root);
                 if (link.Is2D) {
-                    var segmented = layout.ViewSwitchFor(page);
-                    if (segmented != null) segmented.Select(link.juliaView ? ViewChoice.Julia : ViewChoice.Mandelbrot, false);
                     var shell = YAFE.UI.Toolkit.ToolkitShell.Instance;
                     if (shell != null) shell.ApplyLinkView(link.juliaView);
                 }
@@ -183,10 +181,7 @@ namespace YAFE.UI {
         }
 
         static void SelectTab(int tab) {
-            var group = FindFirstObjectByType<TabGroupMain>();
-            if (group == null || group.tabButtons == null) return;
-            var buttons = group.tabButtons.OrderBy(b => b.transform.GetSiblingIndex()).ToList();
-            if (tab >= 1 && tab - 1 < buttons.Count && group.selectedTab != buttons[tab - 1]) group.OnTabSelected(buttons[tab - 1]);
+            if (tab >= 1 && tab <= 3) PageSwitcher.SelectPage((YafePage)tab);
         }
 
         static void ApplyDropdowns(ViewLinkState s, Transform root) {
@@ -314,9 +309,8 @@ namespace YAFE.UI {
                 s.iterations = SliderValue(root, "Max Iterations Slider");
                 s.threshold = SliderValue(root, "Threshold Slider");
                 s.degree = SliderValue(root, "Degree Slider");
-                var segmented = layout.ViewSwitchFor(page);
                 var shell = YAFE.UI.Toolkit.ToolkitShell.Instance;
-                s.juliaView = shell != null ? shell.JuliaShown : segmented != null && segmented.Choice == ViewChoice.Julia;
+                s.juliaView = shell != null && shell.JuliaShown;
                 if (page == YafePage.Cpu2D) ReadCpuViews(s); else ReadGpuViews(s);
             } else {
                 s.type3D = Caption(root, "Type Dropdown");
@@ -401,12 +395,9 @@ namespace YAFE.UI {
             }
         }
 
-        // The log line of the page. A page without a log line (the 3D page) shows the message in its readout chip.
+        // The message line (LogsController): the shell shows it as a toast.
         static void Log(string message, string color) {
-            var layout = ResponsiveLayout.Instance;
-            if (layout != null && layout.Notify(message, color)) return;
-            try { LogsController.UpdateLogs(new[] { message }, color); }
-            catch (Exception) { Debug.Log("[ViewLink] " + message + " (this page has no log line)"); }
+            LogsController.UpdateLogs(new[] { message }, color);
         }
     }
 }

@@ -278,7 +278,7 @@ namespace YAFE.UI.Toolkit {
         // The picture of a place (Resources/YAFEBookmarks/<id>.bytes, a JPG file).
         static Texture2D PlacePicture(string id) {
             if (placePictures.TryGetValue(id, out var t) && t != null) return t;
-            var asset = Resources.Load<TextAsset>(BookmarkOverlay.GalleryResources + id);
+            var asset = Resources.Load<TextAsset>(BookmarkResources.Gallery + id);
             t = asset != null ? BookmarkThumbnails.Decode(asset.bytes) : null;
             if (t != null) placePictures[id] = t;
             return t;
@@ -427,13 +427,13 @@ namespace YAFE.UI.Toolkit {
             public bool IsOpen { get { return shell != null && shell.dialog.IsOpen; } }
             public bool ListOpen { get { return shell != null && shell.LibraryShown && shell.Section != LibrarySection.Palettes; } }
             public bool ListIsModal { get { return false; } }
-            public BookmarkOverlay.Tab CurrentTab { get { return shell != null && shell.Section == LibrarySection.Gallery ? BookmarkOverlay.Tab.Gallery : BookmarkOverlay.Tab.Mine; } }
+            public BookmarkTab CurrentTab { get { return shell != null && shell.Section == LibrarySection.Gallery ? BookmarkTab.Gallery : BookmarkTab.Mine; } }
             public int RowCount { get { return shell != null ? shell.LibraryRowCount : 0; } }
             public IBookmarkDialogView Dialog { get { return shell.dialog; } }
             public event Action Closed;
 
-            public void ShowList(BookmarkOverlay.Tab tab, BookmarkStore store) {
-                shell.OpenLibrary(tab == BookmarkOverlay.Tab.Gallery ? LibrarySection.Gallery : LibrarySection.Saved);
+            public void ShowList(BookmarkTab tab, BookmarkStore store) {
+                shell.OpenLibrary(tab == BookmarkTab.Gallery ? LibrarySection.Gallery : LibrarySection.Saved);
             }
 
             public void ShowDialog(BookmarkDialogRequest request) { shell.dialog.Show(request); }
@@ -561,12 +561,12 @@ namespace YAFE.UI.Toolkit {
                 Place();
                 // With a keyboard the name field takes the focus (the first key replaces the proposed name). A device with
                 // a keyboard on the screen or the browser prompt does not.
-                focusPending = r.input && !prompt && !BookmarkDialog.DeviceHasScreenKeyboard();
+                focusPending = r.input && !prompt && !BookmarkResources.DeviceHasScreenKeyboard();
                 if (focusPending) field.schedule.Execute(FocusField);
                 Debug.Log("[Toolkit] dialog " + title.text);
             }
 
-            bool KeyboardMode { get { return request != null && request.input && Prompt == null && !BookmarkDialog.DeviceHasScreenKeyboard(); } }
+            bool KeyboardMode { get { return request != null && request.input && Prompt == null && !BookmarkResources.DeviceHasScreenKeyboard(); } }
 
             void Refocus() {
                 if (!KeyboardMode) return;
