@@ -95,8 +95,11 @@ namespace YAFE.Input {
             double h = 0.5 * camera.GetDisplayedZoom();
             return new ViewWindow(-camera.GetDisplayedPositionX(), -camera.GetDisplayedPositionY(), h, h);
         }
-        // Same limits as CameraMovementController.Clamp (zoom MinZoom..2 = half size MinZoom/2..1; centre +-2).
-        public ViewWindow ClampWindow(ViewWindow w) { return GestureMath.ClampWindow(w, 0.5 * camera.MinZoom, 1.0, 2.0); }
+        // Same limits as CameraMovementController.Clamp (zoom MinZoom..MaxZoomNow = half size MinZoom/2..MaxZoomNow/2;
+        // centre +-2). Without a crop MaxZoomNow is 4, so the half size goes up to 2, the same as the CPU page.
+        public ViewWindow ClampWindow(ViewWindow w) {
+            return GestureMath.ClampWindow(w, 0.5 * camera.MinZoom, 0.5 * camera.MaxZoomNow, 2.0);
+        }
         public bool RenderFinished { get { return true; } }
         public Texture CurrentTexture { get { return null; } }
         public int RenderSerial { get { return 0; } }

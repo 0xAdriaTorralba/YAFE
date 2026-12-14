@@ -22,6 +22,14 @@ public class CameraMovementController : MonoBehaviour
     public const double MinZoomFloat = 5e-6;
     private double minZoom = MinZoomFloat;
 
+    // The zoom value is the width of the square view. At the widest zoom the narrow side of the part on screen is
+    // MaxZoom wide (the same as the CPU page, half size 2): that shows the whole Mandelbrot set (x -2..0.47,
+    // y +-1.12) ([43] G2). The UI Toolkit shell shows a crop of the square (RawImage.uvRect, YAFE.UI.ViewCrop), so
+    // there the square can be wider; without a crop the limit is MaxZoom. The start view stays at width 2.
+    public const double MaxZoom = 4.0;
+    public const double StartZoom = 2.0;
+    private RawImage view;
+
     private double smoothScale;
     private double newX, newY, smoothX, smoothY;
 
@@ -29,6 +37,9 @@ public class CameraMovementController : MonoBehaviour
     private Action<double, double> pushPosition;
 
     void Awake(){
+        // The scene asks for a larger zoom; before the limit was MaxZoom it gave the start view width 2. Keep that.
+        if (scale > StartZoom) scale = StartZoom;
+        view = GetComponent<RawImage>();
         fractal = GetComponent<FractalGPU>();
         coordinatesListener = GetComponent<CoordinatesListener>();
         if (fractal != null){
@@ -49,6 +60,16 @@ public class CameraMovementController : MonoBehaviour
     }
 
     public double MinZoom { get { return minZoom; } }
+
+    // The widest zoom now: MaxZoom over the narrow side of the crop on screen (MaxZoom without a crop).
+    public double MaxZoomNow {
+        get {
+            if (view == null) return MaxZoom;
+            Rect c = view.uvRect;
+            double side = Math.Min(c.width, c.height);
+            return side > 0.05 && side < 1.0 ? MaxZoom / side : MaxZoom;
+        }
+    }
 
     private void HandleInputs(){
 
@@ -109,7 +130,7 @@ public class CameraMovementController : MonoBehaviour
     private void Clamp(){
         newX = Math.Max(-2.0, Math.Min(2.0, newX));
         newY = Math.Max(-2.0, Math.Min(2.0, newY));
-        scale = Math.Max(minZoom, Math.Min(2.0, scale));
+        scale = Math.Max(minZoom, Math.Min(MaxZoomNow, scale));
     }
 
     public void SetZoom(double zoom){

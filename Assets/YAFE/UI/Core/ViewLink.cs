@@ -41,8 +41,10 @@ namespace YAFE.UI {
     public static class ViewLink {
         public const int Version = 1;
 
-        // Same limits as InterfaceController.SetViewWindow and CameraMovementController.
-        public const double MinHalfSize = 4e-13, MaxHalfSize = 2.0, MaxCentre = 2.0, MaxSeed = 4.0;
+        // Same limits as InterfaceController.SetViewWindow and CameraMovementController. mz / jz is the CPU half size
+        // (the CPU page limits it to 2) or the width of the square GPU view (4, or more when the UI Toolkit shell
+        // crops the square: CameraMovementController.MaxZoomNow). Each page limits the value again when it opens it.
+        public const double MinHalfSize = 4e-13, MaxZoom = 16.0, MaxCentre = 2.0, MaxSeed = 4.0;
         public const int MinIterations = 10, MaxIterations = 10000, MinThreshold = 2, MaxThreshold = 100,
                          MinDegree = 1, MaxDegree = 16;
         public const float MaxCameraDistance = 100f;
@@ -96,10 +98,10 @@ namespace YAFE.UI {
                 s.juliaView = map.TryGetValue("w", out var w) && w == "j";
                 s.mx = Num(map, "mx", -MaxCentre, MaxCentre);
                 s.my = Num(map, "my", -MaxCentre, MaxCentre);
-                s.mz = Num(map, "mz", MinHalfSize, MaxHalfSize);
+                s.mz = Num(map, "mz", MinHalfSize, MaxZoom);
                 s.jx = Num(map, "jx", -MaxCentre, MaxCentre);
                 s.jy = Num(map, "jy", -MaxCentre, MaxCentre);
-                s.jz = Num(map, "jz", MinHalfSize, MaxHalfSize);
+                s.jz = Num(map, "jz", MinHalfSize, MaxZoom);
                 s.cr = Num(map, "cr", -MaxSeed, MaxSeed);
                 s.ci = Num(map, "ci", -MaxSeed, MaxSeed);
                 s.family = Text(map, "fam");

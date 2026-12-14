@@ -67,7 +67,7 @@ namespace YAFE.Tests.UI {
 
         [Test]
         public void AWindowThatDoesNotFitTheGpuPageOpensOnTheCpuPage() {
-            // The GPU page draws centre +- zoom / 2 and limits the zoom value to 2.
+            // The GPU page draws centre +- zoom / 2; places wider than GpuMaxHalfSize open on the CPU page.
             var rabbit = BookmarkGallery.Find("douady-rabbit");
             Assert.Greater(rabbit.half, BookmarkGallery.GpuMaxHalfSize);
             Assert.IsFalse(BookmarkGallery.FitsGpu(rabbit));
