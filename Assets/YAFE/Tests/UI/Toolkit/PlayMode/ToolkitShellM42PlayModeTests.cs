@@ -11,8 +11,8 @@ using YAFE.UI.Toolkit;
 namespace YAFE.Tests.UI.Toolkit.PlayMode {
 
     // Milestone 4.2 of the UI Toolkit shell ([43] phase 2b): the 3D export tells ExportListener.Exported (one success
-    // feedback per export, no log-text signal any more), the Screen export does not depend on the crop of the view, and
-    // the views get their whole square back when the shell goes away (crop restore).
+    // feedback per export, no log-text signal any more) and the Screen export does not depend on the crop of the view.
+    // The crop restore test (the views without the shell) is removed with the uGUI layout ([43] task E).
     public partial class ToolkitShellPlayModeTests {
 
         static Type ViewCropType { get { return AppType("YAFE.UI.ViewCrop"); } }
@@ -162,43 +162,6 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             } finally {
                 sink.SetValue(null, before);
             }
-        }
-
-        // ---- crop restore when the shell goes away ----
-
-        [UnityTest]
-        public IEnumerator ViewsGetTheirWholeSquareBackWithoutTheShell() {
-            Component shell = null;
-            yield return OpenShell(s => shell = s);
-            yield return Resize(shell, 1280f, 800f, false);
-            Command(shell, "mode Both");
-            yield return Frames(4);
-            var views = new List<RectTransform>();
-            foreach (var page in new[] { "Gpu2D", "Cpu2D" }) {
-                views.Add(ViewOf(page, "Fractal Mandelbrot"));
-                views.Add(ViewOf(page, "Fractal Julia"));
-            }
-            Assert.IsFalse(IsFull(CropOf(views[0])), "the shell crops the GPU Mandelbrot view");
-
-            UnityEngine.Object.DestroyImmediate(GameObject.Find(ShellObject));
-            yield return Frames(6);
-            Assert.IsNull(GetStatic(AppType("YAFE.UI.ResponsiveLayout"), "Host"), "no view host");
-            foreach (var v in views) {
-                Assert.IsTrue(IsFull(CropOf(v)), v.parent.name + "/" + v.name + ": the whole square (" + CropOf(v) + ")");
-            }
-            var gpuView = views[0];
-            Assert.Greater(gpuView.localScale.x, 0f, "the view is shown");
-            Assert.IsTrue(gpuView.gameObject.activeInHierarchy, "the view is active");
-            var header = gpuView.parent.Find("Complex Number Mandelbrot");
-            if (header != null) {
-                var cg = header.GetComponent<CanvasGroup>();
-                Assert.IsTrue(cg == null || cg.alpha > 0f, "the uGUI card header is shown again");
-            }
-            // The uGUI layout places the view as a square again.
-            Vector3[] c = new Vector3[4];
-            gpuView.GetWorldCorners(c);
-            float w = c[2].x - c[0].x, h = c[2].y - c[0].y;
-            Assert.AreEqual(1f, w / h, 0.02f, "the uGUI view is square (" + w + "x" + h + ")");
         }
     }
 }

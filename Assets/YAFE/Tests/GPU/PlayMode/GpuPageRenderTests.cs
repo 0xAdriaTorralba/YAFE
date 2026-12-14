@@ -59,19 +59,13 @@ namespace YAFE.GPU.PlayModeTests {
 
         // Saved UI state (tab, view switch, options) would change what the scene shows.
         [SetUp]
-        public void ClearSavedUiState() { YAFE.UI.YafePrefs.DeleteAll(); }
+        public void ClearSavedUiState() { YAFE.UI.YafePrefs.DeleteAll(); AppScene.SkipWelcome(); }
 
         [TearDown]
         public void ClearSavedUiStateAfter() { YAFE.UI.YafePrefs.DeleteAll(); }
 
         static IEnumerator Frames(int n) {
             for (int i = 0; i < n; i++) yield return null;
-        }
-
-        static void ClickTab(string path) {
-            GameObject tab = FindPath(path);
-            Assert.IsNotNull(tab, path);
-            ExecuteEvents.Execute(tab, new PointerEventData(EventSystem.current), ExecuteEvents.pointerClickHandler);
         }
 
         /// Renders the whole canvas through a temporary camera (the scene canvas is Screen Space Overlay,
@@ -160,7 +154,7 @@ namespace YAFE.GPU.PlayModeTests {
             GpuTestGuard.RequireGraphicsDevice();
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
-            ClickTab("Canvas/Tab Area/Tab 2 - Main");
+            AppScene.SelectPage(2);
             yield return Frames(30);
 
             GameObject mandel = FindPath("Canvas/Page Area/Page 2 - 2D Fractals GPU/Fractal Mandelbrot");
@@ -202,7 +196,7 @@ namespace YAFE.GPU.PlayModeTests {
             GpuTestGuard.RequireGraphicsDevice();
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
-            ClickTab("Canvas/Tab Area/Tab 3 - Main");
+            AppScene.SelectPage(3);
             yield return Frames(30);
 
             RawImage target = null;
@@ -296,7 +290,7 @@ namespace YAFE.GPU.PlayModeTests {
             GpuTestGuard.RequireGraphicsDevice();
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
-            ClickTab("Canvas/Tab Area/Tab 2 - Main");
+            AppScene.SelectPage(2);
             yield return Frames(30);
             yield return OpenPreferences();
 
@@ -332,7 +326,10 @@ namespace YAFE.GPU.PlayModeTests {
             Camera cam;
             Texture2D screen = RenderCanvas(canvas, w, h, out cam, exportRT.sRGB);
             RectInt rs = ScreenRect(image.rectTransform, cam, w, h);
-            var re = new RectInt(0, 0, export.width, export.height);
+            // The shell shows a crop of the square view (ViewCrop, RawImage.uvRect); the export is the whole square.
+            Rect crop = image.uvRect;
+            var re = new RectInt(Mathf.RoundToInt(crop.x * export.width), Mathf.RoundToInt(crop.y * export.height),
+                                 Mathf.RoundToInt(crop.width * export.width), Mathf.RoundToInt(crop.height * export.height));
             float diff = MeanDiff(screen, rs, export, re, 32, false);
             float diffFlipped = MeanDiff(screen, rs, export, re, 32, true);
 
@@ -357,7 +354,7 @@ namespace YAFE.GPU.PlayModeTests {
         public IEnumerator RejectedHenriksen_KeepsTheDegree() {
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
-            ClickTab("Canvas/Tab Area/Tab 2 - Main");
+            AppScene.SelectPage(2);
             yield return Frames(30);
             yield return OpenPreferences();
 
@@ -383,7 +380,7 @@ namespace YAFE.GPU.PlayModeTests {
             GpuTestGuard.RequireGraphicsDevice();
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
-            ClickTab("Canvas/Tab Area/Tab 3 - Main");
+            AppScene.SelectPage(3);
             yield return Frames(60);
             Component raymarch = null;
             foreach (Camera c in UnityEngine.Object.FindObjectsByType<Camera>(FindObjectsSortMode.None)) {
@@ -398,74 +395,67 @@ namespace YAFE.GPU.PlayModeTests {
                 "automatic rotation must not keep the view at reduced resolution");
         }
 
-        // ---------------------------------------------------------------- options panel (integration)
+        // ---------------------------------------------------------------- shell options (integration)
 
-        static GameObject PanelRow(string name) {
-            GameObject row = FindPath("Canvas/" + name);
-            Assert.IsNotNull(row, "options panel row '" + name + "'");
-            return row;
-        }
-
-        // The GPU catalog options (FractalCatalog.Options) appear as rows and drive both 2D fractals.
+        // The GPU catalog options (FractalCatalog.Options) appear as rows of the shell options and drive both 2D
+        // fractals.
         [UnityTest]
-        public IEnumerator OptionsPanel_ShowsGpuCatalogOptions_2D() {
+        public IEnumerator ShellOptions_ShowGpuCatalogOptions_2D() {
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
-            ClickTab("Canvas/Tab Area/Tab 2 - Main");
-            yield return Frames(40);
-            foreach (string row in new[] { "Dropdown Deep zoom", "Slider Palette offset", "Slider Palette density",
-                                           "Slider Palette cycle speed", "Dropdown Inside colouring",
-                                           "Slider Line trap angle", "Slider Phoenix p" }) {
-                PanelRow(row);
+            AppScene.SelectPage(AppScene.Gpu2D);
+            object offset = null, inside = null;
+            yield return AppScene.WaitShellRow(AppScene.Gpu2D, "Palette offset", r => offset = r);
+            foreach (string row in new[] { "Deep zoom", "Palette density", "Palette cycle speed", "Inside colouring",
+                                           "Line trap angle", "Phoenix p" }) {
+                Assert.IsNotNull(AppScene.ShellRow(AppScene.Gpu2D, row), "shell options row '" + row + "'");
             }
-            Slider offset = PanelRow("Slider Palette offset").GetComponentInChildren<Slider>(true);
-            offset.value = 0.4f;
+            AppScene.RowField<Action<float>>(offset, "set")(0.4f);
             yield return null;
             GameObject mandel = FindPath(Page2 + "/Fractal Mandelbrot");
             GameObject julia = FindPath(Page2 + "/Fractal Julia");
             Assert.AreEqual(0.4f, SettingsOf(mandel, "MandelbrotGPU").paletteOffset, 1e-4f, "Mandelbrot palette offset");
             Assert.AreEqual(0.4f, SettingsOf(julia, "JuliaGPU").paletteOffset, 1e-4f, "Julia palette offset");
-            TMP_Dropdown inside = PanelRow("Dropdown Inside colouring").GetComponentInChildren<TMP_Dropdown>(true);
-            inside.value = 2;
+            inside = AppScene.ShellRow(AppScene.Gpu2D, "Inside colouring");
+            AppScene.RowField<Action<int>>(inside, "set")(2);
             yield return null;
             Assert.AreEqual(InsideMode.Orbit, SettingsOf(mandel, "MandelbrotGPU").inside, "inside colouring");
         }
 
-        // W6: the panel slider follows the degree range that the family sets on the original slider.
+        // W6: the shell slider follows the degree range that the family sets on the original slider.
         [UnityTest]
-        public IEnumerator OptionsPanel_DegreeRangeFollowsFamily() {
+        public IEnumerator ShellOptions_DegreeRangeFollowsFamily() {
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
-            ClickTab("Canvas/Tab Area/Tab 2 - Main");
+            AppScene.SelectPage(AppScene.Gpu2D);
             yield return Frames(40);
             yield return OpenPreferences();
-            // A closed dock does not update its rows; open it like the Options button does.
-            Component layout = FindPath("Canvas").GetComponent("ResponsiveLayout");
-            Assert.IsNotNull(layout, "ResponsiveLayout");
-            layout.GetType().GetMethod("SetDockOpen").Invoke(layout, new object[] { true });
-            yield return Frames(5);
+            object row = null;
+            yield return AppScene.WaitShellRow(AppScene.Gpu2D, "slider:Degree Slider", r => row = r);
             Slider original = Tagged<Slider>("SliderDegree");
-            Slider row = PanelRow("Slider Polynomial degree").GetComponentInChildren<Slider>(true);
+            var getMin = AppScene.RowField<Func<float>>(row, "getMin");
+            var getMax = AppScene.RowField<Func<float>>(row, "getMax");
+            var get = AppScene.RowField<Func<float>>(row, "get");
             foreach (string family in new[] { "Newton", "Phoenix", "Polynomial" }) {
                 Select(Tagged<TMP_Dropdown>("DropdownFamily"), family);
-                yield return new WaitForSecondsRealtime(0.4f);
-                Assert.AreEqual(original.minValue, row.minValue, 1e-4f, family + " min");
-                Assert.AreEqual(original.maxValue, row.maxValue, 1e-4f, family + " max");
-                Assert.AreEqual(original.value, row.value, 1e-4f, family + " value");
-                if (family == "Newton") Assert.AreEqual(3f, row.minValue, 1e-4f, "Newton starts at degree 3");
-                if (family == "Phoenix") Assert.AreEqual(2f, row.maxValue, 1e-4f, "Phoenix has degree 2 only");
+                yield return Frames(3);
+                Assert.AreEqual(original.minValue, getMin(), 1e-4f, family + " min");
+                Assert.AreEqual(original.maxValue, getMax(), 1e-4f, family + " max");
+                Assert.AreEqual(original.value, get(), 1e-4f, family + " value");
+                if (family == "Newton") Assert.AreEqual(3f, getMin(), 1e-4f, "Newton starts at degree 3");
+                if (family == "Phoenix") Assert.AreEqual(2f, getMax(), 1e-4f, "Phoenix has degree 2 only");
             }
         }
 
         [UnityTest]
-        public IEnumerator OptionsPanel_ShowsGpuCatalogOptions_3D() {
+        public IEnumerator ShellOptions_ShowGpuCatalogOptions_3D() {
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
-            ClickTab("Canvas/Tab Area/Tab 3 - Main");
-            yield return Frames(40);
-            foreach (string row in new[] { "Toggle Soft shadows", "Toggle Ambient occlusion", "Dropdown Fog", "Dropdown Colour",
-                                           "Toggle Adaptive quality", "Slider Surface epsilon", "Slider Fractal parameter" }) {
-                PanelRow(row);
+            AppScene.SelectPage(AppScene.Gpu3D);
+            yield return AppScene.WaitShellRow(AppScene.Gpu3D, "Soft shadows", r => { });
+            foreach (string row in new[] { "Ambient occlusion", "Fog", "Colour", "Adaptive quality", "Surface epsilon",
+                                           "Fractal parameter" }) {
+                Assert.IsNotNull(AppScene.ShellRow(AppScene.Gpu3D, row), "shell options row '" + row + "'");
             }
         }
 
@@ -478,20 +468,21 @@ namespace YAFE.GPU.PlayModeTests {
             c.GetType().GetField(name).SetValue(c, value);
         }
 
-        // B1: page 3 has two RaymarchControllers (the inactive "Mandelbulb Camera iOS" comes first). The "More" rows
+        // B1: page 3 has two RaymarchControllers (the inactive "Mandelbulb Camera iOS" comes first). The shell rows
         // must drive the one that renders, which is also the one the H/O/F/C/V/[ ]/, . shortcuts change.
         [UnityTest]
-        public IEnumerator OptionsPanel_3DRows_DriveTheActiveRaymarchController() {
+        public IEnumerator ShellOptions_3DRows_DriveTheActiveRaymarchController() {
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
-            ClickTab("Canvas/Tab Area/Tab 3 - Main");
-            yield return Frames(40);
-            Component layout = FindPath("Canvas").GetComponent("ResponsiveLayout");
-            Assert.IsNotNull(layout, "ResponsiveLayout");
-            layout.GetType().GetMethod("SetDockOpen").Invoke(layout, new object[] { true });
-            yield return Frames(5);
+            AppScene.SelectPage(AppScene.Gpu3D);
+            object fog = null, shadows = null, epsilon = null;
+            yield return AppScene.WaitShellRow(AppScene.Gpu3D, "Fog", r => fog = r);
+            shadows = AppScene.ShellRow(AppScene.Gpu3D, "Soft shadows");
+            epsilon = AppScene.ShellRow(AppScene.Gpu3D, "Surface epsilon");
+            Assert.IsNotNull(shadows, "Soft shadows row");
+            Assert.IsNotNull(epsilon, "Surface epsilon row");
 
-            Type rcType = layout.GetType().Assembly.GetType("RaymarchController");
+            Type rcType = AppScene.AppType("RaymarchController");
             GameObject page = FindPath("Canvas/Page Area/Page 3 - 3D Fractals GPU");
             Assert.IsNotNull(page, "3D page");
             Component active = null, inactive = null;
@@ -509,13 +500,10 @@ namespace YAFE.GPU.PlayModeTests {
             float inactiveEpsilon = (float)Field(inactive, "epsilonScale");
 
             // Rows -> active controller.
-            TMP_Dropdown fog = PanelRow("Dropdown Fog").GetComponentInChildren<TMP_Dropdown>(true);
-            fog.value = 2;                                       // Dense
-            Toggle shadows = PanelRow("Toggle Soft shadows").GetComponentInChildren<Toggle>(true);
+            AppScene.RowField<Action<int>>(fog, "set")(2);                          // Dense
             bool shadowsBefore = (bool)Field(active, "softShadows");
-            shadows.isOn = !shadowsBefore;
-            Slider epsilon = PanelRow("Slider Surface epsilon").GetComponentInChildren<Slider>(true);
-            epsilon.value = 2f;
+            AppScene.RowField<Action<bool>>(shadows, "set")(!shadowsBefore);
+            AppScene.RowField<Action<float>>(epsilon, "set")(2f);
             yield return null;
             Assert.AreEqual(0.15f, (float)Field(active, "fogDensity"), 1e-6f, "Fog row -> active fogDensity");
             Assert.AreEqual(!shadowsBefore, (bool)Field(active, "softShadows"), "Soft shadows row -> active controller");
@@ -527,9 +515,9 @@ namespace YAFE.GPU.PlayModeTests {
             // Shortcut path (what H and F write on Fractal3D.raymarching) -> rows.
             SetField(active, "softShadows", shadowsBefore);
             SetField(active, "fogDensity", 0.04f);
-            yield return new WaitForSecondsRealtime(0.4f);
-            Assert.AreEqual(shadowsBefore, shadows.isOn, "Soft shadows row follows the H shortcut");
-            Assert.AreEqual(1, fog.value, "Fog row follows the F shortcut");
+            yield return null;
+            Assert.AreEqual(shadowsBefore, AppScene.RowField<Func<bool>>(shadows, "get")(), "Soft shadows row follows the H shortcut");
+            Assert.AreEqual(1, AppScene.RowField<Func<int>>(fog, "get")(), "Fog row follows the F shortcut");
         }
     }
 }

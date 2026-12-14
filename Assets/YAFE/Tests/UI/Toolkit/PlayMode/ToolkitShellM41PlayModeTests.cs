@@ -13,8 +13,7 @@ using YAFE.UI.Toolkit;
 
 namespace YAFE.Tests.UI.Toolkit.PlayMode {
 
-    // Milestone 4.1 of the UI Toolkit shell ([43] phase 2b): the default switch for gate G2 (both values), the export
-    // event of ExportListener, the haptics setting, the limits of the GPU wheel and of the 3D orbit, and the palette
+    // Milestone 4.1 of the UI Toolkit shell ([43] phase 2b): the export event of ExportListener, the haptics setting, the limits of the GPU wheel and of the 3D orbit, and the palette
     // preview that is never saved in the prefs.
     public partial class ToolkitShellPlayModeTests {
 
@@ -28,49 +27,6 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             var m = type.GetMethod(method, AnyStatic);
             Assert.IsNotNull(m, type.Name + "." + method + " not found");
             return (bool)m.Invoke(null, args);
-        }
-
-        // ---- default switch (gate G2), both values ----
-
-        [UnityTest]
-        public IEnumerator DefaultSwitchPicksTheInterface() {
-            bool hadKey = PlayerPrefs.HasKey(ToolkitSwitch.PrefKey);
-            int saved = PlayerPrefs.GetInt(ToolkitSwitch.PrefKey, -1);
-            try {
-                ToolkitSwitch.Override = null;
-                PlayerPrefs.DeleteKey(ToolkitSwitch.PrefKey);
-
-                // Default on, nothing names an interface: the shell.
-                ToolkitSwitch.DefaultOverride = true;
-                ToolkitSwitch.Reset();
-                SceneManager.LoadScene(SceneName);
-                yield return WaitFor(() => GameObject.Find(ShellObject) != null, 20f, "default on: the shell is built");
-                yield return Frames(10);
-                Assert.IsTrue(ToolkitSwitch.On);
-                Assert.IsNotNull(UnityEngine.Object.FindAnyObjectByType<UIDocument>(), "the UI Toolkit document exists");
-
-                // Default off (today): the old interface.
-                ToolkitSwitch.DefaultOverride = false;
-                ToolkitSwitch.Reset();
-                SceneManager.LoadScene(SceneName);
-                yield return Frames(15);
-                Assert.IsFalse(ToolkitSwitch.On);
-                Assert.IsNull(GameObject.Find(ShellObject), "default off: no shell");
-                Assert.IsNotNull(FindLayout(), "the old interface runs");
-
-                // Default on, but the app's saved key says uGUI (the editor and app form of "ui=ugui"): the old interface.
-                ToolkitSwitch.DefaultOverride = true;
-                PlayerPrefs.SetInt(ToolkitSwitch.PrefKey, 0);
-                ToolkitSwitch.Reset();
-                SceneManager.LoadScene(SceneName);
-                yield return Frames(15);
-                Assert.IsFalse(ToolkitSwitch.On);
-                Assert.IsNull(GameObject.Find(ShellObject), "a saved uGUI choice wins over the default");
-            } finally {
-                ToolkitSwitch.DefaultOverride = null;
-                if (hadKey) PlayerPrefs.SetInt(ToolkitSwitch.PrefKey, saved); else PlayerPrefs.DeleteKey(ToolkitSwitch.PrefKey);
-                ToolkitSwitch.Reset();
-            }
         }
 
         // ---- export success (open choice 1 of M4) ----

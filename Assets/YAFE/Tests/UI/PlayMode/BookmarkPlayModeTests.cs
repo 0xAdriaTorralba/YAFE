@@ -6,7 +6,6 @@ using System.Reflection;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
@@ -15,13 +14,13 @@ using YAFE.UI;
 
 namespace YAFE.Tests.UI.PlayMode {
 
-    // Drives the bookmark feature in the app scene: the rows of the options panel, the list with its rename and
-    // delete buttons, the dialogs, the list file, the pictures and the gallery of famous places.
+    // Drives the bookmark feature in the app scene through BookmarkController and the shell's library: the rows of
+    // the shell options, save, rename, open and delete, the dialogs, the list file, the pictures and the gallery of
+    // famous places. The layout of the library is tested in ToolkitShellM3PlayModeTests.
     // The scene classes live in Assembly-CSharp, so they are reached by name and reflection.
     // The list file goes to a temporary directory (BookmarkController.DirectoryOverride), never to the real one.
     //
     // Optional output for a look at the result (both need a graphics device):
-    //   YAFE_BOOKMARK_SHOTS=<dir>  PNG files of the list and the dialogs at phone and desktop sizes
     //   YAFE_BAKE_GALLERY=<dir>    the pictures of the gallery places as <id>.jpg
     public class BookmarkPlayModeTests {
 
@@ -30,18 +29,16 @@ namespace YAFE.Tests.UI.PlayMode {
         const BindingFlags AnyStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
 
         string directory;
-        Type controllerType, canvasType;
+        Type controllerType;
         Component bookmarks, viewLink;
-        RenderTexture target;
-        Camera uiCamera;
 
         [SetUp]
         public void SetUp() {
             YafePrefs.DeleteAll();
+            AppScene.SkipWelcome();
             ViewLinkBridge.SetStartupHash(null);
             LogAssert.ignoreFailingMessages = true;
             controllerType = SceneType("YAFE.UI.BookmarkController");
-            canvasType = SceneType("YAFE.UI.ResponsiveCanvas");
             directory = Path.Combine(Application.temporaryCachePath, "yafe-bookmark-tests-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             SetStatic(controllerType, "DirectoryOverride", directory);
@@ -52,11 +49,6 @@ namespace YAFE.Tests.UI.PlayMode {
         public void TearDown() {
             SetStatic(controllerType, "DirectoryOverride", null);
             SetStatic(controllerType, "TextPrompt", null);
-            SetStatic(canvasType, "SimulatedTouch", null);
-            SetStatic(canvasType, "SimulatedDpi", null);
-            SetStatic(canvasType, "SimulatedSafeArea", null);
-            if (uiCamera != null) uiCamera.targetTexture = null;
-            if (target != null) { target.Release(); UnityEngine.Object.Destroy(target); target = null; }
             YafePrefs.DeleteAll();
             ViewLinkBridge.SetStartupHash(null);
             try { Directory.Delete(directory, true); } catch (Exception) { }
@@ -200,61 +192,38 @@ namespace YAFE.Tests.UI.PlayMode {
             return t.GetComponent<Slider>().value;
         }
 
-        // ---- the bookmark UI ----
 
-        Transform OverlayRoot() {
-            var overlay = Get<Component>(bookmarks, "Overlay");
-            Assert.IsNotNull(overlay, "the bookmark list was not built");
-            return overlay.transform;
+        // ---- the bookmark surface of the shell ----
+
+        object Surface() {
+            var overlay = Get<object>(bookmarks, "Overlay");
+            Assert.IsNotNull(overlay, "the bookmark surface (the shell library) is not there");
+            return overlay;
         }
 
-        // "Card/Header/Close": each part is the first active descendant with that name.
-        Transform Ui(string path) {
-            Transform current = OverlayRoot();
-            foreach (string part in path.Split('/')) {
-                Transform found = null;
-                foreach (var t in current.GetComponentsInChildren<Transform>(false)) {
-                    if (t != current && t.name == part) { found = t; break; }
-                }
-                if (found == null) return null;
-                current = found;
+        int RowCount() { return Get<int>(Surface(), "RowCount"); }
+
+        // A field of the request of the open dialog (BookmarkDialogRequest lives in Assembly-CSharp).
+        string DialogField(string name) {
+            Assert.IsTrue(Flag("DialogOpen"), "no dialog is open");
+            return Get<string>(Get<object>(Get<object>(Surface(), "Dialog"), "Request"), name);
+        }
+
+        static int PageNumber(string page) {
+            switch (page) {
+                case "Cpu2D": return AppScene.Cpu2D;
+                case "Gpu2D": return AppScene.Gpu2D;
+                case "Gpu3D": return AppScene.Gpu3D;
             }
-            return current;
+            Assert.Fail("no options on the page " + page);
+            return 0;
         }
 
-        void ClickUi(string path) {
-            var t = Ui(path);
-            Assert.IsNotNull(t, "no active UI object '" + path + "'");
-            var button = t.GetComponent<Button>();
-            Assert.IsNotNull(button, "'" + path + "' is not a button");
-            Assert.IsTrue(button.IsInteractable(), "'" + path + "' is not interactable");
-            button.onClick.Invoke();
-        }
-
-        string TextOf(string path) {
-            var t = Ui(path);
-            Assert.IsNotNull(t, "no active UI object '" + path + "'");
-            return t.GetComponent<TextMeshProUGUI>().text;
-        }
-
-        // A button row of the options panel of the open page (the panel object is "Options <page>").
-        // The row is found also when the panel is closed, as on a phone at the start.
-        Button OptionButton(string label) {
-            string panel = "Options " + ActivePage();
-            foreach (var t in UnityEngine.Object.FindObjectsByType<RectTransform>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-                if (t.name != "Button " + label) continue;
-                bool inPanel = false;
-                for (Transform a = t.parent; a != null && !inPanel; a = a.parent) inPanel = a.name == panel;
-                var child = inPanel ? t.Find("Button") : null;
-                if (child != null) return child.GetComponent<Button>();
-            }
-            return null;
-        }
-
-        void ClickOption(string label) {
-            var button = OptionButton(label);
-            Assert.IsNotNull(button, "the options panel has no row '" + label + "'");
-            button.onClick.Invoke();
+        // Clicks a button row of the shell options of the open page ("bookmarks:save", "bookmarks:open", ...).
+        IEnumerator ClickOption(string id) {
+            object row = null;
+            yield return AppScene.WaitShellRow(PageNumber(ActivePage()), id, r => row = r);
+            AppScene.RowField<Action>(row, "click")();
         }
 
         bool Flag(string name) { return Get<bool>(bookmarks, name); }
@@ -266,7 +235,7 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.IsTrue(Flag("DialogOpen"), "the save dialog did not open");
             if (choice >= 0) Call(bookmarks, "DialogChoose", choice);
             if (name != null) Call(bookmarks, "DialogSetText", name);
-            ClickUi("Dialog/Card/Confirm");
+            Call(bookmarks, "DialogConfirm");
         }
 
         // ---- pictures ----
@@ -348,125 +317,33 @@ namespace YAFE.Tests.UI.PlayMode {
             if (cam != null) cam.Render();
         }
 
-        // ---- screen sizes ----
-
-        // Renders the canvas into a texture of the given size, with the touch flag and density of a phone.
-        IEnumerator Simulate(int width, int height, bool touch) {
-            var canvas = GameObject.Find("Canvas").GetComponent<Canvas>();
-            if (canvas.renderMode != RenderMode.ScreenSpaceCamera || canvas.worldCamera == null) {
-                var go = new GameObject("YAFE test UI camera");
-                var cam = go.AddComponent<Camera>();
-                cam.orthographic = true;
-                canvas.renderMode = RenderMode.ScreenSpaceCamera;
-                canvas.worldCamera = cam;
-                canvas.planeDistance = 10f;
-            }
-            uiCamera = canvas.worldCamera;
-            if (target != null) { uiCamera.targetTexture = null; target.Release(); UnityEngine.Object.Destroy(target); }
-            target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
-            target.Create();
-            uiCamera.targetTexture = target;
-            SetStatic(canvasType, "SimulatedTouch", (bool?)touch);
-            SetStatic(canvasType, "SimulatedDpi", (float?)160f);
-            SetStatic(canvasType, "SimulatedSafeArea", (Rect?)new Rect(0f, 0f, width, height));
-            yield return Frames(6);
-        }
-
-        void Shot(string name) {
-            string dir = Environment.GetEnvironmentVariable("YAFE_BOOKMARK_SHOTS");
-            if (string.IsNullOrEmpty(dir) || uiCamera == null || target == null) return;
-            Canvas.ForceUpdateCanvases();
-            foreach (var c in Camera.allCameras) {
-                if (c != uiCamera && c.targetTexture != null && c.isActiveAndEnabled) c.Render();
-            }
-            uiCamera.Render();
-            var before = RenderTexture.active;
-            RenderTexture.active = target;
-            var tex = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
-            tex.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
-            tex.Apply();
-            RenderTexture.active = before;
-            Directory.CreateDirectory(dir);
-            File.WriteAllBytes(Path.Combine(dir, name + ".png"), tex.EncodeToPNG());
-            UnityEngine.Object.Destroy(tex);
-        }
-
-        // The rect of a UI object in canvas units (origin at the bottom left of the canvas).
-        static Rect CanvasRect(Transform t) {
-            var canvas = (RectTransform)GameObject.Find("Canvas").transform;
-            var corners = new Vector3[4];
-            ((RectTransform)t).GetWorldCorners(corners);
-            float xMin = float.MaxValue, yMin = float.MaxValue, xMax = float.MinValue, yMax = float.MinValue;
-            foreach (var c in corners) {
-                Vector3 p = canvas.InverseTransformPoint(c);
-                xMin = Mathf.Min(xMin, p.x); xMax = Mathf.Max(xMax, p.x);
-                yMin = Mathf.Min(yMin, p.y); yMax = Mathf.Max(yMax, p.y);
-            }
-            return Rect.MinMaxRect(xMin, yMin, xMax, yMax);
-        }
-
-        float TouchUnits() {
-            object rc = canvasType.GetProperty("Instance", AnyStatic).GetValue(null);
-            return Get<float>(rc, "MinTouchUnits");
-        }
-
-        Vector2 CanvasSize() {
-            object rc = canvasType.GetProperty("Instance", AnyStatic).GetValue(null);
-            return Get<Vector2>(rc, "CanvasSize");
-        }
-
-        void AssertTouchSize(string path) {
-            var t = Ui(path);
-            Assert.IsNotNull(t, "no active UI object '" + path + "'");
-            Rect r = CanvasRect(t);
-            float touch = TouchUnits();
-            Assert.GreaterOrEqual(r.width, touch - 0.5f, path + " is narrower than the touch target");
-            Assert.GreaterOrEqual(r.height, touch - 0.5f, path + " is lower than the touch target");
-        }
-
-        void AssertInsideCanvas(string path) {
-            var t = Ui(path);
-            Assert.IsNotNull(t, "no active UI object '" + path + "'");
-            Rect r = CanvasRect(t);
-            Vector2 size = CanvasSize();
-            // Canvas space has its origin at the centre.
-            Assert.GreaterOrEqual(r.xMin, -size.x * 0.5f - 0.5f, path + " leaves the screen on the left");
-            Assert.LessOrEqual(r.xMax, size.x * 0.5f + 0.5f, path + " leaves the screen on the right");
-            Assert.GreaterOrEqual(r.yMin, -size.y * 0.5f - 0.5f, path + " leaves the screen at the bottom");
-            Assert.LessOrEqual(r.yMax, size.y * 0.5f + 0.5f, path + " leaves the screen at the top");
-        }
 
         // ---- tests ----
 
         [UnityTest]
-        public IEnumerator TheOptionsPanelHasTheBookmarkRows() {
+        public IEnumerator TheShellOptionsHaveTheBookmarkRows() {
             yield return Open("v=1&t=cpu2d&it=60");
-            // With the options panel open, the three rows are on screen.
-            Call(Find("YAFE.UI.ResponsiveLayout"), "SetDockOpen", true);
-            yield return Frames(4);
-            foreach (string label in new[] { "Save this view", "Open bookmarks\u2026", "Gallery of famous places\u2026" }) {
-                var button = OptionButton(label);
-                Assert.IsNotNull(button, "the options panel has no row '" + label + "'");
-                Assert.IsTrue(button.gameObject.activeInHierarchy, "the row '" + label + "' is not on screen");
+            foreach (string id in new[] { "bookmarks:save", "bookmarks:open", "bookmarks:gallery" }) {
+                object row = null;
+                yield return AppScene.WaitShellRow(AppScene.Cpu2D, id, r => row = r);
+                Assert.IsNotNull(AppScene.RowField<Action>(row, "click"), id + " has no action");
             }
 
-            ClickOption("Open bookmarks\u2026");
+            yield return ClickOption("bookmarks:open");
+            yield return Frames(2);
             Assert.IsTrue(Flag("ListOpen"), "the list did not open");
             Assert.AreEqual("Mine", Text("CurrentTab"));
-            Assert.AreEqual("My bookmarks (0)", TextOf("Card/Tabs/Mine Tab/Label"));
-            Assert.IsNotNull(Ui("Card/Empty"), "an empty list says so");
-            ClickUi("Card/Header/Close");
-            Assert.IsFalse(Flag("OverlayOpen"), "the close button closes the list");
+            Assert.AreEqual(0, RowCount(), "a new profile has no bookmarks");
 
-            ClickOption("Gallery of famous places\u2026");
+            yield return ClickOption("bookmarks:gallery");
+            yield return Frames(2);
             Assert.AreEqual("Gallery", Text("CurrentTab"));
-            Assert.AreEqual(BookmarkGallery.Places.Count, Get<int>(Get<object>(bookmarks, "Overlay"), "RowCount"));
-            Assert.IsNull(Ui("Card/Footer"), "the gallery has no save button");
-            ClickUi("Card/Tabs/Mine Tab");
+            Assert.AreEqual(BookmarkGallery.Places.Count, RowCount());
+            Call(bookmarks, "OpenList");
+            yield return Frames(2);
             Assert.AreEqual("Mine", Text("CurrentTab"));
-            Assert.IsNotNull(Ui("Card/Footer/Save This View"), "the list has a save button");
-            ClickUi("Scrim");
-            Assert.IsFalse(Flag("OverlayOpen"), "a tap outside the card closes the list");
+            Call(bookmarks, "CloseOverlay");
+            Assert.IsFalse(Flag("OverlayOpen"));
         }
 
         [UnityTest]
@@ -474,15 +351,14 @@ namespace YAFE.Tests.UI.PlayMode {
             yield return Open("v=1&t=cpu2d&mx=-0.75&my=0.1&mz=0.05&cr=-0.8&ci=0.156&it=120");
             Assert.AreEqual(0, Store().Count);
 
-            // Save, from the row of the options panel.
-            ClickOption("Save this view");
+            // Save, from the row of the shell options.
+            yield return ClickOption("bookmarks:save");
             Assert.IsTrue(Flag("DialogOpen"), "the save dialog did not open");
-            Assert.IsFalse(Flag("ListOpen"), "the save dialog comes without the list");
             Assert.AreEqual("Save bookmark", Text("DialogTitle"));
             Assert.AreEqual("Mandelbrot -0.75 + 0.1i", Text("DialogText"), "the proposed name");
             Call(bookmarks, "DialogSetText", "  My   place\n");
             Assert.AreEqual("My place", Text("DialogText"), "the name is one clean line");
-            ClickUi("Dialog/Card/Confirm");
+            Call(bookmarks, "DialogConfirm");
             Assert.IsFalse(Flag("OverlayOpen"), "the dialog closes after the save");
 
             Assert.AreEqual(1, Store().Count);
@@ -496,6 +372,7 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.AreEqual(0.05, state.mz.Value, 1e-12);
             Assert.AreEqual(-0.8, state.cr.Value, 1e-12);
             Assert.AreEqual(120, state.iterations.Value);
+            Assert.AreEqual("CPU 2D, Mandelbrot view, zoom 40x", BookmarkText.Subtitle(state));
             Assert.AreEqual("Saved bookmark 'My place'.", Text("LastMessage"));
             Assert.AreEqual("file", Text("LastStorageResult"));
             Assert.IsTrue(File.Exists(BookmarkFile.PathIn(directory)), "the list file");
@@ -503,28 +380,24 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.IsFalse(report.unreadable);
             yield return WaitNoPendingPicture(60f);
 
-            // Rename, with the button of the row.
+            // Rename.
             Call(bookmarks, "OpenList");
-            Assert.AreEqual("My bookmarks (1)", TextOf("Card/Tabs/Mine Tab/Label"));
-            Assert.AreEqual("My place", TextOf("Bookmark Row 0/Name"));
-            Assert.AreEqual("CPU 2D, Mandelbrot view, zoom 40x", TextOf("Bookmark Row 0/Subtitle"));
-            Assert.IsNull(Ui("Card/Empty"), "a list with a bookmark has no empty text");
-            ClickUi("Bookmark Row 0/Rename");
+            yield return Frames(2);
+            Assert.AreEqual(1, RowCount());
+            Call(bookmarks, "RenameBookmarkAt", 0);
             Assert.AreEqual("Rename bookmark", Text("DialogTitle"));
             Assert.AreEqual("My place", Text("DialogText"));
             Call(bookmarks, "DialogSetText", "Seahorses");
-            ClickUi("Dialog/Card/Confirm");
+            Call(bookmarks, "DialogConfirm");
             Assert.IsFalse(Flag("DialogOpen"));
-            Assert.IsTrue(Flag("ListOpen"), "the list stays open after a rename");
             Assert.AreEqual("Seahorses", Store().Items[0].name);
-            Assert.AreEqual("Seahorses", TextOf("Bookmark Row 0/Name"));
 
             // An empty name keeps the old name.
-            ClickUi("Bookmark Row 0/Rename");
+            Call(bookmarks, "RenameBookmarkAt", 0);
             Call(bookmarks, "DialogSetText", "   ");
-            ClickUi("Dialog/Card/Confirm");
+            Call(bookmarks, "DialogConfirm");
             Assert.AreEqual("Seahorses", Store().Items[0].name);
-            ClickUi("Card/Header/Close");
+            Call(bookmarks, "CloseOverlay");
 
             // A new session with another view: the bookmark is there.
             string id = Store().Items[0].id, hash = Store().Items[0].hash;
@@ -535,10 +408,10 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.AreEqual(hash, Store().Items[0].hash);
             yield return WaitCpuFinished(60f);
 
-            // Open, with a tap on the row.
+            // Open the bookmark.
             Call(bookmarks, "OpenList");
-            yield return ApplyAndWait(() => ClickUi("Bookmark Row 0"));
-            Assert.IsFalse(Flag("OverlayOpen"), "the list closes when a bookmark opens");
+            yield return ApplyAndWait(() => Call(bookmarks, "OpenBookmarkAt", 0));
+            Assert.IsFalse(Flag("OverlayOpen"), "no dialog after a bookmark opens");
             Assert.AreEqual("Cpu2D", ActivePage());
             var m = Find("MandelbrotCPU");
             var mrp = Get<object>(m, "rp");
@@ -550,17 +423,16 @@ namespace YAFE.Tests.UI.PlayMode {
 
             // Delete asks first.
             Call(bookmarks, "OpenList");
-            ClickUi("Bookmark Row 0/Delete");
+            Call(bookmarks, "DeleteBookmarkAt", 0);
             Assert.AreEqual("Delete bookmark?", Text("DialogTitle"));
-            StringAssert.Contains("Seahorses", TextOf("Dialog/Card/Message"));
-            ClickUi("Dialog/Card/Cancel");
+            StringAssert.Contains("Seahorses", DialogField("message"));
+            Call(bookmarks, "DialogCancel");
             Assert.AreEqual(1, Store().Count, "Cancel keeps the bookmark");
-            Assert.IsTrue(Flag("ListOpen"));
-            ClickUi("Bookmark Row 0/Delete");
-            ClickUi("Dialog/Card/Confirm");
+            Call(bookmarks, "DeleteBookmarkAt", 0);
+            Call(bookmarks, "DialogConfirm");
             Assert.AreEqual(0, Store().Count);
-            Assert.AreEqual(0, Get<int>(Get<object>(bookmarks, "Overlay"), "RowCount"));
-            Assert.IsNotNull(Ui("Card/Empty"));
+            yield return Frames(3);
+            Assert.AreEqual(0, RowCount());
             Assert.AreEqual(0, BookmarkFile.Load(directory, out report).Count, "the list file has no bookmark");
 
             yield return Open("v=1&t=cpu2d&it=60");
@@ -588,10 +460,7 @@ namespace YAFE.Tests.UI.PlayMode {
             while (!Get<bool>(m, "BuddhabrotRunning") && Time.realtimeSinceStartup - start < 30f) yield return null;
             Assert.IsTrue(Get<bool>(m, "BuddhabrotRunning"), "the Buddhabrot accumulation did not start");
 
-            Call(bookmarks, "SaveCurrentView");
-            Assert.IsTrue(Flag("DialogOpen"), "the save dialog did not open");
-            Call(bookmarks, "DialogSetText", "Orbit");
-            ClickUi("Dialog/Card/Confirm");
+            SaveAs("Orbit");
             Assert.AreEqual(1, Store().Count);
             StringAssert.Contains("alg=Buddhabrot", Store().Items[0].hash);
             Assert.IsEmpty(Store().Items[0].thumb, "no picture while the accumulation runs");
@@ -601,7 +470,7 @@ namespace YAFE.Tests.UI.PlayMode {
             yield return new WaitForSecondsRealtime(1f);
             Assert.IsTrue(Get<bool>(m, "BuddhabrotRunning"), "the accumulation ended before the test stopped it");
             Assert.IsTrue(Flag("ThumbnailPending"), "the bookmark stopped to wait for its picture");
-            // ... and gets the picture when it ends (as with the stop row of the options panel).
+            // ... and gets the picture when it ends (as with the stop row of the shell options).
             Call(m, "StopBuddhabrot");
             yield return WaitNoPendingPicture(60f);
             Assert.IsNotEmpty(Store().Items[0].thumb, "the bookmark has the picture of the finished accumulation");
@@ -613,9 +482,9 @@ namespace YAFE.Tests.UI.PlayMode {
             yield return Open("v=1&t=cpu2d&mx=-0.75&my=0.1&mz=0.05&cr=-0.8&ci=0.156&it=60");
             Call(bookmarks, "SaveCurrentView");
             Assert.AreEqual("Mandelbrot -0.75 + 0.1i", Text("DialogText"));
-            ClickUi("Dialog/Card/Choice/Choice 1");
+            Call(bookmarks, "DialogChoose", 1);
             Assert.AreEqual("Julia c = -0.8 + 0.156i", Text("DialogText"), "the proposed name follows the choice");
-            ClickUi("Dialog/Card/Confirm");
+            Call(bookmarks, "DialogConfirm");
             Assert.AreEqual(1, Store().Count);
             Assert.AreEqual("Julia c = -0.8 + 0.156i", Store().Items[0].name);
             Assert.IsTrue(BookmarkStore.StateOf(Store().Items[0]).juliaView);
@@ -624,12 +493,12 @@ namespace YAFE.Tests.UI.PlayMode {
             // A name the user typed stays when the choice changes; the same view gets another proposed name.
             Call(bookmarks, "SaveCurrentView");
             Assert.AreEqual("Mandelbrot -0.75 + 0.1i", Text("DialogText"));
-            ClickUi("Dialog/Card/Choice/Choice 1");
+            Call(bookmarks, "DialogChoose", 1);
             Assert.AreEqual("Julia c = -0.8 + 0.156i (2)", Text("DialogText"), "a second bookmark of a view gets a number");
             Call(bookmarks, "DialogSetText", "Mine");
-            ClickUi("Dialog/Card/Choice/Choice 0");
+            Call(bookmarks, "DialogChoose", 0);
             Assert.AreEqual("Mine", Text("DialogText"));
-            ClickUi("Dialog/Card/Cancel");
+            Call(bookmarks, "DialogCancel");
             Assert.AreEqual(1, Store().Count, "Cancel saves nothing");
             Assert.IsFalse(Flag("OverlayOpen"));
 
@@ -638,70 +507,31 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.AreEqual("Second", Store().Items[0].name);
             Assert.IsFalse(BookmarkStore.StateOf(Store().Items[0]).juliaView);
 
-            // Save from the list: the list comes back with the new row.
+            // Save with the list open: the list shows the new row.
             Call(bookmarks, "OpenList");
-            ClickUi("Card/Footer/Save This View");
-            Assert.AreEqual("Save bookmark", Text("DialogTitle"));
-            Call(bookmarks, "DialogSetText", "Third");
-            ClickUi("Dialog/Card/Confirm");
-            Assert.IsTrue(Flag("ListOpen"), "the list is open again after a save from the list");
-            Assert.AreEqual("Third", TextOf("Bookmark Row 0/Name"));
-            Assert.AreEqual("My bookmarks (3)", TextOf("Card/Tabs/Mine Tab/Label"));
-        }
-
-        [UnityTest]
-        public IEnumerator TheNameFieldHasTheKeyboardFocus() {
-            yield return Open("v=1&t=cpu2d&mx=-0.75&my=0.1&mz=0.05&it=60");
-
-            // With a keyboard: the field takes the keys when the dialog opens. Keys that go to no text field
-            // are shortcuts of the page (H opens the help).
-            Call(bookmarks, "SaveCurrentView");
+            SaveAs("Third");
             yield return Frames(3);
-            Assert.IsTrue(Flag("DialogFieldFocused"), "the name field has the focus when the save dialog opens");
-
-            // A click on another part of the dialog takes the focus away. The field takes it back.
-            EventSystem.current.SetSelectedGameObject(null);
-            Assert.IsFalse(Flag("DialogFieldFocused"), "the test took the focus away");
-            yield return Frames(3);
-            Assert.IsTrue(Flag("DialogFieldFocused"), "the name field takes the focus back");
-            ClickUi("Dialog/Card/Cancel");
-            yield return Frames(2);
-
-            // A dialog without a text field has no focus to give.
-            SaveAs("Quick");
-            Call(bookmarks, "DeleteBookmarkAt", 0);
-            yield return Frames(3);
-            Assert.AreEqual("Delete bookmark?", Text("DialogTitle"));
-            Assert.IsFalse(Flag("DialogFieldFocused"));
-            ClickUi("Dialog/Card/Cancel");
-
-            // A device with a keyboard on the screen (a phone): no focus until the user taps the field.
-            // The save and close in one frame (SaveAs above) left no request for the focus.
-            SetStatic(canvasType, "SimulatedTouch", (bool?)true);
-            yield return Frames(3);
-            Call(bookmarks, "SaveCurrentView");
-            yield return Frames(4);
-            Assert.IsTrue(Flag("DialogOpen"));
-            Assert.IsFalse(Flag("DialogFieldFocused"), "a phone does not open its keyboard when the dialog opens");
-            ClickUi("Dialog/Card/Cancel");
+            Assert.AreEqual("Third", Store().Items[0].name);
+            Assert.AreEqual(3, RowCount());
         }
 
         [UnityTest]
         public IEnumerator ANameCanComeFromThePrompt() {
             string asked = null;
-            string answer = "Vall\u00E9e des hippocampes";
+            string answer = "Vallée des hippocampes";
             Func<string, string, string> prompt = (title, current) => { asked = title + "|" + current; return answer; };
             SetStatic(controllerType, "TextPrompt", prompt);
             yield return Open("v=1&t=cpu2d&mx=-0.75&my=0.1&mz=0.05&it=60");
             Call(bookmarks, "SaveCurrentView");
-            Assert.IsNotNull(Ui("Dialog/Card/Name Field/Prompt Catcher"), "the field asks through the prompt");
-            ClickUi("Dialog/Card/Name Field/Prompt Catcher");
+            var dialog = Get<object>(Surface(), "Dialog");
+            Assert.IsNotNull(Get<Func<string, string, string>>(dialog, "Prompt"), "the field asks through the prompt");
+            Call(dialog, "AskText");
             Assert.AreEqual("Save bookmark|Mandelbrot -0.75 + 0.1i", asked);
             Assert.AreEqual("Vallee des hippocampes", Text("DialogText"), "the name uses the characters of the UI font");
             answer = null; // the user cancels the prompt: the text stays
-            ClickUi("Dialog/Card/Name Field/Prompt Catcher");
+            Call(dialog, "AskText");
             Assert.AreEqual("Vallee des hippocampes", Text("DialogText"));
-            ClickUi("Dialog/Card/Confirm");
+            Call(bookmarks, "DialogConfirm");
             Assert.AreEqual("Vallee des hippocampes", Store().Items[0].name);
         }
 
@@ -718,20 +548,20 @@ namespace YAFE.Tests.UI.PlayMode {
             Call(bookmarks, "SaveCurrentView");
             Assert.IsTrue(Flag("DialogOpen"));
             Assert.AreEqual("Bookmarks", Text("DialogTitle"));
-            StringAssert.Contains("full", TextOf("Dialog/Card/Message"));
-            Assert.IsNull(Ui("Dialog/Card/Cancel"), "a message has one button");
-            ClickUi("Dialog/Card/Confirm");
+            StringAssert.Contains("full", DialogField("message"));
+            Assert.IsNull(DialogField("cancelLabel"), "a message has one button");
+            Call(bookmarks, "DialogConfirm");
             Assert.IsFalse(Flag("OverlayOpen"));
             Assert.AreEqual(BookmarkStore.MaxCount, Store().Count);
 
             Call(bookmarks, "OpenList");
-            Assert.AreEqual(BookmarkStore.MaxCount, Get<int>(Get<object>(bookmarks, "Overlay"), "RowCount"));
-            Assert.AreEqual("Place 99", TextOf("Bookmark Row 0/Name"), "the newest bookmark is first");
-            yield return Frames(2);
-            ClickUi("Bookmark Row 0/Delete");
-            ClickUi("Dialog/Card/Confirm");
+            yield return Frames(3);
+            Assert.AreEqual(BookmarkStore.MaxCount, RowCount());
+            Assert.AreEqual("Place 99", Store().Items[0].name, "the newest bookmark is first");
+            Call(bookmarks, "DeleteBookmarkAt", 0);
+            Call(bookmarks, "DialogConfirm");
             Assert.AreEqual(BookmarkStore.MaxCount - 1, Store().Count);
-            ClickUi("Card/Footer/Save This View");
+            Call(bookmarks, "SaveCurrentView");
             Assert.AreEqual("Save bookmark", Text("DialogTitle"), "a list with room takes a new bookmark");
         }
 
@@ -742,12 +572,9 @@ namespace YAFE.Tests.UI.PlayMode {
                 if (place.is3D) continue;
                 yield return WaitCpuFinished(120f);
                 Call(bookmarks, "OpenGallery");
-                Assert.IsNotNull(Ui("Place Row " + place.id), "the gallery has no row for " + place.id);
-                Assert.AreEqual(place.name, TextOf("Place Row " + place.id + "/Name"));
-                yield return ApplyAndWait(() => ClickUi("Place Row " + place.id));
-                Assert.IsFalse(Flag("OverlayOpen"), "the gallery closes when a place opens");
+                yield return ApplyAndWait(() => Call(bookmarks, "OpenGalleryPlace", place.id));
+                Assert.IsFalse(Flag("OverlayOpen"), "no dialog after a place opens");
                 Assert.AreEqual("Cpu2D", ActivePage(), place.id + " stays on the CPU page");
-
                 var page = PageRoot(1);
                 Assert.AreEqual(BookmarkGallery.Family, Caption(page, "Family Dropdown"), place.id);
                 Assert.AreEqual(BookmarkGallery.Algorithm, Caption(page, "Rendering Algorithm Dropdown"), place.id);
@@ -774,7 +601,7 @@ namespace YAFE.Tests.UI.PlayMode {
                 if (place.is3D || place.julia) continue;
                 Assert.IsTrue(BookmarkGallery.FitsGpu(place), place.id);
                 Call(bookmarks, "OpenGallery");
-                yield return ApplyAndWait(() => ClickUi("Place Row " + place.id));
+                yield return ApplyAndWait(() => Call(bookmarks, "OpenGalleryPlace", place.id));
                 Assert.AreEqual("Gpu2D", ActivePage(), place.id + " stays on the GPU page");
 
                 var page = PageRoot(2);
@@ -796,7 +623,7 @@ namespace YAFE.Tests.UI.PlayMode {
             // A full Julia set does not fit the GPU page: it opens on the CPU page.
             var rabbit = BookmarkGallery.Find("douady-rabbit");
             Call(bookmarks, "OpenGallery");
-            yield return ApplyAndWait(() => ClickUi("Place Row " + rabbit.id));
+            yield return ApplyAndWait(() => Call(bookmarks, "OpenGalleryPlace", rabbit.id));
             Assert.AreEqual("Cpu2D", ActivePage());
             Assert.AreEqual(rabbit.half, Get<double>(Get<object>(Find("JuliaCPU"), "rp"), "xmax"), 1e-12);
             Assert.AreEqual(rabbit.cr, Get<double>(Find("JuliaCPU"), "reZ"), 1e-12);
@@ -808,7 +635,7 @@ namespace YAFE.Tests.UI.PlayMode {
             yield return Open("v=1&t=cpu2d&it=60");
             var place = BookmarkGallery.Find("mandelbulb");
             Call(bookmarks, "OpenGallery");
-            yield return ApplyAndWait(() => ClickUi("Place Row " + place.id));
+            yield return ApplyAndWait(() => Call(bookmarks, "OpenGalleryPlace", place.id));
             Assert.AreEqual("Gpu3D", ActivePage());
             var page = PageRoot(3);
             Assert.AreEqual(place.type3D, Caption(page, "Type Dropdown"));
@@ -823,16 +650,18 @@ namespace YAFE.Tests.UI.PlayMode {
             Vector3 toOrigin = (-p).normalized;
             Assert.Greater(Vector3.Dot(raymarch.transform.forward, toOrigin), 0.999f, "the camera looks at the origin");
 
-            // While the list is open the 3D page does not read the keyboard (W A S D, R, Escape).
+            // While a dialog is open the 3D page does not read the keyboard (W A S D, R, Escape). The shell's list
+            // is a panel beside the fractal, so the page keeps its input while the list is open.
             var camera = raymarch.GetComponent("SimpleCameraController") as Behaviour;
             var fractal = raymarch.GetComponent("Fractal3D") as Behaviour;
             Assert.IsNotNull(camera, "SimpleCameraController");
             Assert.IsNotNull(fractal, "Fractal3D");
             Assert.IsTrue(camera.enabled && fractal.enabled);
-            Call(bookmarks, "OpenList");
-            Assert.IsFalse(camera.enabled, "the camera input rests while the list is open");
-            Assert.IsFalse(fractal.enabled, "the reset key rests while the list is open");
-            Call(bookmarks, "CloseOverlay");
+            Call(bookmarks, "SaveCurrentView");
+            Assert.IsTrue(Flag("DialogOpen"));
+            Assert.IsFalse(camera.enabled, "the camera input rests while the dialog is open");
+            Assert.IsFalse(fractal.enabled, "the reset key rests while the dialog is open");
+            Call(bookmarks, "DialogCancel");
             Assert.IsTrue(camera.enabled && fractal.enabled, "the page gets its input back");
 
             // A 3D bookmark keeps the camera.
@@ -846,7 +675,7 @@ namespace YAFE.Tests.UI.PlayMode {
             yield return ApplyLink("v=1&t=gpu3d&pos=0,0,-3&rot=0,0,0,1");
             Assert.AreEqual(-3f, raymarch.transform.position.z, 1e-3f);
             Call(bookmarks, "OpenList");
-            yield return ApplyAndWait(() => ClickUi("Bookmark Row 0"));
+            yield return ApplyAndWait(() => Call(bookmarks, "OpenBookmarkAt", 0));
             Assert.AreEqual(place.position[0], raymarch.transform.position.x, 1e-3f, "the bookmark restores the camera");
             Assert.AreEqual(place.position[2], raymarch.transform.position.z, 1e-3f);
         }
@@ -865,13 +694,6 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.AreEqual(160, cpu.width);
             Assert.AreEqual(160, cpu.height);
             AssertUpright(cpu, cx, cy, half, -0.2, 0.3, "CPU 2D");
-
-            // The list shows the picture.
-            Call(bookmarks, "OpenList");
-            var picture = Ui("Bookmark Row 0/Thumbnail/Picture").GetComponent<RawImage>();
-            Assert.IsTrue(picture.enabled && picture.texture != null, "the row shows the picture");
-            Assert.IsFalse(Ui("Bookmark Row 0/Thumbnail/Placeholder").GetComponent<Image>().enabled, "a row with a picture has no placeholder");
-            Call(bookmarks, "CloseOverlay");
 
             // GPU 2D: the zoom value is two times the half size.
             yield return ApplyLink("v=1&t=gpu2d&mx=-0.5&my=0.6&mz=1.2&it=100");
@@ -895,86 +717,6 @@ namespace YAFE.Tests.UI.PlayMode {
             UnityEngine.Object.Destroy(cpu);
             UnityEngine.Object.Destroy(gpu);
             UnityEngine.Object.Destroy(bulb);
-        }
-
-        [UnityTest]
-        public IEnumerator TheListFitsAPhoneAndADesktopScreen() {
-            GpuTestGuard.RequireGraphicsDevice();
-            yield return Open("v=1&t=cpu2d&mx=-0.7453&my=0.1127&mz=0.0325&cr=-0.122561&ci=0.744862&jz=1.5&it=200");
-            yield return WaitCpuFinished(120f);
-            SaveAs(null, 0);
-            yield return WaitNoPendingPicture(60f);
-            SaveAs(null, 1);
-            yield return WaitNoPendingPicture(60f);
-            SaveAs("A bookmark with a very long name that needs more than one line", 0);
-            yield return WaitNoPendingPicture(60f);
-            Assert.AreEqual(3, Store().Count);
-
-            foreach (var size in new[] { new[] { 390, 844, 1 }, new[] { 844, 390, 1 }, new[] { 1920, 1080, 0 } }) {
-                string label = size[0] + "x" + size[1];
-                yield return Simulate(size[0], size[1], size[2] == 1);
-
-                Call(bookmarks, "OpenList");
-                yield return Frames(3);
-                Shot(label + "-list");
-                AssertInsideCanvas("Card");
-                AssertTouchSize("Card/Header/Close");
-                AssertTouchSize("Card/Tabs/Mine Tab");
-                AssertTouchSize("Card/Tabs/Gallery Tab");
-                AssertTouchSize("Card/Footer/Save This View");
-                AssertTouchSize("Bookmark Row 0");
-                AssertTouchSize("Bookmark Row 0/Rename");
-                AssertTouchSize("Bookmark Row 0/Delete");
-                Rect list = CanvasRect(Ui("Card/List"));
-                Rect row = CanvasRect(Ui("Bookmark Row 0"));
-                Assert.GreaterOrEqual(row.xMin, list.xMin - 0.5f, label + ": the row starts inside the list");
-                Assert.LessOrEqual(row.xMax, list.xMax + 0.5f, label + ": the row ends inside the list");
-                Rect delete = CanvasRect(Ui("Bookmark Row 0/Delete"));
-                Rect rename = CanvasRect(Ui("Bookmark Row 0/Rename"));
-                Rect name = CanvasRect(Ui("Bookmark Row 0/Name"));
-                Assert.LessOrEqual(rename.xMax, delete.xMin + 0.5f, label + ": the two buttons do not overlap");
-                Assert.LessOrEqual(name.xMax, rename.xMin + 0.5f, label + ": the name ends before the buttons");
-                Assert.Greater(name.width, 120f, label + ": the name has room");
-
-                ClickUi("Bookmark Row 0/Delete");
-                yield return Frames(2);
-                Shot(label + "-delete");
-                AssertInsideCanvas("Dialog/Card");
-                AssertTouchSize("Dialog/Card/Confirm");
-                AssertTouchSize("Dialog/Card/Cancel");
-                ClickUi("Dialog/Card/Cancel");
-
-                ClickUi("Card/Tabs/Gallery Tab");
-                yield return Frames(3);
-                Shot(label + "-gallery");
-                AssertTouchSize("Place Row seahorse-valley");
-
-                Call(bookmarks, "CloseOverlay");
-                Call(bookmarks, "SaveCurrentView");
-                yield return Frames(3);
-                Shot(label + "-save");
-                AssertInsideCanvas("Dialog/Card");
-                AssertTouchSize("Dialog/Card/Confirm");
-                AssertTouchSize("Dialog/Card/Cancel");
-                AssertTouchSize("Dialog/Card/Name Field");
-                AssertTouchSize("Dialog/Card/Choice/Choice 0");
-
-                // The short message after a save stays inside the screen, also with a long name.
-                Call(bookmarks, "DialogSetText", "A name that is long enough to need two lines on a phone");
-                ClickUi("Dialog/Card/Confirm");
-                Assert.IsFalse(Flag("OverlayOpen"));
-                yield return Frames(2);
-                var toast = GameObject.Find("YAFE Bookmarks Toast");
-                Assert.IsNotNull(toast, label + ": a save shows a short message");
-                Rect message = CanvasRect(toast.transform);
-                Vector2 canvasSize = CanvasSize();
-                Assert.GreaterOrEqual(message.xMin, -canvasSize.x * 0.5f - 0.5f, label + ": the message leaves the screen on the left");
-                Assert.LessOrEqual(message.xMax, canvasSize.x * 0.5f + 0.5f, label + ": the message leaves the screen on the right");
-                var messageText = toast.GetComponentInChildren<TextMeshProUGUI>();
-                messageText.ForceMeshUpdate();
-                Assert.LessOrEqual(messageText.textBounds.size.x, message.width + 0.5f, label + ": the text of the message is wider than its box");
-                Shot(label + "-saved");
-            }
         }
 
         [UnityTest]

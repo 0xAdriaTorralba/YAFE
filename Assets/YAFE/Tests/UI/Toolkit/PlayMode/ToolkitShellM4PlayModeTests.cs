@@ -64,12 +64,10 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             Assert.IsNotNull(Shown(shell, "Tk Help Section Touch (touch screens)"), "pointer screens list the touch gestures last");
             Assert.IsNull(Shown(shell, "Tk Help Row U"), "the shell lists F, not U");
 
-            // ResponsiveLayout.ToggleHelp (old routes to the help) goes to the shell: it closes the shell help here.
-            var layout = FindLayout();
-            layout.GetType().GetMethod("ToggleHelp").Invoke(layout, null);
+            // A second toggle closes the help.
+            Call(shell, "ToggleHelp");
             yield return Frames(4);
             Assert.AreEqual("None", Get(shell, "Panel").ToString());
-            Assert.IsFalse((bool)Get(layout, "HelpOpen"), "the uGUI help overlay stays closed");
             AssertHidden(shell, "Tk Help Card");
             AssertNoUguiOverlays();
 

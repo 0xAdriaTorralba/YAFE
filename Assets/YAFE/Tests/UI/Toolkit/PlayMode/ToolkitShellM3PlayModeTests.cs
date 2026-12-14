@@ -28,9 +28,9 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
 
         static void AssertNoUguiOverlays() {
             var overlay = GameObject.Find("YAFE Bookmarks Overlay");
-            Assert.IsTrue(overlay == null || !overlay.activeInHierarchy, "the uGUI bookmark overlay must not open with the switch on");
+            Assert.IsTrue(overlay == null || !overlay.activeInHierarchy, "the uGUI bookmark overlay is removed");
             var editor = GameObject.Find("Palette Editor");
-            Assert.IsTrue(editor == null || !editor.activeInHierarchy, "the uGUI palette editor must not open with the switch on");
+            Assert.IsTrue(editor == null || !editor.activeInHierarchy, "the uGUI palette editor is removed");
         }
 
         static IEnumerator WaitFor(Func<bool> cond, float seconds, string what) {

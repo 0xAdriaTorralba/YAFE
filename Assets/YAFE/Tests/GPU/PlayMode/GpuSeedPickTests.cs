@@ -4,8 +4,6 @@ using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
 namespace YAFE.GPU.PlayModeTests {
@@ -29,23 +27,8 @@ namespace YAFE.GPU.PlayModeTests {
             return AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(name)).FirstOrDefault(t => t != null);
         }
 
-        static Transform Find(Transform parent, string name) {
-            foreach (Transform child in parent) {
-                if (child.name == name) return child;
-                Transform deeper = Find(child, name);
-                if (deeper != null) return deeper;
-            }
-            return null;
-        }
-
         static IEnumerator OpenGpuPage() {
-            SceneManager.LoadScene(SceneName);
-            for (int i = 0; i < 5; i++) yield return null;
-            GameObject canvas = SceneManager.GetActiveScene().GetRootGameObjects().First(r => r.name == "Canvas");
-            Transform tab = Find(canvas.transform, "Tab 2 - Main");
-            Assert.IsNotNull(tab, "GPU tab button");
-            ExecuteEvents.Execute(tab.gameObject, new PointerEventData(EventSystem.current), ExecuteEvents.pointerClickHandler);
-            for (int i = 0; i < 20; i++) yield return null;
+            yield return YAFE.GPU.TestShared.AppScene.Open(YAFE.GPU.TestShared.AppScene.Gpu2D);
         }
 
         [UnityTest]

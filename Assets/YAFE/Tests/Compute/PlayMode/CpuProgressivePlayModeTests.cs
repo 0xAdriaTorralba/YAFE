@@ -146,17 +146,7 @@ namespace YAFE.Compute.Tests {
         }
 
         private IEnumerator OpenCpuTab() {
-            SceneManager.LoadScene(SceneName);
-            yield return null;
-            yield return null;
-            GameObject page = null;
-            foreach (GameObject go in Resources.FindObjectsOfTypeAll<GameObject>()) {
-                if (go.name == CpuPageName && go.scene.IsValid()) { page = go; break; }
-            }
-            Assert.IsNotNull(page, "CPU page not found");
-            Transform t = page.transform;
-            while (t != null) { t.gameObject.SetActive(true); t = t.parent; }
-            yield return null;
+            yield return YAFE.GPU.TestShared.AppScene.Open(YAFE.GPU.TestShared.AppScene.Cpu2D, 1);
             mandelbrot = GameObject.FindGameObjectWithTag("Mandelbrot").GetComponent("MandelbrotCPU");
             julia = GameObject.FindGameObjectWithTag("Julia").GetComponent("JuliaCPU");
             Assert.IsNotNull(mandelbrot, "MandelbrotCPU missing");

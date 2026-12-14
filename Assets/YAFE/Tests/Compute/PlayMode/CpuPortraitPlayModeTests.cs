@@ -14,11 +14,11 @@ using YAFE.UI;
 namespace YAFE.Compute.Tests {
 
     /// <summary>
-    /// 2D CPU page in the portrait layout (one view at a time, chosen with the view switch). Covers the collapsed
-    /// card (no pointer, touch, wheel or keyboard focus reaches it), a view that comes back while a gesture preview
-    /// is held, the preview layers over a progressive render (release by detail, coarse image under the old image,
-    /// a second gesture, a change of the fractal), and the disabled Multi-thread row. Scene scripts are in
-    /// Assembly-CSharp, so they are read through reflection; touches and wheel steps go through GestureInputSource.
+    /// 2D CPU page on a phone screen: the gesture preview layers over a progressive render (release by detail, coarse
+    /// image under the old image, a second gesture, a change of the fractal), and the disabled Multi-thread row of the
+    /// shell options. The uGUI portrait view switch and its collapsed cards are removed with the uGUI interface (task E
+    /// of [43]). Scene scripts are in Assembly-CSharp, so they are read through reflection; touches and wheel steps go
+    /// through GestureInputSource.
     /// </summary>
     public class CpuPortraitPlayModeTests {
 
@@ -47,6 +47,7 @@ namespace YAFE.Compute.Tests {
         [SetUp]
         public void SetUp() {
             YafePrefs.DeleteAll();
+            YAFE.GPU.TestShared.AppScene.SkipWelcome();
             input = new FakeInput();
             GestureInputSource.Current = input;
             responsiveCanvas = Type.GetType("YAFE.UI.ResponsiveCanvas, Assembly-CSharp");
@@ -123,12 +124,6 @@ namespace YAFE.Compute.Tests {
             return Enum.Parse(t, "Cpu2D");
         }
 
-        static void SelectView(ViewChoice choice) {
-            object vs = Call(Layout(), "ViewSwitchFor", CpuPageEnum());
-            Assert.IsNotNull(vs, "portrait view switch");
-            Call(vs, "Select", choice, false);
-        }
-
         static Component Fractal(string view) {
             Component c = Part(view).GetComponent(view == "Fractal Mandelbrot" ? "MandelbrotCPU" : "JuliaCPU");
             Assert.IsNotNull(c, view);
@@ -168,6 +163,8 @@ namespace YAFE.Compute.Tests {
         }
 
         // One-finger drag: a pan that is committed when the finger lifts (in the last frame of this routine).
+        // The finger rests before it lifts: a release while it moves would glide on (the shell's inertia), and these
+        // tests check the preview layers of one pan.
         IEnumerator Drag(Vector2 from, Vector2 delta) {
             input.touches.Clear();
             input.touches.Add(MakeTouch(0, from, TouchPhase.Began));
@@ -176,6 +173,9 @@ namespace YAFE.Compute.Tests {
             yield return null;
             input.touches[0] = MakeTouch(0, from + delta, TouchPhase.Moved);
             yield return null;
+            input.touches[0] = MakeTouch(0, from + delta, TouchPhase.Stationary);
+            float rest = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - rest < 0.12f) yield return null;
             input.touches[0] = MakeTouch(0, from + delta, TouchPhase.Ended);
             yield return null;
             input.touches.Clear();
@@ -218,8 +218,11 @@ namespace YAFE.Compute.Tests {
             return diff;
         }
 
-        // Loads the scene in a 390 x 844 portrait phone layout and opens the CPU tab.
+        // Loads the scene in a 390 x 844 phone screen and opens the CPU page. The preview layers are engine behaviour:
+        // the shell is removed after the start, and each view shows its whole square again (the shell crops a view to
+        // its cell), so the layer sizes are those of the square.
         IEnumerator StartPortraitCpu() {
+            YAFE.GPU.TestShared.AppScene.SkipWelcome();
             SceneManager.LoadScene(SceneName);
             yield return null;
             yield return null;
@@ -239,19 +242,23 @@ namespace YAFE.Compute.Tests {
             SetStatic("SimulatedTouch", (bool?)true);
             SetStatic("SimulatedDpi", (float?)160f);
             SetStatic("SimulatedSafeArea", (Rect?)new Rect(0f, 0f, 390f, 844f));
-
-            Transform tab = FindDescendant(FindDescendant(Canvas().transform, "Tab Area"), "Tab 1 - Main");
-            Assert.IsNotNull(tab, "Tab 1 - Main");
-            ExecuteEvents.Execute(tab.gameObject, new PointerEventData(EventSystem.current), ExecuteEvents.pointerClickHandler);
+            YAFE.GPU.TestShared.AppScene.SelectPage(YAFE.GPU.TestShared.AppScene.Cpu2D);
 
             float start = Time.realtimeSinceStartup;
             while (!(bool)Call(Layout(), "IsPageReady", CpuPageEnum())) {
                 if (Time.realtimeSinceStartup - start > 20f) Assert.Fail("CPU page not ready");
                 yield return null;
             }
-            object rc = responsiveCanvas.GetProperty("Instance").GetValue(null);
-            Assert.AreEqual("Portrait", Get(rc, "Mode").ToString(), "portrait layout");
             yield return Frames(5);
+            var shell = GameObject.Find("YAFE Toolkit Shell");
+            if (shell != null) UnityEngine.Object.Destroy(shell);
+            yield return null;
+            foreach (string name in new[] { "Fractal Mandelbrot", "Fractal Julia" }) {
+                RectTransform view = Part(name);
+                view.sizeDelta = new Vector2(750f, 750f);
+                if (Mathf.Abs(view.localScale.x) < 1e-6f) view.localScale = new Vector3(0.5f, 0.5f, 1f);
+                Call(Fractal(name), "SetDisplayCrop", new Rect(0f, 0f, 1f, 1f));
+            }
             yield return WaitFinished(Fractal("Fractal Mandelbrot"), 60f);
             yield return WaitFinished(Fractal("Fractal Julia"), 60f);
             yield return Frames(3);
@@ -266,100 +273,6 @@ namespace YAFE.Compute.Tests {
         }
 
         // ---- tests ----
-
-        // Zero-scale guard: a finger that began on the Mandelbrot view keeps moving after the view switch collapsed it,
-        // and the wheel turns at its old place with a stale pointer-inside flag. The hidden view must not change.
-        [UnityTest]
-        public IEnumerator Portrait_CollapsedViewIgnoresTouchAndWheel() {
-            yield return StartPortraitCpu();
-            RectTransform view = Part("Fractal Mandelbrot");
-            Component gesture = view.GetComponent("FractalGestureInput");
-            Component mandel = Fractal("Fractal Mandelbrot");
-            Component julia = Fractal("Fractal Julia");
-            Assert.IsFalse(IsCollapsed(view), "Mandelbrot is the view shown first");
-            double[] before = Window(mandel);
-            double[] juliaBefore = Window(julia);
-            Vector2 c = ScreenCentre(view);
-
-            input.touches.Add(MakeTouch(0, c, TouchPhase.Began));
-            yield return null;
-            input.touches[0] = MakeTouch(0, c + new Vector2(80f, 0f), TouchPhase.Moved);
-            yield return null;
-            Assert.IsTrue((bool)Get(gesture, "gestureActive"), "the drag started a gesture");
-
-            SelectView(ViewChoice.Julia);
-            yield return Frames(2);
-            Assert.IsTrue(IsCollapsed(view), "Mandelbrot view collapsed by the switch");
-
-            Call(gesture, "OnPointerEnter", new PointerEventData(EventSystem.current));
-            input.mouse = c;
-            input.scroll = new Vector2(0f, 3f);
-            for (int k = 1; k <= 6; k++) {
-                input.touches[0] = MakeTouch(0, c + new Vector2(80f + 25f * k, 15f * k), TouchPhase.Moved);
-                yield return null;
-            }
-            input.touches[0] = MakeTouch(0, c + new Vector2(250f, 90f), TouchPhase.Ended);
-            yield return null;
-            input.touches.Clear();
-            input.scroll = Vector2.zero;
-            yield return new WaitForSecondsRealtime(0.6f);   // past the wheel commit delay
-            yield return Frames(3);
-
-            double[] after = Window(mandel);
-            AssertFinite(after, "Mandelbrot");
-            AssertSameWindow(before, after, "hidden Mandelbrot");
-            AssertSameWindow(juliaBefore, Window(julia), "Julia (no finger began on it)");
-            Assert.IsFalse((bool)Get(gesture, "gestureActive"), "gesture cancelled");
-            Assert.IsFalse((bool)Get(gesture, "IsPreviewing"), "preview of the cancelled gesture released");
-
-            // Pointer and keyboard: the collapsed card takes no hits, so CoordinatesListener (keys) never gets the pointer.
-            var hits = new List<RaycastResult>();
-            EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = c }, hits);
-            foreach (var h in hits) Assert.IsFalse(h.gameObject.transform.IsChildOf(view), "hidden view hit by a raycast: " + h.gameObject.name);
-            object cl = view.GetComponent("CoordinatesListener");
-            if (cl != null) Assert.IsFalse((bool)Call(cl, "getIsPointerIn"), "hidden view must not hold the pointer");
-        }
-
-        // A1: a pan holds the preview while the render runs (the old image keeps full detail, so only the finished
-        // render releases it); switching to Julia and back before the render ends must show the Mandelbrot view again
-        // at its cell. The preview is released when the render finishes.
-        [UnityTest]
-        public IEnumerator Portrait_ViewComesBackWhileAPreviewIsHeld() {
-            yield return StartPortraitCpu();
-            RectTransform view = Part("Fractal Mandelbrot");
-            RectTransform juliaView = Part("Fractal Julia");
-            Component gesture = view.GetComponent("FractalGestureInput");
-            Component mandel = Fractal("Fractal Mandelbrot");
-            // The single-thread render takes many frames, so the preview is still held below.
-            yield return SlowRender(mandel);
-
-            Vector2 c = ScreenCentre(view);
-            yield return Drag(c, new Vector2(80f, 0f));
-            yield return Frames(2);
-            Assert.IsTrue((bool)Get(gesture, "IsPreviewing"), "the pan holds a preview during the render");
-
-            SelectView(ViewChoice.Julia);
-            yield return Frames(2);
-            Assert.IsTrue(IsCollapsed(view), "Mandelbrot collapsed");
-            var cell = new Vector3[4];
-            juliaView.GetWorldCorners(cell);
-
-            SelectView(ViewChoice.Mandelbrot);
-            yield return Frames(2);
-            Assert.IsFalse(Finished(mandel), "the render must still run here, else this test proves little");
-            Assert.IsTrue((bool)Get(gesture, "IsPreviewing"), "preview still held");
-            Assert.IsFalse(IsCollapsed(view), "Mandelbrot view visible again while the preview is held");
-            var corners = new Vector3[4];
-            view.GetWorldCorners(corners);
-            for (int i = 0; i < 4; i++) Assert.Less(Vector3.Distance(corners[i], cell[i]), 1e-3f, "view placed at the cell (corner " + i + ")");
-            var group = view.GetComponent<CanvasGroup>();
-            Assert.IsTrue(group == null || (group.blocksRaycasts && group.interactable && group.alpha > 0.99f), "view interactive again");
-
-            yield return WaitFinished(mandel, 120f);
-            yield return Frames(2);
-            Assert.IsFalse((bool)Get(gesture, "IsPreviewing"), "preview released when the render finished");
-            AssertFinite(Window(mandel), "Mandelbrot");
-        }
 
         // Preview release: once the render has started, the time limit does not release the preview. After a pan
         // only the end of the render releases it.
@@ -594,81 +507,31 @@ namespace YAFE.Compute.Tests {
             colorMap.SetValue(fp, original);
         }
 
-        // A2: the collapsed card is out of pointer, uGUI navigation and the Tab cycle of the text fields.
+        // Nit: the Multi-thread row of the shell options follows the original toggle's interactable flag and cannot
+        // switch it.
         [UnityTest]
-        public IEnumerator Portrait_HiddenCardIsNotReachableByKeyboard() {
-            yield return StartPortraitCpu();
-            string[] juliaParts = { "Complex Number Julia", "Fractal Julia", "Utilities Julia" };
-            string[] mandelParts = { "Complex Number Mandelbrot", "Fractal Mandelbrot", "Utilities Mandelbrot" };
-            foreach (string name in juliaParts) {
-                var g = Part(name).GetComponent<CanvasGroup>();
-                Assert.IsNotNull(g, name + " has a CanvasGroup");
-                Assert.IsFalse(g.interactable, name + " not interactable");
-                Assert.IsFalse(g.blocksRaycasts, name + " blocks no raycasts");
-            }
-
-            var hiddenSelectables = new HashSet<Selectable>();
-            foreach (string name in juliaParts) {
-                foreach (var s in Part(name).GetComponentsInChildren<Selectable>(true)) {
-                    hiddenSelectables.Add(s);
-                    Assert.IsFalse(s.IsInteractable(), s.name + " in the hidden card is interactable");
-                }
-            }
-            int visibleCount = 0;
-            foreach (string name in mandelParts) {
-                foreach (var s in Part(name).GetComponentsInChildren<Selectable>(true)) {
-                    if (!s.IsInteractable()) continue;
-                    visibleCount++;
-                    foreach (var to in new[] { s.FindSelectableOnUp(), s.FindSelectableOnDown(), s.FindSelectableOnLeft(), s.FindSelectableOnRight() }) {
-                        Assert.IsFalse(to != null && hiddenSelectables.Contains(to), s.name + " navigates to hidden " + (to != null ? to.name : ""));
-                    }
-                }
-            }
-            Assert.Greater(visibleCount, 3, "the visible card has interactable controls");
-
-            // Tab cycle: fields 0-2 are the Mandelbrot zoom / pan X / pan Y, 3-5 the Julia ones.
-            Component ic = Page().GetComponentInChildren(Layout().GetType().Assembly.GetType("InterfaceController"), true);
-            Assert.IsNotNull(ic, "InterfaceController");
-            var fields = (IList)Get(ic, "inputFields");
-            MethodInfo next = ic.GetType().GetMethod("NextSelectableField", All);
-            Assert.IsNotNull(next, "NextSelectableField");
-            Assert.AreSame(fields[0], next.Invoke(null, new object[] { fields, 2, 1 }), "Tab from Mandelbrot pan Y skips the hidden Julia fields");
-            Assert.AreSame(fields[2], next.Invoke(null, new object[] { fields, 0, -1 }), "Shift+Tab from Mandelbrot zoom skips them too");
-
-            SelectView(ViewChoice.Julia);
-            yield return Frames(2);
-            Assert.AreSame(fields[3], next.Invoke(null, new object[] { fields, 5, 1 }), "with Julia shown, Tab stays in the Julia fields");
-            foreach (string name in mandelParts) Assert.IsFalse(Part(name).GetComponent<CanvasGroup>().interactable, name + " hidden now");
-            foreach (string name in juliaParts) {
-                var g = Part(name).GetComponent<CanvasGroup>();
-                Assert.IsTrue(g.interactable && g.blocksRaycasts, name + " interactive again");
-            }
-        }
-
-        // Nit: the panel's Multi-thread row follows the original toggle's interactable flag and cannot switch it.
-        [UnityTest]
-        public IEnumerator OptionsPanel_DisabledMultiThreadCannotBeChanged() {
-            yield return StartPortraitCpu();
-            Call(Layout(), "SetDockOpen", true);
-            yield return Frames(5);
+        public IEnumerator ShellOptions_DisabledMultiThreadCannotBeChanged() {
+            yield return YAFE.GPU.TestShared.AppScene.Open(YAFE.GPU.TestShared.AppScene.Cpu2D, 5);
+            object row = null;
+            yield return YAFE.GPU.TestShared.AppScene.WaitShellRow(YAFE.GPU.TestShared.AppScene.Cpu2D, "Multi-thread processing", r => row = r);
             Toggle original = FindDescendant(Page(), "Parallel Toggle").GetComponent<Toggle>();
-            Transform rowT = FindDescendant(Canvas().transform, "Toggle Multi-thread processing");
-            Assert.IsNotNull(rowT, "Multi-thread row");
-            Toggle row = rowT.GetComponentInChildren<Toggle>(true);
+            var get = YAFE.GPU.TestShared.AppScene.RowField<Func<bool>>(row, "get");
+            var set = YAFE.GPU.TestShared.AppScene.RowField<Action<bool>>(row, "set");
+            var interactable = YAFE.GPU.TestShared.AppScene.RowField<Func<bool>>(row, "interactable");
             bool value = original.isOn;
 
             original.interactable = false;
-            yield return new WaitForSecondsRealtime(0.4f);
-            Assert.IsFalse(row.interactable, "row disabled with its source");
-            row.isOn = !value;
+            yield return null;
+            Assert.IsFalse(interactable(), "row disabled with its source");
+            set(!value);
             yield return null;
             Assert.AreEqual(value, original.isOn, "a disabled source is not changed");
-            Assert.AreEqual(value, row.isOn, "the row shows the source value again");
+            Assert.AreEqual(value, get(), "the row shows the source value");
 
             original.interactable = true;
-            yield return new WaitForSecondsRealtime(0.4f);
-            Assert.IsTrue(row.interactable, "row enabled again");
-            row.isOn = !value;
+            yield return null;
+            Assert.IsTrue(interactable(), "row enabled again");
+            set(!value);
             yield return null;
             Assert.AreEqual(!value, original.isOn, "an enabled source follows the row");
             original.isOn = value;

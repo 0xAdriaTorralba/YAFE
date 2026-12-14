@@ -27,19 +27,6 @@ namespace YAFE.Compute.Tests {
         [TearDown]
         public void TearDown() { YafePrefs.DeleteAll(); }
 
-        static Transform FindDescendant(Transform parent, string name) {
-            var queue = new Queue<Transform>();
-            queue.Enqueue(parent);
-            while (queue.Count > 0) {
-                Transform t = queue.Dequeue();
-                foreach (Transform child in t) {
-                    if (child.name == name) return child;
-                    queue.Enqueue(child);
-                }
-            }
-            return null;
-        }
-
         static IEnumerator Frames(int n) {
             for (int i = 0; i < n; i++) yield return null;
         }
@@ -47,12 +34,7 @@ namespace YAFE.Compute.Tests {
         [UnityTest]
         public IEnumerator UserCameraMovement_RendersAtReducedResolution_ThenFullWhenStill() {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("This test needs a graphics device.");
-            SceneManager.LoadScene(SceneName);
-            yield return Frames(5);
-            Transform tab = FindDescendant(FindDescendant(GameObject.Find("Canvas").transform, "Tab Area"), "Tab 3 - Main");
-            Assert.IsNotNull(tab, "Tab 3 - Main");
-            ExecuteEvents.Execute(tab.gameObject, new PointerEventData(EventSystem.current), ExecuteEvents.pointerClickHandler);
-            yield return Frames(60);
+            yield return YAFE.GPU.TestShared.AppScene.Open(YAFE.GPU.TestShared.AppScene.Gpu3D, 60);
 
             Component raymarch = null;
             foreach (Camera c in Object.FindObjectsByType<Camera>(FindObjectsSortMode.None)) {

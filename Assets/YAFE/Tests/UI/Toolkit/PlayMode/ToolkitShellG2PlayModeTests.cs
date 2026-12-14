@@ -90,34 +90,6 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
         }
 
         [UnityTest]
-        public IEnumerator GpuZoomsOutToTheWholeSetWithoutTheShell() {
-            // The old interface, opened on the GPU page by a link that asks for more than the limit.
-            ToolkitSwitch.Override = false;
-            ViewLinkBridge.SetStartupHash("v=1&t=gpu2d&w=m&mx=0&my=0&mz=50&it=200");
-            SceneManager.LoadScene(SceneName);
-            yield return Frames(5);
-            Assert.IsNull(GameObject.Find(ShellObject), "no shell");
-            Component cam = null;
-            Component view = null;
-            yield return WaitFor(() => {
-                var layout = FindLayout();
-                if (layout == null || Get(layout, "ActivePage").ToString() != "Gpu2D") return false;
-                view = ViewOf("Gpu2D", "Fractal Mandelbrot");
-                cam = CameraOf(view);
-                return Math.Abs(Zoom(cam) - Widest) < 1e-9;
-            }, 40f, "the GPU page opens the link and stops at width 4.5");
-            Assert.IsTrue(IsFull(CropOf(view)), "no crop without the shell");
-            Assert.AreEqual(Widest, MaxZoomNow(cam), 1e-12, "the widest zoom is 4.5 without a crop");
-            Assert.AreEqual(Widest, (double)AppType("CameraMovementController").GetField("MaxZoom").GetValue(null), 1e-12);
-            AssertWholeSetInside(VisiblePlane(cam, CropOf(view)), "the old interface, centre 0");
-            // The start view is still width 2: the reset button of the page goes back to it.
-            var controller = UnityEngine.Object.FindAnyObjectByType(AppType("InterfaceControllerGPU"));
-            controller.GetType().GetMethod("RestartFractalMandelbrot").Invoke(controller, null);
-            yield return Frames(2);
-            Assert.AreEqual(2.0, Zoom(cam), 1e-9, "the reset view is width 2");
-        }
-
-        [UnityTest]
         public IEnumerator GpuStartViewIsStillWidth2() {
             Component shell = null;
             yield return OpenShell(s => shell = s);

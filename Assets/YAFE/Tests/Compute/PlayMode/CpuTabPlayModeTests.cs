@@ -100,18 +100,7 @@ namespace YAFE.Compute.Tests {
             Application.logMessageReceived += OnLog;
             LogAssert.ignoreFailingMessages = true;
             try {
-                SceneManager.LoadScene(SceneName);
-                yield return null;
-                yield return null;
-
-                GameObject page = null;
-                foreach (GameObject go in Resources.FindObjectsOfTypeAll<GameObject>()) {
-                    if (go.name == CpuPageName && go.scene.IsValid()) { page = go; break; }
-                }
-                Assert.IsNotNull(page, "CPU page not found");
-                Transform t = page.transform;
-                while (t != null) { t.gameObject.SetActive(true); t = t.parent; }
-                yield return null;
+                yield return YAFE.GPU.TestShared.AppScene.Open(YAFE.GPU.TestShared.AppScene.Cpu2D, 1);
 
                 Component mandelbrot = GameObject.FindGameObjectWithTag("Mandelbrot").GetComponent("MandelbrotCPU");
                 Component julia = GameObject.FindGameObjectWithTag("Julia").GetComponent("JuliaCPU");
@@ -183,15 +172,14 @@ namespace YAFE.Compute.Tests {
                     Assert.AreEqual(0, diff, "image after parallel->single switch differs (round " + round + ")");
                 }
 
-                // 5. Henriksen with a non-polynomial family: the fallback is reported in the Logs panel.
+                // 5. Henriksen with a non-polynomial family: the fallback is reported in the message line (LogsController).
                 object fp = mandelbrot.GetType().GetField("fp").GetValue(mandelbrot);
                 fp.GetType().GetField("family").SetValue(fp, "Burning Ship");
                 fp.GetType().GetField("algorithm").SetValue(fp, "Henriksen Algorithm");
                 SetRpField(mandelbrot, "parallel", true);
                 mandelbrot.GetType().GetMethod("StartDraw", Type.EmptyTypes).Invoke(mandelbrot, null);
                 yield return WaitFinished(mandelbrot, 60f);
-                // LogsController writes the panel at WaitForEndOfFrame, which does not run in batch mode;
-                // the same message also goes to the console, which is checked here.
+                // The same message also goes to the console, which is checked here.
                 Assert.IsTrue(allLogs.Exists(l => l.Contains("Henriksen Algorithm needs the Polynomial family")),
                               "Henriksen fallback message missing");
                 fp.GetType().GetField("family").SetValue(fp, "Polynomial");
