@@ -43,6 +43,9 @@ namespace YAFE.UI {
     // keep doing the work. The original strips stay active but hidden.
     public static class OptionsPanelBindings {
 
+        public const string OrbitShowId = "orbit:show";
+        public const string OrbitImagesId = "orbit:images";
+
         // The rows of a page in task sections (OptionSections: View, Colour, Compute, Export, Share, More), frequent
         // rows first. Headers of the registered extras are left out: the sections are the headers.
         public static List<OptionDescriptor> Build(YafePage page, Transform root) {
@@ -103,13 +106,14 @@ namespace YAFE.UI {
             Add(list, Slider(root, "Degree Slider", "Polynomial degree"));
             if (cpu) {
                 Add(list, Toggle(root, "Parallel Toggle", "Multi-thread processing"));
-                // Orbit images are drawn while the left mouse button is held over the Mandelbrot view; touch has no
-                // route to them (a held finger pans), so the row is left out on touch screens.
-                var rc = ResponsiveCanvas.Instance;
-                if (rc == null || !rc.IsTouch) Add(list, Slider(root, "Slider Num Images Julia", "Julia orbit images"));
             } else {
                 Add(list, Toggle(root, "Smooth Toggle", "Smooth movement"));
             }
+            // The orbit of a point of the Julia view (YAFE.UI.OrbitOverlay), on the CPU and the GPU page.
+            Add(list, Options.Toggle(OrbitShowId, "Show orbit", () => OrbitTool.Enabled, v => OrbitTool.Enabled = v));
+            Add(list, Options.Slider(OrbitImagesId, "Orbit images", YAFE.Input.OrbitMath.MinImages, YAFE.Input.OrbitMath.MaxImages,
+                                     true, () => OrbitTool.Images, v => OrbitTool.Images = Mathf.RoundToInt(v),
+                                     null, () => OrbitTool.Enabled));
             Add(list, Dropdown(root, "Format Mandelbrot Dropdown", "Mandelbrot format"));
             Add(list, Button(root, "Save Mandelbrot Button", "Export Mandelbrot image"));
             Add(list, Dropdown(root, "Format Julia Dropdown", "Julia format"));

@@ -37,7 +37,7 @@ namespace YAFE.UI {
                     list.Add(ShellMouse(page));
                     list.Add(page == YafePage.Cpu2D
                         ? new HelpSection("Keyboard")
-                            .Row("P", "On the Julia set: draw orbits")
+                            .Row("P", "On the Julia set: show the orbit of the point under the pointer while held")
                             .Row("R", "Reset the view under the pointer")
                             .Row("Tab", "Next input field (Left Shift + Tab: previous); Enter applies")
                         : GpuKeys());
@@ -76,6 +76,7 @@ namespace YAFE.UI {
                 .Row("Pinch", "Zoom around the pointer (trackpad; two-finger scroll zooms too)")
                 .Row("Click", "On the Mandelbrot set: pick the Julia constant c")
                 .Row("Hold and drag", "On the Mandelbrot set: hold still, then drag to move the Julia constant c")
+                .Row("Point", "On the Julia set, with Show orbit on (View options): the orbit of the point under the pointer")
                 .Row("Middle drag", "Pan");
             if (page == YafePage.Cpu2D) s.Row("Right click", "Zoom in; with Left Shift, zoom out");
             return s;
@@ -128,6 +129,7 @@ namespace YAFE.UI {
              .Row("Pinch", "Zoom around the point between your fingers")
              .Row("Double tap", "Zoom in at that point")
              .Row("Hold", "On the Mandelbrot set: pick the Julia constant c; keep the finger down and drag to move it")
+             .Row("Hold on Julia", "With Show orbit on (View options): drag to move the start of the orbit")
              .Row("Tap", "Show or hide the controls")
              .Note("On a phone one view fills the screen; the small view in the corner shows the other set. Tap it to swap the views.");
             return s;
