@@ -1,0 +1,303 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+using YAFE.GPU;
+using YAFE.Input;
+
+namespace YAFE.UI {
+
+    // The orbit switch of the 2D pages ("Show orbit" and "Orbit images" in the View section of the shell).
+    public static class OrbitTool {
+        const string KeyEnabled = "yafe.orbit.show";
+        const string KeyImages = "yafe.orbit.images";
+
+        static bool loaded;
+        static bool enabled;
+        static int images = OrbitMath.DefaultImages;
+
+        public static event Action Changed;
+
+        static void Load() {
+            if (loaded) return;
+            loaded = true;
+            enabled = PlayerPrefs.GetInt(KeyEnabled, 0) == 1;
+            images = OrbitMath.ClampImages(PlayerPrefs.GetInt(KeyImages, OrbitMath.DefaultImages));
+        }
+
+        // The orbit is drawn on the Julia views. It starts at the point under the pointer, or where a press and hold
+        // put it (touch).
+        public static bool Enabled {
+            get { Load(); return enabled; }
+            set {
+                Load();
+                if (enabled == value) return;
+                enabled = value;
+                PlayerPrefs.SetInt(KeyEnabled, value ? 1 : 0);
+                PlayerPrefs.Save();
+                Changed?.Invoke();
+            }
+        }
+
+        // Number of images of z0 that are drawn (OrbitMath.MinImages..MaxImages).
+        public static int Images {
+            get { Load(); return images; }
+            set {
+                Load();
+                int v = OrbitMath.ClampImages(value);
+                if (images == v) return;
+                images = v;
+                PlayerPrefs.SetInt(KeyImages, v);
+                PlayerPrefs.Save();
+                Changed?.Invoke();
+            }
+        }
+
+        // The P key held over the Julia view of the CPU page shows the orbit while the switch is off (the shortcut of
+        // the old page; on the GPU page O and P change the Phoenix parameter).
+        public static bool KeyHeld {
+            get {
+                if (YAFE.UI.Toolkit.ToolkitShell.Typing) return false;
+                try { return UnityEngine.Input.GetKey(KeyCode.P); } catch (InvalidOperationException) { return false; }
+            }
+        }
+
+    }
+
+    // Draws the orbit of a point of a Julia view on top of the view: z0, its images under the map of the view and the
+    // segments between them (white with a dark edge, so they show on every palette). The same drawing serves the CPU
+    // and the GPU page; it follows pan and zoom, because it is computed again for the window on screen each frame.
+    // It is a child of the view and covers the view rect; it takes no pointer input.
+    [RequireComponent(typeof(CanvasRenderer))]
+    public class OrbitOverlay : MaskableGraphic {
+
+        public const string ObjectName = "Orbit Overlay";
+
+        public float lineWidth = 2f;
+        public float edgeWidth = 1.5f;
+        public float pointRadius = 2.5f;
+        public float startRadius = 5f;
+        public Color lineColour = new Color(1f, 1f, 1f, 0.95f);
+        public Color edgeColour = new Color(0f, 0f, 0f, 0.55f);
+
+        FractalGestureInput gesture;
+        JuliaCPU juliaCpu;
+        JuliaGPU juliaGpu;
+
+        bool hasStart;
+        double startRe, startIm;     // z0 in the complex plane
+        int pointerFrame = -1;       // last frame the pointer set the start point
+
+        readonly double[] xs = new double[OrbitMath.MaxImages + 1];
+        readonly double[] ys = new double[OrbitMath.MaxImages + 1];
+        int count;
+        readonly List<Vector2> local = new List<Vector2>();      // the points in the view rect (not clipped)
+        readonly List<Vector4> segments = new List<Vector4>();   // clipped segments (x0, y0, x1, y1)
+        readonly List<Vector2> dots = new List<Vector2>();       // points inside the rect
+        bool startInside;
+        readonly List<Vector4> lastSegments = new List<Vector4>();
+        readonly List<Vector2> lastDots = new List<Vector2>();
+        bool lastStartInside;
+        Vector2 lastStart;
+
+        // ---- state for tests and the help ----
+
+        public bool Showing { get; private set; }
+        public int PointCount { get { return Showing ? count : 0; } }
+        public bool HasStart { get { return hasStart; } }
+        public double StartRe { get { return startRe; } }
+        public double StartIm { get { return startIm; } }
+        public Vector2 LocalPoint(int i) { return local[i]; }
+        public double PointRe(int i) { return xs[i]; }
+        public double PointIm(int i) { return ys[i]; }
+        public int SegmentCount { get { return Showing ? segments.Count : 0; } }
+
+        // The overlay of a view (created on first use).
+        public static OrbitOverlay For(FractalGestureInput view) {
+            if (view == null) return null;
+            var t = view.transform.Find(ObjectName);
+            OrbitOverlay o = t != null ? t.GetComponent<OrbitOverlay>() : null;
+            if (o == null) {
+                var go = new GameObject(ObjectName, typeof(RectTransform), typeof(CanvasRenderer));
+                go.layer = view.gameObject.layer;
+                var rt = (RectTransform)go.transform;
+                rt.SetParent(view.transform, false);
+                o = go.AddComponent<OrbitOverlay>();
+            }
+            o.Attach(view);
+            return o;
+        }
+
+        void Attach(FractalGestureInput view) {
+            gesture = view;
+            juliaCpu = view.GetComponent<JuliaCPU>();
+            juliaGpu = view.GetComponent<JuliaGPU>();
+            raycastTarget = false;
+            var rt = rectTransform;
+            var parent = (RectTransform)view.transform;
+            // Same rect and pivot as the view: local coordinates of the view are local coordinates here.
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.pivot = parent.pivot;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            rt.localScale = Vector3.one;
+            rt.localRotation = Quaternion.identity;
+            rt.SetAsLastSibling();
+        }
+
+        bool KeyShows { get { return juliaCpu != null && OrbitTool.KeyHeld; } }
+
+        // The start point follows the pointer over the view.
+        public bool FollowsPointer { get { return OrbitTool.Enabled || KeyShows; } }
+
+        // Puts z0 at the point of the view under a screen point.
+        public void SetStartAtScreen(Vector2 screen) {
+            if (gesture == null) return;
+            Vector2 uv = gesture.ToUV(screen);
+            var w = gesture.ShownWindow;
+            double vx = w.ToComplexX(uv.x), vy = w.ToComplexY(uv.y);
+            SetStart(vx, FlipsImaginary() ? -vy : vy);
+            pointerFrame = Time.frameCount;
+        }
+
+        public void SetStart(double re, double im) {
+            if (double.IsNaN(re) || double.IsNaN(im) || double.IsInfinity(re) || double.IsInfinity(im)) return;
+            startRe = re;
+            startIm = im;
+            hasStart = true;
+        }
+
+        public void ClearStart() { hasStart = false; }
+
+        bool FlipsImaginary() {
+            return juliaGpu != null && FractalShaderSetup.ImaginaryFromView(juliaGpu.Settings, 1.0) < 0.0;
+        }
+
+        // The map of the view: family, degree, the constant c and the Phoenix parameter.
+        bool ReadMap(out OrbitFormula formula, out int degree, out double cx, out double cy, out double px, out double py) {
+            formula = OrbitFormula.Polynomial; degree = 2; cx = cy = px = py = 0.0;
+            if (juliaGpu != null) {
+                var s = juliaGpu.Settings;
+                if (s == null) return false;
+                formula = OrbitMath.FormulaFromName(s.family);
+                degree = FractalShaderSetup.EffectiveDegree(s);
+                cx = s.seedX; cy = s.seedY;
+                px = s.phoenixP.x; py = s.phoenixP.y;
+                return true;
+            }
+            if (juliaCpu != null) {
+                var fp = juliaCpu.fp;
+                formula = OrbitMath.FormulaFromName(fp != null ? fp.family : null);
+                degree = fp != null ? fp.degree : 2;
+                cx = juliaCpu.reZ; cy = juliaCpu.imZ;
+                return true;
+            }
+            return false;
+        }
+
+        void LateUpdate() {
+            bool show = false;
+            if (gesture != null && gesture.HasTarget && !gesture.IsMandelbrotView && !gesture.IsCollapsed
+                && gesture.isActiveAndEnabled) {
+                show = OrbitTool.Enabled || (KeyShows && pointerFrame >= Time.frameCount - 1);
+            }
+            if (show && !hasStart) {
+                // First use (touch, or the switch turned on without a pointer over the view): the centre of the view.
+                var w = gesture.ShownWindow;
+                SetStart(w.cx, FlipsImaginary() ? -w.cy : w.cy);
+            }
+            Showing = show && ReadMap(out var f, out int degree, out double cx, out double cy, out double px, out double py)
+                      && Compute(f, degree, cx, cy, px, py);
+            if (!Showing) { count = 0; segments.Clear(); dots.Clear(); startInside = false; local.Clear(); }
+            if (Showing && transform.parent != null && transform.GetSiblingIndex() != transform.parent.childCount - 1) {
+                // The CPU preview layers are children of the view too: stay in front of them.
+                transform.SetAsLastSibling();
+            }
+            if (DrawingChanged()) {
+                lastSegments.Clear(); lastSegments.AddRange(segments);
+                lastDots.Clear(); lastDots.AddRange(dots);
+                lastStartInside = startInside;
+                lastStart = local.Count > 0 ? local[0] : Vector2.zero;
+                SetVerticesDirty();
+            }
+        }
+
+        bool Compute(OrbitFormula formula, int degree, double cx, double cy, double px, double py) {
+            count = OrbitMath.Orbit(formula, degree, startRe, startIm, cx, cy, px, py, OrbitTool.Images, xs, ys);
+            if (count <= 0) return false;
+            var w = gesture.ShownWindow;
+            bool flip = FlipsImaginary();
+            Rect r = rectTransform.rect;
+            local.Clear(); segments.Clear(); dots.Clear();
+            double lx = 0, ly = 0;
+            for (int i = 0; i < count; i++) {
+                OrbitMath.ToView(w, xs[i], flip ? -ys[i] : ys[i], out double u, out double v);
+                gesture.UVToLocal(u, v, out double x, out double y);
+                local.Add(new Vector2(Clamp(x), Clamp(y)));
+                bool inside = x >= r.xMin && x <= r.xMax && y >= r.yMin && y <= r.yMax;
+                if (i == 0) startInside = inside;
+                else if (inside) dots.Add(new Vector2((float)x, (float)y));
+                if (i > 0) {
+                    double ax = lx, ay = ly, bx = x, by = y;
+                    if (OrbitMath.ClipSegment(ref ax, ref ay, ref bx, ref by, r.xMin, r.yMin, r.xMax, r.yMax)) {
+                        segments.Add(new Vector4((float)ax, (float)ay, (float)bx, (float)by));
+                    }
+                }
+                lx = x; ly = y;
+            }
+            return true;
+        }
+
+        static float Clamp(double v) { return (float)Math.Max(-1e7, Math.Min(1e7, v)); }
+
+        // True when the mesh must be built again (the drawing moved or changed).
+        bool DrawingChanged() {
+            if (startInside != lastStartInside || segments.Count != lastSegments.Count || dots.Count != lastDots.Count) return true;
+            if (startInside && local.Count > 0 && (local[0] - lastStart).sqrMagnitude > 1e-6f) return true;
+            for (int i = 0; i < segments.Count; i++) if ((segments[i] - lastSegments[i]).sqrMagnitude > 1e-6f) return true;
+            for (int i = 0; i < dots.Count; i++) if ((dots[i] - lastDots[i]).sqrMagnitude > 1e-6f) return true;
+            return false;
+        }
+
+        protected override void OnPopulateMesh(VertexHelper vh) {
+            vh.Clear();
+            if (!Showing || count <= 0) return;
+            float edge = edgeWidth;
+            // The dark edge first, then the white drawing on top.
+            for (int pass = 0; pass < 2; pass++) {
+                Color32 c = pass == 0 ? (Color32)edgeColour : (Color32)lineColour;
+                float grow = pass == 0 ? edge : 0f;
+                foreach (var s in segments) AddSegment(vh, new Vector2(s.x, s.y), new Vector2(s.z, s.w), 0.5f * lineWidth + grow, c);
+                foreach (var d in dots) AddDisc(vh, d, pointRadius + grow, c, 8);
+                if (startInside && local.Count > 0) AddDisc(vh, local[0], startRadius + grow, c, 16);
+            }
+        }
+
+        static void AddSegment(VertexHelper vh, Vector2 a, Vector2 b, float half, Color32 c) {
+            Vector2 d = b - a;
+            float len = d.magnitude;
+            if (len < 1e-4f) return;
+            Vector2 n = new Vector2(-d.y, d.x) / len * half;
+            Vector2 t = d / len * half;   // round the ends a little: extend by the half width
+            int i = vh.currentVertCount;
+            vh.AddVert(a - t + n, c, Vector2.zero);
+            vh.AddVert(b + t + n, c, Vector2.zero);
+            vh.AddVert(b + t - n, c, Vector2.zero);
+            vh.AddVert(a - t - n, c, Vector2.zero);
+            vh.AddTriangle(i, i + 1, i + 2);
+            vh.AddTriangle(i, i + 2, i + 3);
+        }
+
+        static void AddDisc(VertexHelper vh, Vector2 p, float r, Color32 c, int sides) {
+            int centre = vh.currentVertCount;
+            vh.AddVert(p, c, Vector2.zero);
+            for (int k = 0; k < sides; k++) {
+                float a = k * Mathf.PI * 2f / sides;
+                vh.AddVert(p + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r, c, Vector2.zero);
+            }
+            for (int k = 0; k < sides; k++) {
+                vh.AddTriangle(centre, centre + 1 + k, centre + 1 + (k + 1) % sides);
+            }
+        }
+    }
+}

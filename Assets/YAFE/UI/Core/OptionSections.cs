@@ -36,7 +36,8 @@ namespace YAFE.UI {
             { "dropdown:Rendering Algorithm Dropdown", OptionSection.View },
             { "slider:Max Iterations Slider", OptionSection.View },
             { "slider:Degree Slider", OptionSection.View },
-            { "slider:Slider Num Images Julia", OptionSection.View },
+            { "orbit:show", OptionSection.View },
+            { "orbit:images", OptionSection.View },
             { "toggle:Smooth Toggle", OptionSection.View },
             { "dropdown:Colormap Dropdown", OptionSection.Colour },
             { "slider:Threshold Slider", OptionSection.Compute },
@@ -113,7 +114,6 @@ namespace YAFE.UI {
         public static string DisplayLabel(string id, string label) {
             switch (id) {
                 case "gpu:2D:cycleSpeed": return "Cycle speed";
-                case "slider:Slider Num Images Julia": return "Orbit images";
                 case "slider:Max Iterations Slider": return "Iterations";
                 case "slider:Max Iters Slider": return "Iterations";
                 case "slider:Degree Slider": return "Degree";

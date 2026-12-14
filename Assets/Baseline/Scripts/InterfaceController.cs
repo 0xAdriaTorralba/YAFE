@@ -203,43 +203,8 @@ public class InterfaceController : MonoBehaviour
         RefreshFractalJulia();
         StartCoroutine(ListenerFractal(fractalMandelbrot, clMandelbrot, mandelbrotNumber));
         StartCoroutine(ListenerFractal(fractalJulia, clJulia, juliaNumber));
-        StartCoroutine(DrawImagesJulia());
+        // The orbit of the Julia view is drawn by YAFE.UI.OrbitOverlay (CPU and GPU pages).
     }
-
-    private IEnumerator DrawImagesJulia(){
-        int x = (int) clJulia.getX();
-        int y = (int) clJulia.getY();
-        bool valuesChanged = true;
-        bool imageCleaned = true;
-        while(true){
-            // The left button pans the Julia view ([43] task D); the P key draws the orbits.
-            if (Input.GetKey(KeyCode.P) && !YAFE.UI.Toolkit.ToolkitShell.Typing && clJulia.getIsPointerIn() && fractalJulia.GetFinished()){
-                if (valuesChanged){
-                    fractalJulia.RestoreImage();
-                    x = (int) clJulia.getX();
-                    y = (int) clJulia.getY();
-                    fractalJulia.CalculateImageAndDrawImage(rezJ, imzJ, x, y);
-                    imageCleaned = false;
-                    valuesChanged = false;
-                }else{
-                    if (x != (int) clJulia.getX() || y != (int) clJulia.getY()){
-                        valuesChanged = true;
-                    }else{
-                        valuesChanged = false;
-                    }
-                }
-            }else{
-                if (!imageCleaned){
-                    fractalJulia.RestoreImage();
-                    imageCleaned = true;
-                }
-            }
-
-            yield return new WaitForSeconds(0.1f);
-        }
-    }
-
-
 
     // WebGL: Web Workers (C# threads do not run in the browser). Other platforms: managed threads.
     public static bool ParallelBackendAvailable(){

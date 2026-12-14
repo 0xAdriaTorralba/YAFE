@@ -245,6 +245,8 @@ namespace YAFE.Input {
             dpiScale = GestureMath.DpiScale(Screen.dpi);
             viewGraphic = GetComponent<Graphic>();
             ResolveTarget();
+            // Julia views draw the orbit of a point when the switch is on (YAFE.UI.OrbitOverlay).
+            if (target != null && !target.IsMandelbrot) orbit = YAFE.UI.OrbitOverlay.For(this);
         }
 
         void ResolveTarget() {
@@ -410,7 +412,7 @@ namespace YAFE.Input {
 
             if (gestureActive && current.Count > 0) {
                 maxFingers = Mathf.Max(maxFingers, current.Count);
-                if (!seedHold && maxFingers == 1 && current.Count == 1 && target.IsMandelbrot
+                if (!seedHold && maxFingers == 1 && current.Count == 1 && CanHold
                     && YAFE.UI.Toolkit.Hold.IsHold(Time.unscaledTime - touchStartTime, travel, tapSlop * dpiScale)) {
                     // Press and hold: the seed follows the finger from now on (decision 1 of G1).
                     seedHold = true;
@@ -435,7 +437,7 @@ namespace YAFE.Input {
                     seedHold = false;
                     PickSeedAt(holdFingerPos, true);
                     EndGesture(false);
-                    SeedPicked?.Invoke(this);
+                    if (target.IsMandelbrot) SeedPicked?.Invoke(this);
                     return;
                 }
                 if (!tap && !still && maxFingers == 1) {
@@ -559,6 +561,10 @@ namespace YAFE.Input {
 
         void HandleShellPointer(GestureInputSource src, Vector2 mouse) {
             float now = Time.unscaledTime;
+            // Julia view: the orbit starts at the point under the pointer (switch "Show orbit", or the P key held).
+            if (!leftDown && !target.IsMandelbrot && Orbit.FollowsPointer && PointerOnView(mouse)) {
+                Orbit.SetStartAtScreen(mouse);
+            }
             if (!leftDown && src.GetMouseButtonDown(0) && PointerOnView(mouse)) {
                 if (gliding) StopGlide();
                 if (gestureActive) EndGesture(true);   // a wheel zoom that waits for its commit
@@ -574,7 +580,7 @@ namespace YAFE.Input {
                 if (src.GetMouseButton(0)) {
                     leftTravel += (mouse - leftLastPos).magnitude;
                     leftLastPos = mouse;
-                    if (!seedHold && !leftPanning && target.IsMandelbrot
+                    if (!seedHold && !leftPanning && CanHold
                         && YAFE.UI.Toolkit.Hold.IsHold(now - leftDownTime, leftTravel, MouseSlop)) {
                         // Press and hold: the seed follows the pointer from now on (as the touch hold).
                         seedHold = true;
@@ -600,7 +606,7 @@ namespace YAFE.Input {
                         seedHold = false;
                         PickSeedAt(holdFingerPos, true);
                         EndGesture(false);
-                        SeedPicked?.Invoke(this);
+                        if (target.IsMandelbrot) SeedPicked?.Invoke(this);
                     } else if (leftPanning) {
                         leftPanning = false;
                         Vector2 v = inertia.Release(now, 4f);
@@ -638,6 +644,11 @@ namespace YAFE.Input {
         // Picks the Julia seed under a screen point. CPU views redraw the Julia set per pick, so a drag picks at most
         // every 0.12 s there; GPU views follow every move.
         void PickSeedAt(Vector2 screen, bool force) {
+            if (!target.IsMandelbrot) {
+                // Julia view with the orbit on: the hold moves the start point of the orbit (cheap: no throttle).
+                Orbit.SetStartAtScreen(screen);
+                return;
+            }
             float now = Time.unscaledTime;
             if (!force && ((screen - lastPickPos).sqrMagnitude < 1f || (!target.LiveUpdates && now - lastPickTime < 0.12f))) return;
             lastPickTime = now;
@@ -645,6 +656,40 @@ namespace YAFE.Input {
             Vector2 uv = ToUV(screen);
             var w = target.GetDisplayedWindow();
             target.PickJuliaSeed(w.ToComplexX(uv.x), w.ToComplexY(uv.y));
+        }
+
+        // ---- orbit of the Julia view ----
+
+        // Press and hold picks c on the Mandelbrot view, and moves the start of the orbit on the Julia view while
+        // the orbit is on.
+        bool CanHold { get { return target.IsMandelbrot || YAFE.UI.OrbitTool.Enabled; } }
+
+        private YAFE.UI.OrbitOverlay orbit;
+        // The orbit drawing of this view (created on first use; Julia views only use it).
+        public YAFE.UI.OrbitOverlay Orbit {
+            get {
+                if (orbit == null) orbit = YAFE.UI.OrbitOverlay.For(this);
+                return orbit;
+            }
+        }
+
+        public bool IsMandelbrotView { get { return target != null && target.IsMandelbrot; } }
+        public bool HasTarget { get { return target != null; } }
+
+        // The window that the view shows now: the window of the preview layers while a CPU gesture runs, else the
+        // window on screen.
+        public ViewWindow ShownWindow {
+            get {
+                if (target == null) return new ViewWindow(0, 0, 2, 2);
+                return IsPreviewing ? shownWindow : target.GetDisplayedWindow();
+            }
+        }
+
+        // Local position (in the view rect) of view fractions of the whole square view; the inverse of ToUV.
+        public void UVToLocal(double u, double v, out double x, out double y) {
+            Rect r = FullRect();
+            x = r.xMin + u * r.width;
+            y = r.yMin + v * r.height;
         }
 
         void StepGlide() {
