@@ -10,13 +10,16 @@ using YAFE.UI.Toolkit;
 
 namespace YAFE.Tests.UI.Toolkit.PlayMode {
 
-    // [43] G2, task A: the GPU 2D page zooms out until the whole Mandelbrot set is on screen. At the widest zoom the
-    // narrow side of the part on screen is 4 wide (the same as the CPU page). The shell shows a crop of the square
-    // view, so there the square gets wider; without the shell the square view is 4 wide.
+    // [43] G2, tasks A and C: the GPU 2D page zooms out until the whole Mandelbrot set is on screen with a margin. At
+    // the widest zoom the narrow side of the part on screen is 4.5 wide (CameraMovementController.MaxZoom). The shell
+    // shows a crop of the square view, so there the square gets wider; without the shell the square view is 4.5 wide.
+    // At the start centre 0 the margin is 0.25 on the left (the tip at x -2).
     public partial class ToolkitShellPlayModeTests {
 
         // The whole Mandelbrot set: x -2..0.4716, y -1.1226..1.1226.
         static readonly Rect WholeSet = Rect.MinMaxRect(-2.0f, -1.1226f, 0.4716f, 1.1226f);
+        const double Widest = 4.5;
+        const float Margin = 0.2f;   // the least margin around the whole set at the widest zoom (0.25 at centre 0)
 
         static Component CameraOf(Component view) {
             var cam = view.GetComponent(AppType("CameraMovementController"));
@@ -42,12 +45,11 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
         }
 
         static void AssertWholeSetInside(Rect plane, string what) {
-            const float eps = 1e-3f;
-            string msg = what + ": the whole set " + WholeSet + " is on screen " + plane;
-            Assert.LessOrEqual(plane.xMin, WholeSet.xMin + eps, msg);
-            Assert.GreaterOrEqual(plane.xMax, WholeSet.xMax - eps, msg);
-            Assert.LessOrEqual(plane.yMin, WholeSet.yMin + eps, msg);
-            Assert.GreaterOrEqual(plane.yMax, WholeSet.yMax - eps, msg);
+            string msg = what + ": the whole set " + WholeSet + " is on screen with a margin of " + Margin + " " + plane;
+            Assert.LessOrEqual(plane.xMin, WholeSet.xMin - Margin, msg);
+            Assert.GreaterOrEqual(plane.xMax, WholeSet.xMax + Margin, msg);
+            Assert.LessOrEqual(plane.yMin, WholeSet.yMin - Margin, msg);
+            Assert.GreaterOrEqual(plane.yMax, WholeSet.yMax + Margin, msg);
         }
 
         [UnityTest]
@@ -67,7 +69,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 var cam = CameraOf(view);
                 Rect crop = CropOf(view);
                 float side = Mathf.Min(crop.width, crop.height);
-                Assert.AreEqual(4.0 / side, MaxZoomNow(cam), 1e-4, size.name + ": the widest zoom follows the crop " + crop);
+                Assert.AreEqual(Widest / side, MaxZoomNow(cam), 1e-4, size.name + ": the widest zoom follows the crop " + crop);
 
                 // From the start centre (0) and from the centre of the set.
                 foreach (double cx in new[] { 0.0, -0.765 }) {
@@ -75,7 +77,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                     yield return Frames(2);
                     Assert.AreEqual(MaxZoomNow(cam), Zoom(cam), 1e-9, size.name + ": the zoom stops at the limit");
                     Rect plane = VisiblePlane(cam, CropOf(view));
-                    Assert.AreEqual(4f, Mathf.Min(plane.width, plane.height), 1e-3f, size.name + ": the narrow side on screen is 4 wide");
+                    Assert.AreEqual((float)Widest, Mathf.Min(plane.width, plane.height), 1e-3f, size.name + ": the narrow side on screen is 4.5 wide");
                     AssertWholeSetInside(plane, size.name + ", centre " + cx);
                 }
 
@@ -102,10 +104,11 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 if (layout == null || Get(layout, "ActivePage").ToString() != "Gpu2D") return false;
                 view = ViewOf("Gpu2D", "Fractal Mandelbrot");
                 cam = CameraOf(view);
-                return Math.Abs(Zoom(cam) - 4.0) < 1e-9;
-            }, 40f, "the GPU page opens the link and stops at width 4");
+                return Math.Abs(Zoom(cam) - Widest) < 1e-9;
+            }, 40f, "the GPU page opens the link and stops at width 4.5");
             Assert.IsTrue(IsFull(CropOf(view)), "no crop without the shell");
-            Assert.AreEqual(4.0, MaxZoomNow(cam), 1e-12, "the widest zoom is 4 without a crop");
+            Assert.AreEqual(Widest, MaxZoomNow(cam), 1e-12, "the widest zoom is 4.5 without a crop");
+            Assert.AreEqual(Widest, (double)AppType("CameraMovementController").GetField("MaxZoom").GetValue(null), 1e-12);
             AssertWholeSetInside(VisiblePlane(cam, CropOf(view)), "the old interface, centre 0");
             // The start view is still width 2: the reset button of the page goes back to it.
             var controller = UnityEngine.Object.FindAnyObjectByType(AppType("InterfaceControllerGPU"));

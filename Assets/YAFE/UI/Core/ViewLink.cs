@@ -42,7 +42,7 @@ namespace YAFE.UI {
         public const int Version = 1;
 
         // Same limits as InterfaceController.SetViewWindow and CameraMovementController. mz / jz is the CPU half size
-        // (the CPU page limits it to 2) or the width of the square GPU view (4, or more when the UI Toolkit shell
+        // (the CPU page limits it to 2) or the width of the square GPU view (4.5, or more when the UI Toolkit shell
         // crops the square: CameraMovementController.MaxZoomNow). Each page limits the value again when it opens it.
         public const double MinHalfSize = 4e-13, MaxZoom = 16.0, MaxCentre = 2.0, MaxSeed = 4.0;
         public const int MinIterations = 10, MaxIterations = 10000, MinThreshold = 2, MaxThreshold = 100,
