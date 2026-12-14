@@ -324,7 +324,13 @@ namespace YAFE.GPU.PlayModeTests {
             Canvas canvas = FindPath("Canvas").GetComponent<Canvas>();
             const int w = 1280, h = 800;
             Camera cam;
+            // The compact size classes draw the Julia view as the PiP over the Mandelbrot view (the batch-mode screen
+            // is 640x480, and its class follows the display): leave it out of the screen copy, the export has no PiP.
+            var juliaImage = FindPath(Page2 + "/Fractal Julia").GetComponent<RawImage>();
+            bool juliaShown = juliaImage.enabled;
+            juliaImage.enabled = false;
             Texture2D screen = RenderCanvas(canvas, w, h, out cam, exportRT.sRGB);
+            juliaImage.enabled = juliaShown;
             RectInt rs = ScreenRect(image.rectTransform, cam, w, h);
             // The shell shows a crop of the square view (ViewCrop, RawImage.uvRect); the export is the whole square.
             Rect crop = image.uvRect;
