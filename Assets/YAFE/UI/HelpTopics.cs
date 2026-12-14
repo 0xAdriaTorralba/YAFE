@@ -32,6 +32,16 @@ namespace YAFE.UI {
             if (touch) list.Add(Touch(page, true, shell));
             if (page != YafePage.Welcome) list.Add(Keys(page, shell));
             switch (page) {
+                case YafePage.Cpu2D when shell:
+                case YafePage.Gpu2D when shell:
+                    list.Add(ShellMouse(page));
+                    list.Add(page == YafePage.Cpu2D
+                        ? new HelpSection("Keyboard")
+                            .Row("P", "On the Julia set: draw orbits")
+                            .Row("R", "Reset the view under the pointer")
+                            .Row("Tab", "Next input field (Left Shift + Tab: previous); Enter applies")
+                        : GpuKeys());
+                    break;
                 case YafePage.Cpu2D:
                     list.Add(new HelpSection("Mouse")
                         .Row("Left click", "On the Mandelbrot set: pick the Julia constant c")
@@ -48,18 +58,7 @@ namespace YAFE.UI {
                         .Row("Hold left", "On the Mandelbrot set: move the Julia constant c")
                         .Row("Wheel", "Zoom")
                         .Row("Middle drag", "Pan"));
-                    list.Add(new HelpSection("Keyboard (pointer over a view)")
-                        .Row("W A S D", "Pan (the arrow keys too)")
-                        .Row("+  −", "Zoom")
-                        .Row("R", "Reset the view")
-                        .Row("Z", "Deep zoom mode")
-                        .Row("[  ]", "Palette offset")
-                        .Row(",  .", "Palette density")
-                        .Row("C", "Colour cycling")
-                        .Row("I", "Inside colouring")
-                        .Row("T", "Orbit trap angle")
-                        .Row("O  P", "Phoenix parameter p")
-                        .Note("The rendering keys work when the fractal has these options."));
+                    list.Add(GpuKeys());
                     break;
                 case YafePage.Gpu3D:
                     list.Add(new HelpSection("Mouse")
@@ -86,6 +85,34 @@ namespace YAFE.UI {
             }
             if (!touch) list.Add(Touch(page, false, shell));
             return list;
+        }
+
+        // The mouse and trackpad on the 2D pages of the shell ([43] task D).
+        static HelpSection ShellMouse(YafePage page) {
+            var s = new HelpSection("Mouse and trackpad")
+                .Row("Drag", "Pan")
+                .Row("Wheel", "Zoom around the pointer")
+                .Row("Pinch", "Zoom around the pointer (trackpad; two-finger scroll zooms too)")
+                .Row("Click", "On the Mandelbrot set: pick the Julia constant c")
+                .Row("Hold and drag", "On the Mandelbrot set: hold still, then drag to move the Julia constant c")
+                .Row("Middle drag", "Pan");
+            if (page == YafePage.Cpu2D) s.Row("Right click", "Zoom in; with Left Shift, zoom out");
+            return s;
+        }
+
+        static HelpSection GpuKeys() {
+            return new HelpSection("Keyboard (pointer over a view)")
+                        .Row("W A S D", "Pan (the arrow keys too)")
+                        .Row("+  −", "Zoom")
+                        .Row("R", "Reset the view")
+                        .Row("Z", "Deep zoom mode")
+                        .Row("[  ]", "Palette offset")
+                        .Row(",  .", "Palette density")
+                        .Row("C", "Colour cycling")
+                        .Row("I", "Inside colouring")
+                        .Row("T", "Orbit trap angle")
+                        .Row("O  P", "Phoenix parameter p")
+                        .Note("The rendering keys work when the fractal has these options.");
         }
 
         // The app keys (Shortcuts.Table). The shell hides its controls with F (U works too) and closes its panels

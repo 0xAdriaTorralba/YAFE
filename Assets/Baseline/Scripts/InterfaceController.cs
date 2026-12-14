@@ -212,7 +212,9 @@ public class InterfaceController : MonoBehaviour
         bool valuesChanged = true;
         bool imageCleaned = true;
         while(true){
-            if ((Input.GetKey(KeyCode.P) || (Input.GetMouseButton(0) && !YAFE.Input.TouchGuard.Active)) && clJulia.getIsPointerIn() && fractalJulia.GetFinished()){
+            // With the UI Toolkit shell the left button pans the Julia view ([43] task D); P still draws orbits.
+            bool leftOrbits = Input.GetMouseButton(0) && !YAFE.Input.TouchGuard.Active && !YAFE.UI.Toolkit.ToolkitSwitch.On;
+            if ((Input.GetKey(KeyCode.P) || leftOrbits) && clJulia.getIsPointerIn() && fractalJulia.GetFinished()){
                 if (valuesChanged){
                     fractalJulia.RestoreImage();
                     x = (int) clJulia.getX();
@@ -567,7 +569,9 @@ public class InterfaceController : MonoBehaviour
     {
         // Choose 'c' value for Julia
         bool touchActive = YAFE.Input.TouchGuard.Active;
-        if(!touchActive && Input.GetMouseButtonDown(0) && clMandelbrot.getIsPointerIn()){
+        // With the UI Toolkit shell the left button pans and a click picks c in FractalGestureInput ([43] task D).
+        bool shell = YAFE.UI.Toolkit.ToolkitSwitch.On;
+        if(!touchActive && !shell && Input.GetMouseButtonDown(0) && clMandelbrot.getIsPointerIn()){
             SelectJuliaSeed(rezM, imzM);
         }
 

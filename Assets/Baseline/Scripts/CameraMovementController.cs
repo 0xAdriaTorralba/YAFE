@@ -78,10 +78,12 @@ public class CameraMovementController : MonoBehaviour
         // Plus also on the '=' key and the keypad (most layouts have no dedicated Plus key).
         bool zoomInKey = Input.GetKey(KeyCode.Plus) || Input.GetKey(KeyCode.KeypadPlus) || Input.GetKey(KeyCode.Equals);
         bool zoomOutKey = Input.GetKey(KeyCode.Minus) || Input.GetKey(KeyCode.KeypadMinus);
-        if (Input.GetAxis("Mouse ScrollWheel") > 0f  || zoomInKey){ // forward
+        // With the UI Toolkit shell the wheel zooms around the pointer in FractalGestureInput ([43] task D).
+        float wheel = YAFE.UI.Toolkit.ToolkitSwitch.On ? 0f : Input.GetAxis("Mouse ScrollWheel");
+        if (wheel > 0f  || zoomInKey){ // forward
             scale *= .98;
 
-        }else if (Input.GetAxis("Mouse ScrollWheel") < 0f || zoomOutKey){ // backwards
+        }else if (wheel < 0f || zoomOutKey){ // backwards
             scale *= 1.02;
         }
 

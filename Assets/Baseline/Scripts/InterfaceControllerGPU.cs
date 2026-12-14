@@ -203,7 +203,8 @@ public class InterfaceControllerGPU : MonoBehaviour
         }
 
         bool touchActive = YAFE.Input.TouchGuard.Active;
-        if(!touchActive && Input.GetMouseButton(0) && clMandelbrot.getIsPointerIn()){
+        // With the UI Toolkit shell the left button pans and a click or a hold picks c in FractalGestureInput ([43] task D).
+        if(!touchActive && !YAFE.UI.Toolkit.ToolkitSwitch.On && Input.GetMouseButton(0) && clMandelbrot.getIsPointerIn()){
             SelectJuliaSeed(rezM, imzM);
         }
 
