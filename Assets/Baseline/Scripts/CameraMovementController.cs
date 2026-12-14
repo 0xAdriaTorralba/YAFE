@@ -73,6 +73,8 @@ public class CameraMovementController : MonoBehaviour
     }
 
     private void HandleInputs(){
+        // No keys while the user types in a text field of the shell (W A S D and +/- are letters of a name).
+        if (YAFE.UI.Toolkit.ToolkitShell.Typing) return;
 
         // Capture inputs
         // Plus also on the '=' key and the keypad (most layouts have no dedicated Plus key).

@@ -213,7 +213,7 @@ public class InterfaceController : MonoBehaviour
         bool imageCleaned = true;
         while(true){
             // The left button pans the Julia view ([43] task D); the P key draws the orbits.
-            if (Input.GetKey(KeyCode.P) && clJulia.getIsPointerIn() && fractalJulia.GetFinished()){
+            if (Input.GetKey(KeyCode.P) && !YAFE.UI.Toolkit.ToolkitShell.Typing && clJulia.getIsPointerIn() && fractalJulia.GetFinished()){
                 if (valuesChanged){
                     fractalJulia.RestoreImage();
                     x = (int) clJulia.getX();
@@ -612,13 +612,15 @@ public class InterfaceController : MonoBehaviour
             reverse = false;
         }
 
-        if (clMandelbrot.getIsPointerIn() && Input.GetKeyDown(KeyCode.R) && fractalMandelbrot.GetFinished()){
+        // The page keys do nothing while the user types in a text field of the shell (a bookmark name, a value).
+        bool typing = YAFE.UI.Toolkit.ToolkitShell.Typing;
+        if (!typing && clMandelbrot.getIsPointerIn() && Input.GetKeyDown(KeyCode.R) && fractalMandelbrot.GetFinished()){
             fractalMandelbrot.ResetRenderParameters();
             ResetInputFieldsMandelbrot();
             fractalMandelbrot.StartDraw();
         }
 
-        if (clJulia.getIsPointerIn() && Input.GetKeyDown(KeyCode.R) && fractalJulia.GetFinished()){
+        if (!typing && clJulia.getIsPointerIn() && Input.GetKeyDown(KeyCode.R) && fractalJulia.GetFinished()){
             fractalJulia.ResetRenderParameters();
             ResetInputFieldsJulia();
             fractalJulia.RedrawCurrent();

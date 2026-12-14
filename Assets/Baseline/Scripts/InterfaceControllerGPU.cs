@@ -194,11 +194,13 @@ public class InterfaceControllerGPU : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
-        if (clMandelbrot.getIsPointerIn() && Input.GetKey(KeyCode.R)){
+        // The page keys do nothing while the user types in a text field of the shell (a bookmark name, a value).
+        bool typing = YAFE.UI.Toolkit.ToolkitShell.Typing;
+        if (!typing && clMandelbrot.getIsPointerIn() && Input.GetKey(KeyCode.R)){
             RestartFractalMandelbrot();
         }
 
-        if (clJulia.getIsPointerIn() && Input.GetKey(KeyCode.R)){
+        if (!typing && clJulia.getIsPointerIn() && Input.GetKey(KeyCode.R)){
             RestartFractalJulia();
         }
 

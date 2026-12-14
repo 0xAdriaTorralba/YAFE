@@ -468,6 +468,10 @@ namespace YAFE.UI.Toolkit {
             if (UnityEngine.Input.GetKeyDown(KeyCode.B)) { ToggleLibrary(); return; }
         }
 
+        // True while a text field of the shell (or a uGUI input field) has the keyboard focus: the keys of the pages
+        // (R resets a view, W A S D and +/- move the GPU view, P draws orbits) must not act on the typed text.
+        public static bool Typing { get { return Instance != null && Instance.TextFieldFocused(); } }
+
         bool TextFieldFocused() {
             // A value field of the shell (UI Toolkit) or a uGUI input field.
             var fc = root != null && root.panel != null ? root.panel.focusController : null;
