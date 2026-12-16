@@ -105,6 +105,23 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 }
                 Assert.Greater((int)Get(overlay, "SegmentCount"), 0, page + ": the segments are drawn");
 
+                // The order of the images: numbers (0 at z0) and colours (z0 white, then yellow ... blue).
+                var ot = overlay.GetType();
+                int labels = (int)Get(overlay, "LabelCount");
+                Assert.Greater(labels, 1, page + ": the points have numbers");
+                Assert.AreEqual("0", (string)ot.GetMethod("LabelText").Invoke(overlay, new object[] { 0 }), page + ": z0 is number 0");
+                Vector2 lp0 = (Vector2)ot.GetMethod("LabelPoint").Invoke(overlay, new object[] { 0 });
+                Assert.AreEqual(l0, lp0, page + ": label 0 names z0");
+                for (int i = 0; i < labels; i++) {
+                    int k = int.Parse((string)ot.GetMethod("LabelText").Invoke(overlay, new object[] { i }));
+                    Color lc = (Color)ot.GetMethod("LabelColour").Invoke(overlay, new object[] { i });
+                    Color pc = (Color)ot.GetMethod("PointColour").Invoke(overlay, new object[] { k });
+                    Assert.AreEqual(pc, lc, page + ": label " + k + " has the colour of its image");
+                }
+                Assert.AreEqual(Color.white, (Color)ot.GetMethod("PointColour").Invoke(overlay, new object[] { 0 }), page + ": z0 is white");
+                if (n > 2) Assert.AreNotEqual(ot.GetMethod("PointColour").Invoke(overlay, new object[] { 1 }),
+                                              ot.GetMethod("PointColour").Invoke(overlay, new object[] { n - 1 }), page + ": first and last image differ");
+
                 // Fewer images.
                 SetStatic(OrbitToolType, "Images", 2);
                 yield return Frames(3);
@@ -133,6 +150,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 yield return Frames(3);
                 Assert.IsFalse((bool)Get(overlay, "Showing"), page + ": the switch hides the orbit");
                 Assert.AreEqual(0, (int)Get(overlay, "PointCount"));
+                Assert.AreEqual(0, (int)Get(overlay, "LabelCount"), page + ": the numbers hide too");
             } finally {
                 GestureInputSource.Current = null;
                 SetStatic(OrbitToolType, "Images", savedImages);

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using UnityEngine;
 
 namespace YAFE.Input {
 
@@ -118,6 +120,42 @@ namespace YAFE.Input {
         public static void ToView(ViewWindow w, double x, double y, out double u, out double v) {
             u = w.hx != 0.0 ? (x - w.cx) / (2.0 * w.hx) + 0.5 : 0.5;
             v = w.hy != 0.0 ? (y - w.cy) / (2.0 * w.hy) + 0.5 : 0.5;
+        }
+
+        // ---- order of the images: colours and numbers ----
+
+        // Colours of the images: the first image is yellow, the last is blue (through orange and magenta).
+        static readonly Color[] Stops = {
+            new Color(1.00f, 0.86f, 0.20f),   // yellow
+            new Color(1.00f, 0.55f, 0.15f),   // orange
+            new Color(0.93f, 0.25f, 0.62f),   // magenta
+            new Color(0.35f, 0.50f, 1.00f),   // blue
+        };
+
+        // Colour of point k of an orbit whose last point is 'last' (k = 0 is z0: white). One image only: yellow.
+        public static Color StepColour(int k, int last) {
+            if (k <= 0) return Color.white;
+            float t = last > 1 ? (float)(k - 1) / (last - 1) : 0f;
+            t = Mathf.Clamp01(t) * (Stops.Length - 1);
+            int i = Mathf.Min((int)t, Stops.Length - 2);
+            return Color.Lerp(Stops[i], Stops[i + 1], t - i);
+        }
+
+        // The points that get a number: in orbit order (z0 first), inside 'area', at least 'minDistance' from every
+        // point that already has one, 'max' at most. A dense orbit (near an attracting cycle) keeps its first numbers.
+        public static void PickLabels(IList<Vector2> points, Rect area, float minDistance, int max, List<int> picked) {
+            picked.Clear();
+            if (points == null) return;
+            float d2 = minDistance * minDistance;
+            for (int i = 0; i < points.Count && picked.Count < max; i++) {
+                Vector2 p = points[i];
+                if (!area.Contains(p)) continue;
+                bool free = true;
+                foreach (int j in picked) {
+                    if ((points[j] - p).sqrMagnitude < d2) { free = false; break; }
+                }
+                if (free) picked.Add(i);
+            }
         }
 
         // Clips the segment a-b to the rectangle (Liang-Barsky). False when no part of it is inside.
