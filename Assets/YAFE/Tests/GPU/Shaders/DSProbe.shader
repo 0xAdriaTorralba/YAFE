@@ -1,5 +1,5 @@
 // Test-only probe: writes double-single results to a float render texture so the
-// Editor can compare them with C# doubles (YAFE.Verify.GPU.DoubleSingleProbe).
+// Editor can compare them with C# doubles (DoubleSingleGpuTests).
 // Pixel i: a = _Base (double-single), b = i * _Step (float).
 //   r = ds_add(a, b).hi   g = ds_add(a, b).lo   b = ds_twoSum(a.hi, b).lo   a = ds_mul(a, a).lo
 Shader "Hidden/YAFE/DSProbe" {
