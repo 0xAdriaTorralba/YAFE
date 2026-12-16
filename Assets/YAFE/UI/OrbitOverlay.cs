@@ -113,7 +113,8 @@ namespace YAFE.UI {
         readonly List<int> picked = new List<int>();
         readonly List<TextMeshProUGUI> labels = new List<TextMeshProUGUI>();
         int labelCount;
-        static Material labelMaterial;
+        readonly List<Rect> chips = new List<Rect>();            // dark backgrounds of the numbers
+        public Color chipColour = new Color(0.02f, 0.03f, 0.06f, 0.9f);
 
         // ---- state for tests and the help ----
 
@@ -302,12 +303,16 @@ namespace YAFE.UI {
                 }
                 if (startInside && local.Count > 0) AddDisc(vh, local[0], startRadius + grow, pass == 0 ? edge : (Color32)Color.white, 16);
             }
+            // The numbers sit on dark chips over the lines, so they read on every palette.
+            Color32 chip = chipColour;
+            foreach (var r in chips) AddRect(vh, r, chip);
         }
 
-        // The numbers of the images (0 = z0), in the colour of their image, with a dark outline.
+        // The numbers of the images (0 = z0), in the colour of their image, on a dark chip.
         void PlaceLabels() {
             if (Showing) OrbitMath.PickLabels(local, rectTransform.rect, labelSpacing, maxLabels, picked);
             else picked.Clear();
+            chips.Clear();
             int last = count - 1;
             for (int i = 0; i < picked.Count; i++) {
                 var t = Label(i);
@@ -315,8 +320,11 @@ namespace YAFE.UI {
                 string text = k.ToString();
                 if (t.text != text) t.text = text;
                 t.color = OrbitMath.StepColour(k, last);
-                ((RectTransform)t.transform).anchoredPosition = local[k] + labelOffset;
+                Vector2 at = local[k] + labelOffset;
+                ((RectTransform)t.transform).anchoredPosition = at;
                 if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
+                float w = Mathf.Max(t.GetPreferredValues(text).x, 0.55f * labelSize * text.Length);
+                chips.Add(new Rect(at.x - 3f, at.y - 1f, w + 6f, labelSize + 3f));
             }
             for (int i = picked.Count; i < labels.Count; i++) {
                 if (labels[i].gameObject.activeSelf) labels[i].gameObject.SetActive(false);
@@ -340,13 +348,6 @@ namespace YAFE.UI {
                 t.fontStyle = FontStyles.Bold;
                 t.textWrappingMode = TextWrappingModes.NoWrap;
                 t.alignment = TextAlignmentOptions.BottomLeft;
-                if (labelMaterial == null && t.font != null) {
-                    labelMaterial = new Material(t.font.material) { name = "Orbit Label Outline" };
-                    labelMaterial.EnableKeyword(ShaderUtilities.Keyword_Outline);
-                    labelMaterial.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.3f);
-                    labelMaterial.SetColor(ShaderUtilities.ID_OutlineColor, new Color(0f, 0f, 0f, 0.85f));
-                }
-                if (labelMaterial != null) t.fontSharedMaterial = labelMaterial;
                 labels.Add(t);
             }
             return labels[i];
@@ -363,6 +364,16 @@ namespace YAFE.UI {
             vh.AddVert(b + t + n, c, Vector2.zero);
             vh.AddVert(b + t - n, c, Vector2.zero);
             vh.AddVert(a - t - n, c, Vector2.zero);
+            vh.AddTriangle(i, i + 1, i + 2);
+            vh.AddTriangle(i, i + 2, i + 3);
+        }
+
+        static void AddRect(VertexHelper vh, Rect r, Color32 c) {
+            int i = vh.currentVertCount;
+            vh.AddVert(new Vector2(r.xMin, r.yMin), c, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMin, r.yMax), c, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMax, r.yMax), c, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMax, r.yMin), c, Vector2.zero);
             vh.AddTriangle(i, i + 1, i + 2);
             vh.AddTriangle(i, i + 2, i + 3);
         }
