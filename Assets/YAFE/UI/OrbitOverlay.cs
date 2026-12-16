@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using YAFE.GPU;
@@ -65,7 +66,10 @@ namespace YAFE.UI {
     }
 
     // Draws the orbit of a point of a Julia view on top of the view: z0, its images under the map of the view and the
-    // segments between them (white with a dark edge, so they show on every palette). The same drawing serves the CPU
+    // segments between them, with a dark edge so they show on every palette. The order of the images shows twice: z0 is
+    // a white disc with the number 0; the images go from yellow (first) to blue (last) (OrbitMath.StepColour), each
+    // segment has the colour of the image it goes to, and the images have their numbers 1, 2, 3... (a number that
+    // would touch another one is left out, OrbitMath.PickLabels). The same drawing serves the CPU
     // and the GPU page; it follows pan and zoom, because it is computed again for the window on screen each frame.
     // It is a child of the view and covers the view rect; it takes no pointer input.
     [RequireComponent(typeof(CanvasRenderer))]
@@ -77,8 +81,11 @@ namespace YAFE.UI {
         public float edgeWidth = 1.5f;
         public float pointRadius = 2.5f;
         public float startRadius = 5f;
-        public Color lineColour = new Color(1f, 1f, 1f, 0.95f);
         public Color edgeColour = new Color(0f, 0f, 0f, 0.55f);
+        public float labelSize = 13f;
+        public float labelSpacing = 18f;
+        public int maxLabels = 40;
+        public Vector2 labelOffset = new Vector2(5f, 3f);
 
         FractalGestureInput gesture;
         JuliaCPU juliaCpu;
@@ -93,12 +100,21 @@ namespace YAFE.UI {
         int count;
         readonly List<Vector2> local = new List<Vector2>();      // the points in the view rect (not clipped)
         readonly List<Vector4> segments = new List<Vector4>();   // clipped segments (x0, y0, x1, y1)
-        readonly List<Vector2> dots = new List<Vector2>();       // points inside the rect
+        readonly List<int> segmentImage = new List<int>();       // the image each segment goes to
+        readonly List<Vector2> dots = new List<Vector2>();       // images inside the rect
+        readonly List<int> dotImage = new List<int>();
         bool startInside;
         readonly List<Vector4> lastSegments = new List<Vector4>();
         readonly List<Vector2> lastDots = new List<Vector2>();
         bool lastStartInside;
         Vector2 lastStart;
+        int lastCount;
+
+        readonly List<int> picked = new List<int>();
+        readonly List<TextMeshProUGUI> labels = new List<TextMeshProUGUI>();
+        int labelCount;
+        readonly List<Rect> chips = new List<Rect>();            // dark backgrounds of the numbers
+        public Color chipColour = new Color(0.02f, 0.03f, 0.06f, 0.9f);
 
         // ---- state for tests and the help ----
 
@@ -111,6 +127,12 @@ namespace YAFE.UI {
         public double PointRe(int i) { return xs[i]; }
         public double PointIm(int i) { return ys[i]; }
         public int SegmentCount { get { return Showing ? segments.Count : 0; } }
+        public Color PointColour(int i) { return OrbitMath.StepColour(i, count - 1); }
+        public int LabelCount { get { return labelCount; } }
+        public string LabelText(int i) { return labels[i].text; }
+        public Color LabelColour(int i) { return labels[i].color; }
+        // Local position of the point that label i names.
+        public Vector2 LabelPoint(int i) { return local[picked[i]]; }
 
         // The overlay of a view (created on first use).
         public static OrbitOverlay For(FractalGestureInput view) {
@@ -208,7 +230,7 @@ namespace YAFE.UI {
             }
             Showing = show && ReadMap(out var f, out int degree, out double cx, out double cy, out double px, out double py)
                       && Compute(f, degree, cx, cy, px, py);
-            if (!Showing) { count = 0; segments.Clear(); dots.Clear(); startInside = false; local.Clear(); }
+            if (!Showing) { count = 0; segments.Clear(); segmentImage.Clear(); dots.Clear(); dotImage.Clear(); startInside = false; local.Clear(); }
             if (Showing && transform.parent != null && transform.GetSiblingIndex() != transform.parent.childCount - 1) {
                 // The CPU preview layers are children of the view too: stay in front of them.
                 transform.SetAsLastSibling();
@@ -218,7 +240,9 @@ namespace YAFE.UI {
                 lastDots.Clear(); lastDots.AddRange(dots);
                 lastStartInside = startInside;
                 lastStart = local.Count > 0 ? local[0] : Vector2.zero;
+                lastCount = count;
                 SetVerticesDirty();
+                PlaceLabels();
             }
         }
 
@@ -228,7 +252,7 @@ namespace YAFE.UI {
             var w = gesture.ShownWindow;
             bool flip = FlipsImaginary();
             Rect r = rectTransform.rect;
-            local.Clear(); segments.Clear(); dots.Clear();
+            local.Clear(); segments.Clear(); segmentImage.Clear(); dots.Clear(); dotImage.Clear();
             double lx = 0, ly = 0;
             for (int i = 0; i < count; i++) {
                 OrbitMath.ToView(w, xs[i], flip ? -ys[i] : ys[i], out double u, out double v);
@@ -236,11 +260,12 @@ namespace YAFE.UI {
                 local.Add(new Vector2(Clamp(x), Clamp(y)));
                 bool inside = x >= r.xMin && x <= r.xMax && y >= r.yMin && y <= r.yMax;
                 if (i == 0) startInside = inside;
-                else if (inside) dots.Add(new Vector2((float)x, (float)y));
+                else if (inside) { dots.Add(new Vector2((float)x, (float)y)); dotImage.Add(i); }
                 if (i > 0) {
                     double ax = lx, ay = ly, bx = x, by = y;
                     if (OrbitMath.ClipSegment(ref ax, ref ay, ref bx, ref by, r.xMin, r.yMin, r.xMax, r.yMax)) {
                         segments.Add(new Vector4((float)ax, (float)ay, (float)bx, (float)by));
+                        segmentImage.Add(i);
                     }
                 }
                 lx = x; ly = y;
@@ -252,7 +277,7 @@ namespace YAFE.UI {
 
         // True when the mesh must be built again (the drawing moved or changed).
         bool DrawingChanged() {
-            if (startInside != lastStartInside || segments.Count != lastSegments.Count || dots.Count != lastDots.Count) return true;
+            if (count != lastCount || startInside != lastStartInside || segments.Count != lastSegments.Count || dots.Count != lastDots.Count) return true;
             if (startInside && local.Count > 0 && (local[0] - lastStart).sqrMagnitude > 1e-6f) return true;
             for (int i = 0; i < segments.Count; i++) if ((segments[i] - lastSegments[i]).sqrMagnitude > 1e-6f) return true;
             for (int i = 0; i < dots.Count; i++) if ((dots[i] - lastDots[i]).sqrMagnitude > 1e-6f) return true;
@@ -262,15 +287,70 @@ namespace YAFE.UI {
         protected override void OnPopulateMesh(VertexHelper vh) {
             vh.Clear();
             if (!Showing || count <= 0) return;
-            float edge = edgeWidth;
-            // The dark edge first, then the white drawing on top.
+            int last = count - 1;
+            Color32 edge = edgeColour;
+            // The dark edge first, then the coloured drawing on top.
             for (int pass = 0; pass < 2; pass++) {
-                Color32 c = pass == 0 ? (Color32)edgeColour : (Color32)lineColour;
-                float grow = pass == 0 ? edge : 0f;
-                foreach (var s in segments) AddSegment(vh, new Vector2(s.x, s.y), new Vector2(s.z, s.w), 0.5f * lineWidth + grow, c);
-                foreach (var d in dots) AddDisc(vh, d, pointRadius + grow, c, 8);
-                if (startInside && local.Count > 0) AddDisc(vh, local[0], startRadius + grow, c, 16);
+                float grow = pass == 0 ? edgeWidth : 0f;
+                for (int i = 0; i < segments.Count; i++) {
+                    var s = segments[i];
+                    Color32 c = pass == 0 ? edge : (Color32)OrbitMath.StepColour(segmentImage[i], last);
+                    AddSegment(vh, new Vector2(s.x, s.y), new Vector2(s.z, s.w), 0.5f * lineWidth + grow, c);
+                }
+                for (int i = 0; i < dots.Count; i++) {
+                    Color32 c = pass == 0 ? edge : (Color32)OrbitMath.StepColour(dotImage[i], last);
+                    AddDisc(vh, dots[i], pointRadius + grow, c, 8);
+                }
+                if (startInside && local.Count > 0) AddDisc(vh, local[0], startRadius + grow, pass == 0 ? edge : (Color32)Color.white, 16);
             }
+            // The numbers sit on dark chips over the lines, so they read on every palette.
+            Color32 chip = chipColour;
+            foreach (var r in chips) AddRect(vh, r, chip);
+        }
+
+        // The numbers of the images (0 = z0), in the colour of their image, on a dark chip.
+        void PlaceLabels() {
+            if (Showing) OrbitMath.PickLabels(local, rectTransform.rect, labelSpacing, maxLabels, picked);
+            else picked.Clear();
+            chips.Clear();
+            int last = count - 1;
+            for (int i = 0; i < picked.Count; i++) {
+                var t = Label(i);
+                int k = picked[i];
+                string text = k.ToString();
+                if (t.text != text) t.text = text;
+                t.color = OrbitMath.StepColour(k, last);
+                Vector2 at = local[k] + labelOffset;
+                ((RectTransform)t.transform).anchoredPosition = at;
+                if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
+                float w = Mathf.Max(t.GetPreferredValues(text).x, 0.55f * labelSize * text.Length);
+                chips.Add(new Rect(at.x - 3f, at.y - 1f, w + 6f, labelSize + 3f));
+            }
+            for (int i = picked.Count; i < labels.Count; i++) {
+                if (labels[i].gameObject.activeSelf) labels[i].gameObject.SetActive(false);
+            }
+            labelCount = picked.Count;
+        }
+
+        TextMeshProUGUI Label(int i) {
+            while (labels.Count <= i) {
+                var go = new GameObject("Orbit Label " + labels.Count, typeof(RectTransform));
+                go.layer = gameObject.layer;
+                var rt = (RectTransform)go.transform;
+                rt.SetParent(transform, false);
+                // Anchored at the local origin of the overlay: the anchored position is the local position.
+                rt.anchorMin = rt.anchorMax = rectTransform.pivot;
+                rt.pivot = Vector2.zero;
+                rt.sizeDelta = new Vector2(40f, labelSize + 4f);
+                var t = go.AddComponent<TextMeshProUGUI>();
+                t.raycastTarget = false;
+                t.fontSize = labelSize;
+                t.fontStyle = FontStyles.Bold;
+                t.textWrappingMode = TextWrappingModes.NoWrap;
+                t.alignment = TextAlignmentOptions.BottomLeft;
+                labels.Add(t);
+            }
+            return labels[i];
         }
 
         static void AddSegment(VertexHelper vh, Vector2 a, Vector2 b, float half, Color32 c) {
@@ -284,6 +364,16 @@ namespace YAFE.UI {
             vh.AddVert(b + t + n, c, Vector2.zero);
             vh.AddVert(b + t - n, c, Vector2.zero);
             vh.AddVert(a - t - n, c, Vector2.zero);
+            vh.AddTriangle(i, i + 1, i + 2);
+            vh.AddTriangle(i, i + 2, i + 3);
+        }
+
+        static void AddRect(VertexHelper vh, Rect r, Color32 c) {
+            int i = vh.currentVertCount;
+            vh.AddVert(new Vector2(r.xMin, r.yMin), c, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMin, r.yMax), c, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMax, r.yMax), c, Vector2.zero);
+            vh.AddVert(new Vector2(r.xMax, r.yMin), c, Vector2.zero);
             vh.AddTriangle(i, i + 1, i + 2);
             vh.AddTriangle(i, i + 2, i + 3);
         }

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using NUnit.Framework;
+using UnityEngine;
 using YAFE.Compute;
 using YAFE.Input;
 
@@ -123,6 +125,27 @@ namespace YAFE.Compute.Tests {
             Assert.IsTrue(OrbitMath.ClipSegment(ref gx, ref gy, ref hx, ref hy, 0, 0, 1, 1));
             Assert.That(hx, Is.InRange(0.0, 1.0));
             Assert.That(hy, Is.InRange(0.0, 1.0));
+        }
+
+        [Test]
+        public void StepColour_IsWhiteAtZ0_YellowFirst_BlueLast() {
+            Assert.AreEqual(Color.white, OrbitMath.StepColour(0, 10));
+            Color first = OrbitMath.StepColour(1, 10), last = OrbitMath.StepColour(10, 10);
+            Assert.Greater(first.r, 0.9f); Assert.Greater(first.g, 0.8f); Assert.Less(first.b, 0.3f);
+            Assert.Less(last.r, 0.4f); Assert.Greater(last.b, 0.9f);
+            // Every image has another colour than the next one.
+            for (int k = 1; k < 10; k++) Assert.AreNotEqual(OrbitMath.StepColour(k, 10), OrbitMath.StepColour(k + 1, 10), "image " + k);
+            Assert.AreEqual(OrbitMath.StepColour(1, 1), first, "one image: yellow");
+        }
+
+        [Test]
+        public void PickLabels_KeepsOrderSpacingAreaAndMaximum() {
+            var pts = new List<Vector2> { new Vector2(0, 0), new Vector2(5, 0), new Vector2(30, 0), new Vector2(500, 0), new Vector2(60, 0), new Vector2(31, 2) };
+            var picked = new List<int>();
+            OrbitMath.PickLabels(pts, new Rect(-10, -10, 200, 200), 18f, 40, picked);
+            CollectionAssert.AreEqual(new[] { 0, 2, 4 }, picked, "5 is too near 0, 500 is outside, (31, 2) is too near 30");
+            OrbitMath.PickLabels(pts, new Rect(-10, -10, 200, 200), 18f, 2, picked);
+            CollectionAssert.AreEqual(new[] { 0, 2 }, picked, "at most 2");
         }
 
         [Test]
