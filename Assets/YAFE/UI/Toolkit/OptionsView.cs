@@ -6,9 +6,8 @@ using UnityEngine.UIElements;
 namespace YAFE.UI.Toolkit {
 
     // The options of a page as UI Toolkit rows, generated from the OptionsPanelRegistry descriptors
-    // (OptionsPanelBindings.Build): the data and the bindings to the original controls are reused, only the renderer is
-    // new. The rows are grouped by OptionSections; the shell shows one group set at a time (a tab of the sheet or the
-    // inspector, or the export sheet).
+    // (OptionsPanelBindings.Build). The rows are grouped by OptionSections; the shell shows one group set at a time
+    // (a tab of the sheet or the inspector, or the export sheet).
     public class OptionsView {
 
         // Tabs of the options panel. View, Colour, Compute (the 3D page names them Shape, Light, Quality). Share and

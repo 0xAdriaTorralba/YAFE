@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
-using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using YAFE.Compute;
@@ -110,40 +109,29 @@ namespace YAFE.UI {
             Colormaps.SetCustomPalettes(names, tables);
             FractalCatalog.SetCustomPalettes(names, tables);
             linkCodes.Clear();
-            foreach (var listener in UnityEngine.Object.FindObjectsByType<FractalParametersListener>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+            foreach (var listener in UnityEngine.Object.FindObjectsByType<ParametersListener2D>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
                 try { listener.RefreshColormapOptions(renamedFrom, renamedTo); }
-                catch (Exception e) { Debug.LogWarning("[Palettes] CPU colormap list: " + e); }
-            }
-            foreach (var listener in UnityEngine.Object.FindObjectsByType<FractalParametersListenerGPU>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-                try { listener.RefreshColormapOptions(renamedFrom, renamedTo); }
-                catch (Exception e) { Debug.LogWarning("[Palettes] GPU colormap list: " + e); }
+                catch (Exception e) { Debug.LogWarning("[Palettes] " + listener.GetType().Name + " colormap list: " + e); }
             }
         }
 
         // ---------------------------------------------------------------- pages
 
-        static TMP_Dropdown ColormapDropdown(YafePage page) {
+        static ChoiceParameter Colormap(YafePage page) {
             var layout = ResponsiveLayout.Instance;
-            var root = layout != null ? layout.GetPage(page) : null;
-            var t = root != null ? OptionsPanelBindings.FindDeep(root, "Colormap Dropdown") : null;
-            return t != null ? t.GetComponent<TMP_Dropdown>() : null;
+            return layout != null ? PageOptions.For2D(layout.GetPage(page))?.Colormap : null;
         }
 
-        /// The colormap the page shows (the text of its colormap choice), or null.
+        /// The colormap the page shows, or null.
         public static string ColormapOf(YafePage page) {
-            var d = ColormapDropdown(page);
-            return d != null && d.value >= 0 && d.value < d.options.Count ? d.options[d.value].text : null;
+            return Colormap(page)?.Selected;
         }
 
         /// Makes the palette the colormap of the page, as a choice in the colormap list. False when the page has
         /// no such colormap.
         public static bool UseOnPage(YafePage page, string name) {
-            var d = ColormapDropdown(page);
-            if (d == null) return false;
-            int index = d.options.FindIndex(o => o.text == name);
-            if (index < 0) return false;
-            if (d.value != index) d.value = index;   // runs the page listener
-            return true;
+            var colormap = Colormap(page);
+            return colormap != null && colormap.Select(name);
         }
 
         // ---------------------------------------------------------------- live preview ([43] M4)

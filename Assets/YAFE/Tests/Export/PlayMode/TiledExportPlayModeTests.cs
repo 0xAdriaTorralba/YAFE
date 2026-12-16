@@ -17,7 +17,7 @@ namespace YAFE.Export.PlayModeTests {
     /// Tiled export in Play Mode:
     ///   * a tiled render equals a one-pass render of the same image (2D GPU with and without deep zoom, 2D CPU, 3D);
     ///   * an export shows the on-screen view (same centre, zoom, colours; the screen view sits in the middle);
-    ///   * the export buttons of the three pages save a file of the chosen size and format (ExportPipeline.TestSink).
+    ///   * the export rows of the three pages save a file of the chosen size and format (ExportPipeline.TestSink).
     /// The scene scripts live in Assembly-CSharp, which an asmdef cannot reference: the test reaches them by name.
     /// Images go to $YAFE_EXPORT_TEST_OUT, else -yafeOut, else <project>/Temp/YAFE-PlayMode.
     public class TiledExportPlayModeTests {
@@ -25,6 +25,7 @@ namespace YAFE.Export.PlayModeTests {
         const string SceneName = "FractalsUIScene";
         const string Page1 = "Canvas/Page Area/Page 1 - 2D Fractals CPU";
         const string Page2 = "Canvas/Page Area/Page 2 - 2D Fractals GPU";
+        const string Viewer3D = "Canvas/Page Area/Page 3 - 3D Fractals GPU/Mandelbulb Scene Viewer";
 
         // Option rows of the shell.
         const string SaveMandelbrot = "button:Save Mandelbrot Button";
@@ -103,22 +104,10 @@ namespace YAFE.Export.PlayModeTests {
         static Component Listener(string path, string type) {
             GameObject go = FindPath(path);
             Assert.IsNotNull(go, path);
-            Assert.IsTrue(go.activeInHierarchy, path + " must be active (its Awake and Start set it up)");
+            Assert.IsTrue(go.activeInHierarchy, path + " must be active (its Awake sets it up)");
             Component c = go.GetComponent(type);
             Assert.IsNotNull(c, type + " on " + path);
             return c;
-        }
-
-        static Component Listener3D() {
-            foreach (Button b in UnityEngine.Object.FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-                Component c = b.GetComponent("ExportListener3DScene");
-                if (c != null && b.gameObject.scene.IsValid()) {
-                    Assert.IsTrue(b.gameObject.activeInHierarchy, "3D Save Button must be active");
-                    return c;
-                }
-            }
-            Assert.Fail("no ExportListener3DScene in the scene");
-            return null;
         }
 
         /// ExportListener.CreateRenderer (instance) or ExportListener3DScene.CreateRenderer (static).
@@ -504,7 +493,7 @@ namespace YAFE.Export.PlayModeTests {
 
             // Same frame: the button's own renderer, 16:9.
             const int W = 1280, H = 720;
-            var renderer = (GpuFractalTiles)CreateRenderer(Listener(Page2 + "/Save Mandelbrot Button", "ExportListener"), W, H, 0);
+            var renderer = (GpuFractalTiles)CreateRenderer(Listener(Page2 + "/Fractal Mandelbrot", "ExportListener"), W, H, 0);
             Assert.AreEqual(forceDeepZoom ? DeepZoomMode.On : DeepZoomMode.Off, renderer.Settings.deepZoom, "export shader path");
             byte[] rgb = RenderNow(renderer);
             // "Contain": the screen view sits in the middle of the export.
@@ -541,7 +530,7 @@ namespace YAFE.Export.PlayModeTests {
             Texture2D tex = Field<Texture2D>(Field<object>(fractal, "rp"), "tex2D");
             Color32[] screen = tex.GetPixels32();
             int W = tex.width, H = tex.height;
-            Component listener = Listener(Page1 + "/Save Mandelbrot Button", "ExportListener");
+            Component listener = Listener(Page1 + "/Fractal Mandelbrot", "ExportListener");
 
             // Screen size, automatic bands: the same kernel parameters, so the same pixels.
             var whole = new byte[ExportGeometry.RgbBytes(W, H)];
@@ -642,7 +631,7 @@ namespace YAFE.Export.PlayModeTests {
             yield return WaitCpuFinished(go.GetComponent("MandelbrotCPU"), 120f);
             yield return AppScene.WaitShellRow(AppScene.Cpu2D, FormatMandelbrot, r => { });
             AppScene.Choose(AppScene.Cpu2D, FormatMandelbrot, "PNG");
-            Component listener = Listener(Page1 + "/Save Mandelbrot Button", "ExportListener");
+            Component listener = Listener(Page1 + "/Fractal Mandelbrot", "ExportListener");
 
             var files = CaptureFiles();
             Assert.IsTrue(ExportSelection.Select("4k"));
@@ -713,7 +702,7 @@ namespace YAFE.Export.PlayModeTests {
         public IEnumerator Gpu3D_TiledExport_MatchesOnePass_AndTheScreen() {
             GpuTestGuard.RequireGraphicsDevice();
             yield return Open3DStill();
-            Component listener = Listener3D();
+            Component listener = Listener(Viewer3D, "ExportListener3DScene");
 
             // Tiles vs one pass, same frozen camera.
             const int W = 320, H = 180;

@@ -818,12 +818,8 @@ namespace YAFE.Compute.Tests {
             var files = new List<KeyValuePair<string, byte[]>>();
             sink.SetValue(null, (Action<byte[], string>)((data, name) => files.Add(new KeyValuePair<string, byte[]>(name, data))));
             try {
-                Component listener = null;
-                foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsByType(listenerType, FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-                    var c = (Component)o;
-                    if ((GameObject)Field(c, "GOfractal") == mandelbrot.gameObject) listener = c;
-                }
-                Assert.IsNotNull(listener, "export button of the CPU Mandelbrot view");
+                Component listener = mandelbrot.GetComponent(listenerType);
+                Assert.IsNotNull(listener, "export of the CPU Mandelbrot view");
                 SetField(Rp(mandelbrot), "parallel", true);
                 SetField(mandelbrot, "buddhabrotMaxSeconds", 300f);
                 SetView(mandelbrot, -0.5, 0.0, 2.0);
@@ -836,7 +832,6 @@ namespace YAFE.Compute.Tests {
                 const string saveRow = "button:Save Mandelbrot Button";
                 yield return AppScene.WaitShellRow(AppScene.Cpu2D, saveRow, r => { });
                 Assert.IsTrue((bool)select.Invoke(null, new object[] { "screen" }));
-                yield return null;   // the button follows the state of the view in its Update
                 AppScene.Click(AppScene.Cpu2D, saveRow);
                 yield return WaitUntil(() => files.Count >= 1, 10f, "no Screen export");
                 var decoded = new Texture2D(2, 2);

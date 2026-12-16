@@ -1,10 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
-using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.UI;
 
 namespace YAFE.UI {
 
@@ -54,44 +50,42 @@ namespace YAFE.UI {
         }
 
         void RestoreAndTrack(YafePage page, Transform root) {
-            bool is3D = page == YafePage.Gpu3D;
-            // The options of a shared link win over the saved ones; the controls are still tracked and saved.
+            // The options of a shared link win over the saved ones; the options are still tracked and saved.
             bool restoreSaved = !ViewLinkController.OverridesSavedOptions(page);
-            var colormap = Find<TMP_Dropdown>(root, is3D ? null : "Colormap Dropdown");
-            var iterations = Find<Slider>(root, is3D ? "Max Iters Slider" : "Max Iterations Slider");
+            if (page == YafePage.Gpu3D) {
+                var options = PageOptions.For3D(root);
+                if (options != null) TrackIterations(page, options.Iterations, restoreSaved);
+            } else {
+                var options = PageOptions.For2D(root);
+                if (options == null) return;
+                TrackColormap(page, options.Colormap, restoreSaved);
+                TrackIterations(page, options.Iterations, restoreSaved);
+            }
+        }
 
-            if (colormap != null) {
-                // Stored by name, so a reordered or extended colormap list restores the same colormap.
-                string key = Key(page, "colormap.name");
-                string saved = PlayerPrefs.GetString(key, "");
-                int v = string.IsNullOrEmpty(saved) ? -1 : colormap.options.FindIndex(o => o.text == saved);
-                if (restoreSaved && v >= 0 && v != colormap.value) colormap.value = v;
-                colormap.onValueChanged.AddListener(i => {
-                    if (i < 0 || i >= colormap.options.Count) return;
-                    // The live preview of the palette editor is a temporary colormap: it is never saved, so a reload
-                    // during a preview starts with the colormap from before it ([43] M4.1).
-                    if (IsUnsaved(colormap.options[i].text)) return;
-                    PlayerPrefs.SetString(key, colormap.options[i].text);
-                    SaveNow();
-                });
-            }
-            if (iterations != null) {
-                string key = Key(page, "iterations");
-                if (restoreSaved && PlayerPrefs.HasKey(key)) {
-                    float v = Mathf.Clamp(PlayerPrefs.GetFloat(key), iterations.minValue, iterations.maxValue);
-                    if (!Mathf.Approximately(v, iterations.value)) {
-                        iterations.value = v;
-                        // The CPU page redraws when the slider is released (EventTrigger on the original slider).
-                        var trigger = iterations.GetComponent<EventTrigger>();
-                        if (trigger != null && EventSystem.current != null) trigger.OnPointerUp(new PointerEventData(EventSystem.current));
-                    }
-                }
-                iterations.onValueChanged.AddListener(v => {
-                    PlayerPrefs.SetFloat(key, v);
-                    prefsDirty = true;
-                    lastChange = Time.unscaledTime;
-                });
-            }
+        // Stored by name, so a reordered or extended colormap list restores the same colormap.
+        void TrackColormap(YafePage page, ChoiceParameter colormap, bool restoreSaved) {
+            string key = Key(page, "colormap.name");
+            if (restoreSaved) colormap.Select(PlayerPrefs.GetString(key, ""));
+            colormap.Changed += () => {
+                // The live preview of the palette editor is a temporary colormap: it is never saved, so a reload
+                // during a preview starts with the colormap from before it ([43] M4.1).
+                if (colormap.Selected == null || IsUnsaved(colormap.Selected)) return;
+                PlayerPrefs.SetString(key, colormap.Selected);
+                SaveNow();
+            };
+        }
+
+        // Stored as a float, the type of the values that are already saved on the devices.
+        void TrackIterations(YafePage page, NumberParameter iterations, bool restoreSaved) {
+            string key = Key(page, "iterations");
+            // The CPU page draws its views again on a release.
+            if (restoreSaved && PlayerPrefs.HasKey(key) && iterations.Set(Mathf.RoundToInt(PlayerPrefs.GetFloat(key)))) iterations.Release();
+            iterations.Changed += value => {
+                PlayerPrefs.SetFloat(key, value);
+                prefsDirty = true;
+                lastChange = Time.unscaledTime;
+            };
         }
 
         public static bool IsUnsaved(string colormapName) {
@@ -106,11 +100,5 @@ namespace YAFE.UI {
         void OnApplicationPause(bool paused) { if (paused && prefsDirty) SaveNow(); }
         void OnApplicationFocus(bool focused) { if (!focused && prefsDirty) SaveNow(); }
         void OnDisable() { if (prefsDirty) SaveNow(); }
-
-        static T Find<T>(Transform root, string name) where T : Component {
-            if (string.IsNullOrEmpty(name)) return null;
-            var t = OptionsPanelBindings.FindDeep(root, name);
-            return t != null ? t.GetComponent<T>() : null;
-        }
     }
 }

@@ -112,7 +112,7 @@ namespace YAFE.GPU {
     }
 
     /// Single registry of the GPU fractals, colour modes, palettes and options.
-    /// FractalParametersListenerGPU and Fractal3D fill the scene dropdowns from it at runtime.
+    /// FractalParametersListenerGPU and Fractal3D fill the option lists of their pages from it.
     public static class FractalCatalog {
 
         public const string AlgorithmEscape = "Escape Algorithm";

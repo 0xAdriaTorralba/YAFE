@@ -14,7 +14,7 @@ namespace YAFE.UI {
         public string id;
         public string label;
         public Func<bool> visible;
-        // Presentation hints for the UI Toolkit shell ([43] phase 2b). The uGUI panel ignores them. ShellHints sets
+        // Presentation hints for the UI Toolkit shell ([43] phase 2b). ShellHints sets
         // them for the built-in rows; a registered extra can set its own.
         public OptionHints hints;
     }
@@ -73,7 +73,7 @@ namespace YAFE.UI {
     public sealed class ToggleOption : OptionDescriptor {
         public Func<bool> get;
         public Action<bool> set;
-        // Optional: false greys the row out and ignores input (the original toggle is disabled).
+        // Optional: false greys the row out and ignores input (multi-thread without Web Workers).
         public Func<bool> interactable;
     }
 
@@ -86,6 +86,8 @@ namespace YAFE.UI {
     public sealed class ButtonOption : OptionDescriptor {
         public Action click;
         public Action pointerDown; // browsers only allow downloads from a pointer-down handler (WebGL export)
+        // Optional: false while the action cannot run (an export while the view is drawn). The row still looks the same.
+        public Func<bool> interactable;
     }
 
     public sealed class HeaderOption : OptionDescriptor { }

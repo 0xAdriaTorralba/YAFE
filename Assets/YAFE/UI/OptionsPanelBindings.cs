@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.UI;
+using YAFE.Export;
+using YAFE.GPU;
 
 namespace YAFE.UI {
 
@@ -38,9 +37,9 @@ namespace YAFE.UI {
         }
     }
 
-    // Descriptor lists for the existing parameters of each page. Each row is bound to the original control
-    // (found by name), so the existing listeners (FractalParametersListener, Fractal3D, ExportListener...)
-    // keep doing the work. The original strips stay active but hidden.
+    // Descriptor lists for the parameters of each page. The rows read and change the option model of the page
+    // (PageOptions); the page scripts (ParametersListener2D, Fractal3D) follow the model and apply the changes.
+    // The row ids are fixed: the hints (ShellHints), the sections (OptionSections) and the browser checks use them.
     public static class OptionsPanelBindings {
 
         public const string OrbitShowId = "orbit:show";
@@ -70,149 +69,80 @@ namespace YAFE.UI {
             return list;
         }
 
-        // Transforms the bindings need to stay active (their listeners register in Awake/Start).
-        public static IEnumerable<string> RequiredActive(YafePage page) {
-            switch (page) {
-                case YafePage.Cpu2D:
-                case YafePage.Gpu2D:
-                    return new[] { "Page Area/Preferences Area", "Page Area/Export Area", "Page Area/Dummy Area" };
-                case YafePage.Gpu3D:
-                    return new[] { "Preferences Area" };
-                default:
-                    return new string[0];
-            }
-        }
-
-        // Original controls replaced by the shell options. They stay as hidden data holders of the engine scripts.
-        public static IEnumerable<string> HiddenOriginals(YafePage page) {
-            switch (page) {
-                case YafePage.Cpu2D:
-                case YafePage.Gpu2D:
-                    return new[] { "Page Area" };
-                case YafePage.Gpu3D:
-                    return new[] { "Preferences Area" };
-                default:
-                    return new string[0];
-            }
-        }
-
         static void Build2D(List<OptionDescriptor> list, Transform root, bool cpu) {
-            Add(list, Dropdown(root, "Rendering Algorithm Dropdown", "Algorithm"));
-            Add(list, Dropdown(root, "Colormap Dropdown", "Colormap"));
-            Add(list, Dropdown(root, "Family Dropdown", "Family"));
-            Add(list, Slider(root, "Max Iterations Slider", "Max iterations"));
-            Add(list, Slider(root, "Threshold Slider", "Escape threshold"));
-            Add(list, Slider(root, "Detail Slider", "Detail"));
-            Add(list, Slider(root, "Degree Slider", "Polynomial degree"));
-            if (cpu) {
-                Add(list, Toggle(root, "Parallel Toggle", "Multi-thread processing"));
-            } else {
-                Add(list, Toggle(root, "Smooth Toggle", "Smooth movement"));
-            }
+            var o = PageOptions.For2D(root);
+            if (o == null) return;
+            Func<bool> henriksen = () => FractalCatalog.IsHenriksen(o.Algorithm.Selected);
+            Func<bool> notHenriksen = () => !henriksen();
+            list.Add(Choice("Rendering Algorithm Dropdown", "Algorithm", o.Algorithm));
+            list.Add(Choice("Colormap Dropdown", "Colormap", o.Colormap));
+            list.Add(Choice("Family Dropdown", "Family", o.Family));
+            list.Add(Number("Max Iterations Slider", "Max iterations", o.Iterations));
+            list.Add(Number("Threshold Slider", "Escape threshold", o.Threshold, notHenriksen));
+            list.Add(Number("Detail Slider", "Detail", o.Detail, henriksen));
+            // The GPU page has the Henriksen algorithm for degree 2 only.
+            list.Add(Number("Degree Slider", "Polynomial degree", o.Degree, cpu ? null : notHenriksen));
+            if (o is CpuOptions cpuOptions) list.Add(Switch("Parallel Toggle", "Multi-thread processing", cpuOptions.Parallel));
+            if (o is GpuOptions gpuOptions) list.Add(Switch("Smooth Toggle", "Smooth movement", gpuOptions.SmoothMovement));
             // The orbit of a point of the Julia view (YAFE.UI.OrbitOverlay), on the CPU and the GPU page.
-            Add(list, Options.Toggle(OrbitShowId, "Show orbit", () => OrbitTool.Enabled, v => OrbitTool.Enabled = v));
-            Add(list, Options.Slider(OrbitImagesId, "Orbit images", YAFE.Input.OrbitMath.MinImages, YAFE.Input.OrbitMath.MaxImages,
-                                     true, () => OrbitTool.Images, v => OrbitTool.Images = Mathf.RoundToInt(v),
-                                     null, () => OrbitTool.Enabled));
-            Add(list, Dropdown(root, "Format Mandelbrot Dropdown", "Mandelbrot format"));
-            Add(list, Button(root, "Save Mandelbrot Button", "Export Mandelbrot image"));
-            Add(list, Dropdown(root, "Format Julia Dropdown", "Julia format"));
-            Add(list, Button(root, "Save Julia Button", "Export Julia image"));
+            list.Add(Options.Toggle(OrbitShowId, "Show orbit", () => OrbitTool.Enabled, v => OrbitTool.Enabled = v));
+            list.Add(Options.Slider(OrbitImagesId, "Orbit images", YAFE.Input.OrbitMath.MinImages, YAFE.Input.OrbitMath.MaxImages,
+                                    true, () => OrbitTool.Images, v => OrbitTool.Images = Mathf.RoundToInt(v),
+                                    null, () => OrbitTool.Enabled));
+            AddExport(list, root, "Mandelbrot", o.MandelbrotFormat, f => f is MandelbrotCPU || f is MandelbrotGPU);
+            AddExport(list, root, "Julia", o.JuliaFormat, f => f is JuliaCPU || f is JuliaGPU);
+        }
+
+        static void AddExport(List<OptionDescriptor> list, Transform root, string view, ChoiceParameter format, Func<Fractal, bool> isView) {
+            list.Add(Choice("Format " + view + " Dropdown", view + " format", format));
+            var export = root.GetComponentsInChildren<ExportListener>(true).FirstOrDefault(e => isView(e.GetComponent<Fractal>()));
+            if (export == null) return;
+            list.Add(Export("Save " + view + " Button", "Export " + view + " image",
+                            () => export.Export(ExportEncoder.FromName(format.Selected)), () => export.Ready));
         }
 
         static void Build3D(List<OptionDescriptor> list, Transform root) {
-            Add(list, Dropdown(root, "Type Dropdown", "Type"));
-            Add(list, Whole(Slider(root, "Max Iters Slider", "Max iterations")));
-            Add(list, Slider(root, "Degree Slider", "Degree"));
-            Add(list, Whole(Slider(root, "IFS Slider", "IFS iterations")));
-            Add(list, Dropdown(root, "Resolution Dropdown", "Resolution"));
-            Add(list, Dropdown(root, "Detail Dropdown", "Detail"));
-            Add(list, Toggle(root, "Automatic Cam Toggle", "Automatic camera rotation"));
-            Add(list, Button(root, "Save Button", "Save image"));
+            var o = PageOptions.For3D(root);
+            if (o == null) return;
+            Func<Fractal3DDefinition> type = () => FractalCatalog.Get3D(o.Type.Index + 1);
+            list.Add(Choice("Type Dropdown", "Type", o.Type));
+            list.Add(Number("Max Iters Slider", "Max iterations", o.Iterations));
+            list.Add(Number("Degree Slider", "Degree", o.Power, () => type().UsesPower));
+            list.Add(Number("IFS Slider", "IFS iterations", o.IfsIterations, () => type().UsesIfsSlider));
+            list.Add(Choice("Resolution Dropdown", "Resolution", o.Resolution));
+            list.Add(Choice("Detail Dropdown", "Detail", o.Detail));
+            list.Add(Switch("Automatic Cam Toggle", "Automatic camera rotation", o.Rotation));
+            var export = root.GetComponentInChildren<ExportListener3DScene>(true);
+            if (export != null) list.Add(Export("Save Button", "Save image", export.Export, () => !ExportPipeline.Busy));
         }
 
-        // Fractal3D uses these counts as (int) slider.value, as its own labels show: the rows show and set whole
-        // numbers ("64", not "64.00"), so the value on screen is the value the renderer uses.
-        static SliderOption Whole(SliderOption o) {
-            if (o != null) { o.wholeNumbers = true; o.format = "0"; }
-            return o;
+        // ---- one row of a parameter ----
+
+        static SliderOption Number(string name, string label, NumberParameter p, Func<bool> visible = null) {
+            var row = Options.Slider("slider:" + name, label, p.Min, p.Max, true,
+                                     () => p.Value, v => p.Set(Mathf.RoundToInt(v)), p.Release, visible);
+            // The range is read live: the degree range depends on the family.
+            row.getMin = () => p.Min;
+            row.getMax = () => p.Max;
+            return row;
         }
 
-        static void Add(List<OptionDescriptor> list, OptionDescriptor d) {
-            if (d != null) list.Add(d);
+        static DropdownOption Choice(string name, string label, ChoiceParameter p) {
+            return Options.Dropdown("dropdown:" + name, label, () => p.Names.ToList(), () => p.Index, p.Select);
         }
 
-        // Finds a descendant by name (first match, inactive included).
-        public static Transform FindDeep(Transform root, string name) {
-            if (root == null) return null;
-            if (name.Contains("/")) {
-                var direct = root.Find(name);
-                if (direct != null) return direct;
-                name = name.Substring(name.LastIndexOf('/') + 1);
-            }
-            foreach (var t in root.GetComponentsInChildren<Transform>(true)) {
-                if (t.name == name) return t;
-            }
-            return null;
+        static ToggleOption Switch(string name, string label, SwitchParameter p) {
+            var row = Options.Toggle("toggle:" + name, label, () => p.On, p.Set);
+            row.interactable = () => p.Available;
+            return row;
         }
 
-        static Func<bool> VisibleIfActive(Component c) {
-            return () => c != null && c.gameObject.activeInHierarchy;
-        }
-
-        public static SliderOption Slider(Transform root, string name, string label) {
-            var t = FindDeep(root, name);
-            var s = t != null ? t.GetComponent<Slider>() : null;
-            if (s == null) { Debug.LogWarning("[OptionsPanelBindings] slider not found: " + name); return null; }
-            var trigger = s.GetComponent<EventTrigger>();
-            Action commit = null;
-            if (trigger != null) {
-                // The CPU listener redraws on pointer up (EventTrigger on the original slider).
-                commit = () => {
-                    var es = EventSystem.current;
-                    if (es != null) trigger.OnPointerUp(new PointerEventData(es));
-                };
-            }
-            var opt = Options.Slider("slider:" + name, label, s.minValue, s.maxValue, s.wholeNumbers,
-                                     () => s.value, v => s.value = v, commit, VisibleIfActive(s));
-            // The range is read live: FractalParametersListenerGPU changes the degree range per family.
-            opt.getMin = () => s.minValue;
-            opt.getMax = () => s.maxValue;
-            return opt;
-        }
-
-        public static DropdownOption Dropdown(Transform root, string name, string label) {
-            var t = FindDeep(root, name);
-            var d = t != null ? t.GetComponent<TMP_Dropdown>() : null;
-            if (d == null) { Debug.LogWarning("[OptionsPanelBindings] dropdown not found: " + name); return null; }
-            return Options.Dropdown("dropdown:" + name, label, () => d.options.Select(o => o.text).ToList(),
-                                    () => d.value, i => d.value = i, VisibleIfActive(d));
-        }
-
-        public static ToggleOption Toggle(Transform root, string name, string label) {
-            var t = FindDeep(root, name);
-            var tg = t != null ? t.GetComponent<Toggle>() : null;
-            if (tg == null) { Debug.LogWarning("[OptionsPanelBindings] toggle not found: " + name); return null; }
-            var opt = Options.Toggle("toggle:" + name, label, () => tg.isOn, v => { if (tg.interactable) tg.isOn = v; },
-                                     VisibleIfActive(tg));
-            // The toggle's own flag, not IsInteractable(): the hidden original strip has a non-interactable
-            // CanvasGroup on purpose. A disabled source (Multi-thread without a parallel backend) stays unchangeable.
-            opt.interactable = () => tg.interactable;
-            return opt;
-        }
-
-        public static ButtonOption Button(Transform root, string name, string label) {
-            var t = FindDeep(root, name);
-            var b = t != null ? t.GetComponent<Button>() : null;
-            if (b == null) { Debug.LogWarning("[OptionsPanelBindings] button not found: " + name); return null; }
-            return Options.Button("button:" + name, label,
-                () => { if (b.interactable) b.onClick.Invoke(); },
-                () => {
-                    // Browser downloads must start inside a pointer-down event (ExportListener on WebGL).
-                    var es = EventSystem.current;
-                    if (es != null && b.interactable) ExecuteEvents.Execute(b.gameObject, new PointerEventData(es), ExecuteEvents.pointerDownHandler);
-                },
-                VisibleIfActive(b));
+        static ButtonOption Export(string name, string label, Action export, Func<bool> ready) {
+            Action start = () => { if (ready()) export(); };
+            var row = Options.Button("button:" + name, label, ExportListener.StartsOnPointerDown ? null : start,
+                                     ExportListener.StartsOnPointerDown ? start : null);
+            row.interactable = ready;
+            return row;
         }
     }
 }
