@@ -4,11 +4,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using NUnit.Framework;
-using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
-using UnityEngine.UI;
 using YAFE.GPU.TestShared;
 using YAFE.UI;
 
@@ -170,26 +168,6 @@ namespace YAFE.Tests.UI.PlayMode {
         Transform PageRoot(int page) {
             var layout = Find("YAFE.UI.ResponsiveLayout");
             return (Transform)Call(layout, "GetPage", Enum.ToObject(SceneType("YAFE.UI.YafePage"), page));
-        }
-
-        static Transform Descendant(Transform root, string name) {
-            foreach (var t in root.GetComponentsInChildren<Transform>(true)) {
-                if (t.name == name) return t;
-            }
-            return null;
-        }
-
-        static string Caption(Transform page, string dropdownName) {
-            var t = Descendant(page, dropdownName);
-            Assert.IsNotNull(t, dropdownName);
-            var d = t.GetComponent<TMP_Dropdown>();
-            return d.options[d.value].text;
-        }
-
-        static float SliderValue(Transform page, string name) {
-            var t = Descendant(page, name);
-            Assert.IsNotNull(t, name);
-            return t.GetComponent<Slider>().value;
         }
 
 
@@ -575,12 +553,13 @@ namespace YAFE.Tests.UI.PlayMode {
                 yield return ApplyAndWait(() => Call(bookmarks, "OpenGalleryPlace", place.id));
                 Assert.IsFalse(Flag("OverlayOpen"), "no dialog after a place opens");
                 Assert.AreEqual("Cpu2D", ActivePage(), place.id + " stays on the CPU page");
-                var page = PageRoot(1);
-                Assert.AreEqual(BookmarkGallery.Family, Caption(page, "Family Dropdown"), place.id);
-                Assert.AreEqual(BookmarkGallery.Algorithm, Caption(page, "Rendering Algorithm Dropdown"), place.id);
-                Assert.AreEqual(BookmarkGallery.CpuColormap, Caption(page, "Colormap Dropdown"), place.id);
-                Assert.AreEqual(BookmarkGallery.Degree2D, SliderValue(page, "Degree Slider"), 1e-6, place.id);
-                Assert.AreEqual(place.iterations, SliderValue(page, "Max Iterations Slider"), 1e-6, place.id + " iterations");
+                const int page = AppScene.Cpu2D;
+                yield return AppScene.WaitShellRow(page, "dropdown:Family Dropdown", r => { });
+                Assert.AreEqual(BookmarkGallery.Family, AppScene.Choice(page, "dropdown:Family Dropdown"), place.id);
+                Assert.AreEqual(BookmarkGallery.Algorithm, AppScene.Choice(page, "dropdown:Rendering Algorithm Dropdown"), place.id);
+                Assert.AreEqual(BookmarkGallery.CpuColormap, AppScene.Choice(page, "dropdown:Colormap Dropdown"), place.id);
+                Assert.AreEqual(BookmarkGallery.Degree2D, AppScene.SliderValue(page, "slider:Degree Slider"), 1e-6, place.id);
+                Assert.AreEqual(place.iterations, AppScene.SliderValue(page, "slider:Max Iterations Slider"), 1e-6, place.id + " iterations");
 
                 var view = Find(place.julia ? "JuliaCPU" : "MandelbrotCPU");
                 var rp = Get<object>(view, "rp");
@@ -604,11 +583,12 @@ namespace YAFE.Tests.UI.PlayMode {
                 yield return ApplyAndWait(() => Call(bookmarks, "OpenGalleryPlace", place.id));
                 Assert.AreEqual("Gpu2D", ActivePage(), place.id + " stays on the GPU page");
 
-                var page = PageRoot(2);
-                Assert.AreEqual(BookmarkGallery.Family, Caption(page, "Family Dropdown"), place.id);
-                Assert.AreEqual(BookmarkGallery.Algorithm, Caption(page, "Rendering Algorithm Dropdown"), place.id);
-                Assert.AreEqual(BookmarkGallery.GpuColormap, Caption(page, "Colormap Dropdown"), place.id);
-                Assert.AreEqual(place.iterations, SliderValue(page, "Max Iterations Slider"), 1e-6, place.id + " iterations");
+                const int page = AppScene.Gpu2D;
+                yield return AppScene.WaitShellRow(page, "dropdown:Family Dropdown", r => { });
+                Assert.AreEqual(BookmarkGallery.Family, AppScene.Choice(page, "dropdown:Family Dropdown"), place.id);
+                Assert.AreEqual(BookmarkGallery.Algorithm, AppScene.Choice(page, "dropdown:Rendering Algorithm Dropdown"), place.id);
+                Assert.AreEqual(BookmarkGallery.GpuColormap, AppScene.Choice(page, "dropdown:Colormap Dropdown"), place.id);
+                Assert.AreEqual(place.iterations, AppScene.SliderValue(page, "slider:Max Iterations Slider"), 1e-6, place.id + " iterations");
 
                 var cam = Find("MandelbrotGPU").GetComponent("CameraMovementController");
                 // The shader subtracts the position, and the window is the centre +- zoom / 2.
@@ -637,11 +617,12 @@ namespace YAFE.Tests.UI.PlayMode {
             Call(bookmarks, "OpenGallery");
             yield return ApplyAndWait(() => Call(bookmarks, "OpenGalleryPlace", place.id));
             Assert.AreEqual("Gpu3D", ActivePage());
-            var page = PageRoot(3);
-            Assert.AreEqual(place.type3D, Caption(page, "Type Dropdown"));
-            Assert.AreEqual(place.degree, SliderValue(page, "Degree Slider"), 1e-6);
+            const int page = AppScene.Gpu3D;
+            yield return AppScene.WaitShellRow(page, "dropdown:Type Dropdown", r => { });
+            Assert.AreEqual(place.type3D, AppScene.Choice(page, "dropdown:Type Dropdown"));
+            Assert.AreEqual(place.degree, AppScene.SliderValue(page, "slider:Degree Slider"), 1e-6);
             var raymarch = (Component)SceneType("YAFE.UI.GpuCatalogOptions").GetMethod("ActiveRaymarch", AnyStatic)
-                .Invoke(null, new object[] { page });
+                .Invoke(null, new object[] { PageRoot(page) });
             var p = raymarch.transform.position;
             Assert.AreEqual(place.position[0], p.x, 1e-3f);
             Assert.AreEqual(place.position[1], p.y, 1e-3f);

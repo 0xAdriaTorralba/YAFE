@@ -7,7 +7,6 @@ using UnityEngine.EventSystems;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
-using UnityEngine.UI;
 using YAFE.UI;
 
 namespace YAFE.Compute.Tests {
@@ -51,8 +50,9 @@ namespace YAFE.Compute.Tests {
 
             // The automatic rotation never stops, so adaptive quality does not count it. Switch it off: from here
             // on only the user moves the camera.
-            Toggle automatic = GameObject.Find("Automatic Cam Toggle").GetComponent<Toggle>();
-            automatic.isOn = false;
+            const string rotation = "toggle:Automatic Cam Toggle";
+            yield return YAFE.GPU.TestShared.AppScene.WaitShellRow(YAFE.GPU.TestShared.AppScene.Gpu3D, rotation, r => { });
+            YAFE.GPU.TestShared.AppScene.Switch(YAFE.GPU.TestShared.AppScene.Gpu3D, rotation, false);
             float start = Time.realtimeSinceStartup;
             int fullFrames = 0;
             while (fullFrames < 10 && Time.realtimeSinceStartup - start < 30f) {
