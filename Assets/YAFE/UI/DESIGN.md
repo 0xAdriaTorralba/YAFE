@@ -1,5 +1,8 @@
 # YAFE interface design
 
+This page describes the earlier uGUI interface (removed on 2026-12-14). The loading screen of the web page still uses
+its colour tokens. The design of the interface in use is in `docs/design`.
+
 The fractal is the subject. The interface is a quiet frame around it: one navy palette, one accent, line icons,
 flat surfaces. Every token below is in `UIStyle.cs`; code uses the tokens, never raw colours or sizes.
 
