@@ -321,6 +321,21 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.AreEqual(300, Get<int>(raymarch, "maxsteps"));
         }
 
+        // The page has two cameras, and the one that never renders comes first. A shared link can arrive while the page
+        // closes: its values must reach the camera that renders.
+        [UnityTest]
+        public IEnumerator Options3D_StayThoseOfTheRenderingCamera_WhileThePageIsClosed() {
+            yield return Open(AppScene.Gpu3D, Type3D);
+            var page = Find("Fractal3D").transform.parent;
+            var for3D = AppScene.AppType("YAFE.UI.PageOptions").GetMethod("For3D");
+            object open = for3D.Invoke(null, new object[] { page });
+            Assert.IsNotNull(open);
+            AppScene.SelectPage(AppScene.Cpu2D);
+            yield return null;
+            Assert.IsFalse(page.gameObject.activeInHierarchy, "the 3D page is closed");
+            Assert.AreSame(open, for3D.Invoke(null, new object[] { page }));
+        }
+
         [UnityTest]
         public IEnumerator Quality3D_SetsTheImageSizeAndTheDrawDistance() {
             const int page = AppScene.Gpu3D;

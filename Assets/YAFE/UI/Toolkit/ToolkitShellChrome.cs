@@ -754,7 +754,7 @@ namespace YAFE.UI.Toolkit {
         static string CpuState(Transform root, bool julia) {
             if (root == null) return "";
             FractalCPU view = julia ? root.GetComponentInChildren<JuliaCPU>() : root.GetComponentInChildren<MandelbrotCPU>();
-            if (view == null) return "";
+            if (view == null || view.RenderSerial == 0) return "";   // nothing drawn yet
             int p = Mathf.Clamp((int)(view.GetProgress() * 100f), 0, 100);
             return p >= 100 ? "done" : p.ToString(CultureInfo.InvariantCulture) + " %";
         }
