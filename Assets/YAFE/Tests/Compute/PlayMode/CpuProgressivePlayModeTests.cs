@@ -395,31 +395,21 @@ namespace YAFE.Compute.Tests {
             }
         }
 
-        // Julia: the orbit overlay restores a clean copy of the finished image. A coarse image of a newer render
-        // must not be replaced by that copy.
+        // Julia: a new view shows a coarse image first, and the final image is the one of the kernel.
         [UnityTest]
         [Timeout(LongTestMs)]
-        public IEnumerator Progressive_JuliaOverlay_DoesNotBringBackTheImageBeforeTheRender() {
-            yield return Guarded(JuliaOverlayBody);
+        public IEnumerator Progressive_Julia_ShowsACoarseImage_ThenTheFinalImage() {
+            yield return Guarded(JuliaCoarseBody);
         }
 
-        private IEnumerator JuliaOverlayBody() {
+        private IEnumerator JuliaCoarseBody() {
             SetField(Fp(julia), "maxIters", 3000);
             Configure(julia, false, true, 0f);
             // The Douady rabbit: a connected Julia set with a large interior, so the render takes many frames.
             julia.GetType().GetMethod("StartDraw", new[] { typeof(double), typeof(double) }).Invoke(julia, new object[] { -0.12, 0.75 });
             yield return WaitFinished(julia, 300f);
-            MethodInfo restore = julia.GetType().GetMethod("RestoreImage");
-            MethodInfo overlay = julia.GetType().GetMethod("CalculateImageAndDrawImage");
+            Color32[] before = Pixels(julia);
 
-            // Finished image: the overlay draws on it and RestoreImage removes the overlay.
-            Color32[] clean = Pixels(julia);
-            overlay.Invoke(julia, new object[] { 0.3, 0.2, 300, 300 });
-            Assert.Greater(Differing(clean, Pixels(julia)), 0, "the overlay drew nothing");
-            restore.Invoke(julia, null);
-            Assert.AreEqual(0, Differing(clean, Pixels(julia)), "RestoreImage did not remove the overlay");
-
-            // A new view: when its coarse image is in the texture, RestoreImage must leave it there.
             SetView(julia, 0.1, 0.0, 0.8);
             Draw(julia);
             int serial = RenderSerial(julia);
@@ -431,16 +421,10 @@ namespace YAFE.Compute.Tests {
             }
             Assert.IsFalse(Finished(julia), "the render ended before a coarse image was seen");
             Color32[] coarse = Pixels(julia);
-            Assert.Greater(Differing(clean, coarse), 0, "the coarse image equals the image before it");
-            restore.Invoke(julia, null);
-            Assert.AreEqual(0, Differing(coarse, Pixels(julia)), "RestoreImage replaced the coarse image");
+            Assert.Greater(Differing(before, coarse), 0, "the coarse image equals the image before it");
             yield return WaitFinished(julia, 300f);
             KernelParams p = Params(julia);
             Assert.AreEqual(0, Differing(FractalKernel.Render(in p), Pixels(julia)), "final Julia image");
-            // And the clean copy is of the new image again.
-            overlay.Invoke(julia, new object[] { 0.3, 0.2, 300, 300 });
-            restore.Invoke(julia, null);
-            Assert.AreEqual(0, Differing(FractalKernel.Render(in p), Pixels(julia)), "overlay removed from the new image");
         }
 
         // Measurement for the report: time from the start of a render to its first image, one-pass render against

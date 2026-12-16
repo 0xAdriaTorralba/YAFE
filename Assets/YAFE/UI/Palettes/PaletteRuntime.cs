@@ -147,9 +147,6 @@ namespace YAFE.UI {
         static YafePage previewPage;
 
         public static bool Previewing { get { return previewTable != null; } }
-        public static YafePage PreviewPage { get { return previewPage; } }
-        // The colormap of the page before the preview started (null when no preview runs).
-        public static string PreviewBefore { get { return previewTable != null ? previewBefore : null; } }
 
         /// Shows the gradient on the 2D page as the temporary colormap. False when the page has no colormap list.
         public static bool PreviewOn(YafePage page, PaletteGradient gradient) {

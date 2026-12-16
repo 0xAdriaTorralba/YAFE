@@ -14,8 +14,6 @@ namespace YAFE.UI.Toolkit {
         ScrollView helpScroll;
         string helpKey = "";
 
-        public bool HelpShown { get { return Panel == ShellPanel.Help; } }
-
         void BuildHelp() {
             helpScroll = new ScrollView(ScrollViewMode.Vertical) { name = "Tk Help Scroll" };
             helpScroll.AddToClassList("tk-scroll");

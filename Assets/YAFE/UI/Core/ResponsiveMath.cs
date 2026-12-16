@@ -22,8 +22,6 @@ namespace YAFE.UI {
         public const float CompactMaxHeightPoints = 500f;
         // Apple HIG / Material minimum touch target.
         public const float MinTouchPoints = 44f;
-        // Minimum body text size in points.
-        public const float MinTextPoints = 13f;
         // Points per inch used as density 1 (Android mdpi / iOS @1x baseline).
         public const float BaselineDpi = 160f;
 
@@ -144,12 +142,6 @@ namespace YAFE.UI {
             fit.view = new Rect(cx - side * 0.5f, viewTop - side, side, side);
             fit.footer = new Rect(cx - chromeW * 0.5f, fit.view.yMin - (showChrome ? gap : 0f) - fh, chromeW, fh);
             return fit;
-        }
-
-        // Uniform scale that fits a design size into an area, clamped.
-        public static float FitScale(Vector2 area, Vector2 design, float min, float max) {
-            if (design.x <= 0f || design.y <= 0f) return 1f;
-            return Mathf.Clamp(Mathf.Min(area.x / design.x, area.y / design.y), min, max);
         }
 
         // Size that covers an area while keeping an aspect ratio (crop, no letterbox).

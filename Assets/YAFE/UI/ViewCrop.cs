@@ -36,11 +36,6 @@ namespace YAFE.UI {
             return crop.width > 1e-5f && crop.height > 1e-5f;
         }
 
-        // 0..1 of the visible rect -> 0..1 of the whole square view.
-        public static Vector2 ToFull(Rect crop, Vector2 visible01) {
-            return YAFE.UI.Toolkit.ShellLayout.CropToFull(crop, visible01);
-        }
-
         // The whole square in the local space of the visible rect.
         public static Rect FullRect(Rect visible, Rect crop) {
             return YAFE.UI.Toolkit.ShellLayout.CropFullRect(visible, crop);

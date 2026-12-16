@@ -36,7 +36,6 @@ namespace YAFE.UI.Toolkit {
         float previewNext;
         string paletteToastShown = "";
 
-        public bool PaletteOpen { get { return Panel == ShellPanel.Palette; } }
         public PaletteEditSession PaletteSession { get { return paletteSession; } }
 
         // ---- build ----

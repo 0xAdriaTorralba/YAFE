@@ -124,10 +124,6 @@ namespace YAFE.UI {
             dirty = true;
         }
 
-        public void ToggleFullscreen() {
-            Screen.fullScreen = !Screen.fullScreen;
-        }
-
         public void ResetView() {
             var root = PageRect(ActivePage);
             if (root == null) return;

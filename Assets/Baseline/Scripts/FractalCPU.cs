@@ -505,7 +505,6 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
             pixels = rp.tex2D.GetPixels32();
         }
         MarkImage(p, serial, 1, watch);
-        OnRenderComplete();
         watch.Stop();
         LastRenderMs = watch.Elapsed.TotalMilliseconds;
         LastRenderBackend = backend;
@@ -841,7 +840,6 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
         if (BuddhabrotImageCount > 0){
             MarkImage(k, serial, 1, watch);
         }
-        OnRenderComplete();
         watch.Stop();
         LastRenderMs = watch.Elapsed.TotalMilliseconds;
         LastRenderBackend = backend;
@@ -890,24 +888,12 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
             imageHy = renderHy;
             firstImageMs = watch.Elapsed.TotalMilliseconds;
             firstImageBlock = block;
-            OnImageReplaced();
             if (block > 1){
                 Debug.Log("[YAFE] " + FractalName + " first image " + p.Width + "x" + p.Height + " block=" + block +
                           " ms=" + firstImageMs.ToString("F1"));
             }
         }
         ImageBlock = block;
-    }
-
-    /// <summary>Called on the main thread when the texture and <see cref="pixels"/> hold the finished image.</summary>
-    protected virtual void OnRenderComplete(){
-    }
-
-    /// <summary>
-    /// Called on the main thread when the first image of a new render (coarse or final) has replaced the image
-    /// of the render before it in the texture. OnRenderComplete follows when that render ends.
-    /// </summary>
-    protected virtual void OnImageReplaced(){
     }
 
     private void SetPixelsDone(KernelParams p, int done){
