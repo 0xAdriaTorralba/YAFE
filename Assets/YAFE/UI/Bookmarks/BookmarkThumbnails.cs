@@ -11,7 +11,6 @@ namespace YAFE.UI {
     //  - 3D: the centre square of the camera picture.
     public static class BookmarkThumbnails {
         public const int Size = 160;         // stored with a bookmark
-        public const int GallerySize = 256;  // the baked pictures of the gallery
         const int JpgQuality = 80;
 
         // True when the view shows its final image: the CPU render is finished, the GPU view rests at its target.

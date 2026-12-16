@@ -507,34 +507,34 @@ namespace YAFE.Compute.Tests {
             colorMap.SetValue(fp, original);
         }
 
-        // Nit: the Multi-thread row of the shell options follows the original toggle's interactable flag and cannot
-        // switch it.
+        // The Multi-thread row of the shell options cannot change a switch that is not available (no Web Workers).
         [UnityTest]
         public IEnumerator ShellOptions_DisabledMultiThreadCannotBeChanged() {
             yield return YAFE.GPU.TestShared.AppScene.Open(YAFE.GPU.TestShared.AppScene.Cpu2D, 5);
             object row = null;
             yield return YAFE.GPU.TestShared.AppScene.WaitShellRow(YAFE.GPU.TestShared.AppScene.Cpu2D, "Multi-thread processing", r => row = r);
-            Toggle original = FindDescendant(Page(), "Parallel Toggle").GetComponent<Toggle>();
+            Component listener = Page().GetComponentInChildren(YAFE.GPU.TestShared.AppScene.AppType("FractalParametersListener"));
+            SwitchParameter parallel = ((CpuOptions)listener.GetType().GetProperty("CpuOptions").GetValue(listener)).Parallel;
             var get = YAFE.GPU.TestShared.AppScene.RowField<Func<bool>>(row, "get");
             var set = YAFE.GPU.TestShared.AppScene.RowField<Action<bool>>(row, "set");
             var interactable = YAFE.GPU.TestShared.AppScene.RowField<Func<bool>>(row, "interactable");
-            bool value = original.isOn;
+            bool value = parallel.On;
 
-            original.interactable = false;
+            parallel.Reset(value, false);
             yield return null;
-            Assert.IsFalse(interactable(), "row disabled with its source");
+            Assert.IsFalse(interactable(), "row disabled with its switch");
             set(!value);
             yield return null;
-            Assert.AreEqual(value, original.isOn, "a disabled source is not changed");
-            Assert.AreEqual(value, get(), "the row shows the source value");
+            Assert.AreEqual(value, parallel.On, "a switch that is not available is not changed");
+            Assert.AreEqual(value, get(), "the row shows the value of the switch");
 
-            original.interactable = true;
+            parallel.Reset(value, true);
             yield return null;
             Assert.IsTrue(interactable(), "row enabled again");
             set(!value);
             yield return null;
-            Assert.AreEqual(!value, original.isOn, "an enabled source follows the row");
-            original.isOn = value;
+            Assert.AreEqual(!value, parallel.On, "an available switch follows the row");
+            set(value);
         }
     }
 }

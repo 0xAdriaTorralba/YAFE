@@ -41,7 +41,6 @@ namespace YAFE.GPU {
 
         /// Smooth and orbit-trap colouring need a large escape radius to be accurate.
         public const float SmoothBailout = 32f;
-        public const float HenriksenEscape = 500f;
 
         static readonly Dictionary<string, Shader> shaderCache = new Dictionary<string, Shader>();
         static readonly HashSet<string> reportedMissing = new HashSet<string>();

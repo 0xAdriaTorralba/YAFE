@@ -6,9 +6,7 @@ using YAFE.Input;
 namespace YAFE.UI {
 
     // Places the fractal views of FractalsUIScene where the UI Toolkit shell asks (IViewHost). The shell draws every
-    // control; since task E of [43] (2026-12-14) the uGUI interface (tab bar, options dock, help, welcome page) is
-    // removed. The views, their renderers and the hidden parameter controls of the pages stay in the uGUI canvas:
-    // the engine scripts read and write those controls, and the shell options bind to them (OptionsPanelBindings).
+    // control; only the views and their renderers are in the uGUI canvas.
     // Each view is moved and scaled as a rigid block, so the code that reads its coordinates keeps working.
     [DefaultExecutionOrder(100)]
     [DisallowMultipleComponent]
@@ -52,10 +50,6 @@ namespace YAFE.UI {
         int appliedVersion = -1;
         bool dirty = true;
         bool started;
-
-        // The parts of a 2D page that the shell replaces: the card headers and footers of the views (the hidden
-        // parameter controls inside them stay alive) and the FPS label.
-        static readonly string[] Hidden2D = { "Complex Number Mandelbrot", "Utilities Mandelbrot", "Complex Number Julia", "Utilities Julia", "FPS" };
 
         void Awake() {
             Instance = this;
@@ -106,32 +100,16 @@ namespace YAFE.UI {
                 ActivePage = page;
                 dirty = true;
             }
-            // Only on a page change and until the originals are ready (not every frame).
-            if (page != YafePage.Welcome && (pageChanged || !IsPageReady(page))) EnsureOriginals(page);
+            if (page != YafePage.Welcome && !IsPageReady(page)) {
+                readyFrames.TryGetValue(page, out int n);
+                readyFrames[page] = n + 1;
+            }
 
             if (dirty || appliedVersion != rc.Version) Apply(rc);
         }
 
-        // ---- originals ------------------------------------------------------------------------------------
-
-        void EnsureOriginals(YafePage page) {
-            var root = PageRect(page);
-            if (root == null) return;
-            bool changed = false;
-            foreach (var path in OptionsPanelBindings.RequiredActive(page)) {
-                var t = root.Find(path);
-                if (t != null && !t.gameObject.activeSelf) { t.gameObject.SetActive(true); changed = true; }
-            }
-            foreach (var path in OptionsPanelBindings.HiddenOriginals(page)) {
-                var t = root.Find(path);
-                if (t != null) SetHidden(t.gameObject, true);
-            }
-            readyFrames.TryGetValue(page, out int n);
-            readyFrames[page] = changed ? 0 : n + 1;
-        }
-
-        // True once the hidden parameter controls of the page are live: they register their listeners in Start, so
-        // the options bind a few frames after the page became active.
+        // True a few frames after the page opened for the first time: the page scripts fill their option models in Awake
+        // and Start.
         public bool IsPageReady(YafePage page) {
             return readyFrames.TryGetValue(page, out int n) && n >= 3;
         }
@@ -144,10 +122,6 @@ namespace YAFE.UI {
 
         public void MarkDirty() {
             dirty = true;
-        }
-
-        public void ToggleFullscreen() {
-            Screen.fullScreen = !Screen.fullScreen;
         }
 
         public void ResetView() {
@@ -216,16 +190,10 @@ namespace YAFE.UI {
                     Vector2 size = ResponsiveMath.CoverSize(area.size, aspect);
                     Place(viewer, new Rect(area.center - size * 0.5f, size));
                 }
-                var fps = page3D.Find("FPS") as RectTransform;
-                if (fps != null) SetHidden(fps.gameObject, true);
             }
         }
 
         void Layout2D(RectTransform page, YafePage id, float viewDesign) {
-            foreach (var n in Hidden2D) {
-                var t = page.Find(n) as RectTransform;
-                if (t != null) SetHidden(t.gameObject, true);
-            }
             Host.ViewRects(id, out Rect rm, out Rect rj);
             PlaceView(page, "Fractal Mandelbrot", rm, viewDesign);
             PlaceView(page, "Fractal Julia", rj, viewDesign);

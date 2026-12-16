@@ -140,7 +140,8 @@ controls:
 
 - The fractal views (by design) and their uGUI option controls as the data source of the shell rows
   (`OptionsPanelBindings`: TMP dropdowns, toggles, sliders, the "Edit palettes" button, the export buttons). The
-  read-outs read the FPS and progress TMP labels. Moving these to models is clean-up after G2, not a blocker.
+  read-outs read the FPS and progress TMP labels. Moving these to models is clean-up after G2, not a blocker (done:
+  [Option rows on models](#option-rows-on-models)).
 - Fallback code that runs only without the shell: `PaletteEditor.Open` in the "Edit palettes" row,
   `BookmarkOverlay` in `BookmarkController.EnsureOverlay`, the uGUI help in `ResponsiveLayout.ToggleHelp`, the uGUI
   bookmark toast, `ResponsiveLayout.HandleShortcuts` (skipped while the shell is the view host).
@@ -322,13 +323,8 @@ New or changed:
 - `BookmarkController` draws only on the shell surface; `PaletteRuntime` opens only the shell editor; `HelpTopics` has
   only the shell texts.
 
-Stays as hidden data holders (the next milestone, "options rows to models"): the uGUI parameter controls of the pages
-(the Preferences / Export / Dummy areas of the 2D pages, the 3D Preferences area, the CPU utility inputs, the GPU
-zoom and pan labels, the complex-number labels and the Julia inputs, the progress and FPS labels, the parallel and
-smooth toggles, the export buttons of `ExportListener`). The engine scripts (`InterfaceController`, `InterfaceControllerGPU`,
-`FractalParametersListener`, `FractalParametersListenerGPU`, `Fractal3D`, `ExportListener3DScene`) find them by tag
-or by name, and `OptionsPanelBindings` reads and writes them for the shell rows. They are never shown. Moving them to
-models changes these scripts, their callers and their tests: larger than this task.
+The uGUI parameter controls of the pages stayed as hidden data holders. They are removed too: see
+[Option rows on models](#option-rows-on-models).
 
 Tests: the tests of the removed views are deleted; the tests of behaviour that stays (export, gestures, links,
 bookmarks, palettes, GPU and compute) open the pages through `AppScene` (`YAFE.GPU.TestShared`: skip the welcome,
@@ -337,3 +333,19 @@ that the saved key 0 opens the shell.
 
 Browser checks: the checks pinned to `ui=ugui` are retired. The main set is the `uitk-*` checks without `ui=` in the
 address (`TK_NO_UI=1`), with remote, link and pwa.
+
+## Option rows on models
+
+The hidden uGUI parameter controls are removed from the scene. Each page has an option model, plain C# without Unity
+objects (`Assets/YAFE/UI/Core`: `Parameters`, `FractalOptions`), and the model is the only owner of the values.
+
+- The page scripts (`FractalParametersListener`, `FractalParametersListenerGPU`, `Fractal3D`) make the model, fill its
+  lists of names and apply each change to the fractals. Their references are serialized in the scene.
+- Everything else gets the model from `PageOptions`: the option rows (`OptionsPanelBindings`), the shared links
+  (`ViewLinkController`), the saved settings (`RememberSettings`) and the palettes (`PaletteRuntime`).
+- `NumberParameter.Changed` comes for each step of a drag, `Released` at its end. The CPU page draws on the release only.
+- The row ids keep the names of the old controls (`slider:Degree Slider`), because the hints, the sections and the
+  browser checks use them. `OptionRowsPlayModeTests` fixes the rows of each page.
+- `ExportListener` is on each 2D view and `ExportListener3DScene` on the 3D viewer. In the browser an export starts on
+  the press, elsewhere on the click (`ExportListener.StartsOnPointerDown`).
+- `CpuViewWindow.Round` keeps the 14 decimals that the old text fields gave to the window of a CPU view.

@@ -32,7 +32,6 @@ namespace YAFE.UI.Toolkit {
         public const float SidePanelWidth = 380f;
         public const float MinTouchTarget = 44f;
         public const float MinPointerTarget = 28f;
-        public const float SheetMs = 300f;
         public const float FadeMs = 160f;
 
         public static SizeClass Classify(float widthPt, float heightPt) {

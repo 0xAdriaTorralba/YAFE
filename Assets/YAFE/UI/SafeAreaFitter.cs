@@ -30,12 +30,5 @@ namespace YAFE.UI {
             rectTransform.offsetMax = Vector2.zero;
             rectTransform.localScale = Vector3.one;
         }
-
-        // Safe area in canvas units (origin bottom-left of the canvas).
-        public static Rect SafeRectUnits(ResponsiveCanvas rc) {
-            ResponsiveMath.SafeAreaAnchors(rc.SafeAreaPixels, rc.PixelSize.x, rc.PixelSize.y, out Vector2 min, out Vector2 max);
-            Vector2 size = rc.CanvasSize;
-            return Rect.MinMaxRect(min.x * size.x, min.y * size.y, max.x * size.x, max.y * size.y);
-        }
     }
 }

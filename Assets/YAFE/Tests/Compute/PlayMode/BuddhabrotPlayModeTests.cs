@@ -9,6 +9,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using YAFE.GPU.TestShared;
 using YAFE.UI;
 
 namespace YAFE.Compute.Tests {
@@ -689,25 +690,16 @@ namespace YAFE.Compute.Tests {
             Assert.IsTrue(ViewLink.TryDecode(hash, out ViewLinkState state));
             Assert.AreEqual("Anti-Buddhabrot", state.algorithm);
 
-            // The dropdown has every orbit mode after the escape-time algorithms. (TMP_Dropdown is read through
-            // reflection: this test assembly does not reference TextMeshPro.)
-            Component layout = Find("YAFE.UI.ResponsiveLayout");
-            object page = Prop<object>(layout, "ActivePage");
-            Transform root = (Transform)layout.GetType().GetMethod("GetPage").Invoke(layout, new[] { page });
-            Type dropdownType = Type.GetType("TMPro.TMP_Dropdown, Unity.TextMeshPro");
-            Assert.IsNotNull(dropdownType, "TMP_Dropdown type");
-            Component dropdown = null;
-            foreach (Component d in root.GetComponentsInChildren(dropdownType, true)) {
-                if (d.name == "Rendering Algorithm Dropdown") dropdown = d;
-            }
-            Assert.IsNotNull(dropdown, "algorithm dropdown");
-            var texts = new List<string>();
-            foreach (object option in (IEnumerable)Prop<object>(dropdown, "options")) texts.Add(Prop<string>(option, "text"));
+            // The algorithm row has every orbit mode after the escape-time algorithms.
+            const string algorithmRow = "dropdown:Rendering Algorithm Dropdown";
+            object row = null;
+            yield return AppScene.WaitShellRow(AppScene.Cpu2D, algorithmRow, r => row = r);
+            IList<string> texts = AppScene.RowField<Func<IList<string>>>(row, "options")();
             CollectionAssert.AreEqual(new[] { "Escape Algorithm", "Henriksen Algorithm", "Buddhabrot", "Anti-Buddhabrot", "Nebulabrot" }, texts);
-            Assert.AreEqual("Anti-Buddhabrot", texts[Prop<int>(dropdown, "value")]);
+            Assert.AreEqual("Anti-Buddhabrot", AppScene.Choice(AppScene.Cpu2D, algorithmRow));
 
             // Selecting another entry (as a user does) changes the mode and the link.
-            dropdownType.GetProperty("value").SetValue(dropdown, texts.IndexOf("Buddhabrot"));
+            AppScene.Choose(AppScene.Cpu2D, algorithmRow, "Buddhabrot");
             Assert.AreEqual("Buddhabrot", (string)Field(Fp(mandelbrot), "algorithm"));
             Assert.AreEqual(BuddhabrotMode.Buddhabrot, OrbitMode(mandelbrot));
             yield return WaitUntil(() => ViewLinkBridge.GetHash().Contains("alg=Buddhabrot&") || ViewLinkBridge.GetHash().EndsWith("alg=Buddhabrot", StringComparison.Ordinal),
@@ -826,12 +818,8 @@ namespace YAFE.Compute.Tests {
             var files = new List<KeyValuePair<string, byte[]>>();
             sink.SetValue(null, (Action<byte[], string>)((data, name) => files.Add(new KeyValuePair<string, byte[]>(name, data))));
             try {
-                Component listener = null;
-                foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsByType(listenerType, FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-                    var c = (Component)o;
-                    if ((GameObject)Field(c, "GOfractal") == mandelbrot.gameObject) listener = c;
-                }
-                Assert.IsNotNull(listener, "export button of the CPU Mandelbrot view");
+                Component listener = mandelbrot.GetComponent(listenerType);
+                Assert.IsNotNull(listener, "export of the CPU Mandelbrot view");
                 SetField(Rp(mandelbrot), "parallel", true);
                 SetField(mandelbrot, "buddhabrotMaxSeconds", 300f);
                 SetView(mandelbrot, -0.5, 0.0, 2.0);
@@ -841,8 +829,10 @@ namespace YAFE.Compute.Tests {
                 KernelParams screen = Params(mandelbrot);
 
                 // Screen: the file is the orbit image of the texture.
+                const string saveRow = "button:Save Mandelbrot Button";
+                yield return AppScene.WaitShellRow(AppScene.Cpu2D, saveRow, r => { });
                 Assert.IsTrue((bool)select.Invoke(null, new object[] { "screen" }));
-                Call(listener, "OnClick");
+                AppScene.Click(AppScene.Cpu2D, saveRow);
                 yield return WaitUntil(() => files.Count >= 1, 10f, "no Screen export");
                 var decoded = new Texture2D(2, 2);
                 Assert.IsTrue(decoded.LoadImage(files[0].Value), "the Screen file decodes");
@@ -852,8 +842,9 @@ namespace YAFE.Compute.Tests {
                 // 1080p: a new accumulation at 1920x1080, with the view's noise target and its time limit (60 s here).
                 SetField(mandelbrot, "buddhabrotMaxSeconds", 60f);
                 Assert.IsTrue((bool)select.Invoke(null, new object[] { "1080p" }));
+                yield return null;
                 float t0 = Time.realtimeSinceStartup;
-                Call(listener, "OnClick");
+                AppScene.Click(AppScene.Cpu2D, saveRow);
                 Assert.IsTrue((bool)busy.GetValue(null), "the 1080p export did not start");
                 yield return WaitUntil(() => files.Count >= 2 && !(bool)busy.GetValue(null), 300f, "no 1080p export");
                 float exportSeconds = Time.realtimeSinceStartup - t0;
@@ -891,7 +882,8 @@ namespace YAFE.Compute.Tests {
 
                 // 8K: above the size limit, the file is the orbit image of the screen at its own size.
                 Assert.IsTrue((bool)select.Invoke(null, new object[] { "8k" }));
-                Call(listener, "OnClick");
+                yield return null;
+                AppScene.Click(AppScene.Cpu2D, saveRow);
                 yield return WaitUntil(() => files.Count >= 3 && !(bool)busy.GetValue(null), 60f, "no 8K export");
                 object fallback = orbitExport.GetProperty("LastScreen").GetValue(null);
                 Assert.IsNotNull(fallback, "8K did not use the screen image");

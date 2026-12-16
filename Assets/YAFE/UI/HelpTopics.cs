@@ -25,8 +25,6 @@ namespace YAFE.UI {
     // Touch screens get the touch gestures first; keyboard and mouse follow (a touch laptop has both).
     public static class HelpTopics {
 
-        public const string CloseNote = "Tap or click anywhere to close.";
-
         public static List<HelpSection> Sections(YafePage page, bool touch) {
             var list = new List<HelpSection>();
             if (touch) list.Add(Touch(page, true));

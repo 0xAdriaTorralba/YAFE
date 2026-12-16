@@ -92,7 +92,8 @@ namespace YAFE.UI {
 
         // The 3D page has one RaymarchController per camera ("Mandelbulb Camera" and the inactive
         // "Mandelbulb Camera iOS"). The rows act on the one that renders now, the same one whose Fractal3D
-        // handles the H/O/F/C/V/[ ]/, . shortcuts, so they are resolved at every read and write.
+        // handles the H/O/F/C/V/[ ]/, . shortcuts, so they are resolved at every read and write. While the page is closed
+        // it is the one that renders when the page opens.
         public static RaymarchController ActiveRaymarch(Transform root) {
             RaymarchController fallback = null;
             var all = root != null ? root.GetComponentsInChildren<RaymarchController>(true)
@@ -100,7 +101,7 @@ namespace YAFE.UI {
             foreach (var c in all) {
                 if (c == null) continue;
                 if (c.isActiveAndEnabled) return c;
-                if (fallback == null) fallback = c;
+                if (fallback == null || (c.gameObject.activeSelf && !fallback.gameObject.activeSelf)) fallback = c;
             }
             return fallback;
         }

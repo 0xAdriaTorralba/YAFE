@@ -9,7 +9,6 @@ using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
-using TMPro;
 using YAFE.GPU.TestShared;
 
 namespace YAFE.GPU.PlayModeTests {
@@ -220,28 +219,13 @@ namespace YAFE.GPU.PlayModeTests {
 
         const string Page2 = "Canvas/Page Area/Page 2 - 2D Fractals GPU";
 
-        /// The parameter listener lives on "Preferences Area", inactive until the user opens the
-        /// settings panel; its Start fills the dropdowns. Open it like the user does.
-        static IEnumerator OpenPreferences() {
-            GameObject prefs = FindPath(Page2 + "/Page Area/Preferences Area");
-            Assert.IsNotNull(prefs, "Preferences Area");
-            prefs.SetActive(true);
-            yield return Frames(5);
-            Assert.IsNotNull(prefs.GetComponent("FractalParametersListenerGPU"), "listener on Preferences Area");
-        }
+        const string FamilyRow = "dropdown:Family Dropdown";
+        const string AlgorithmRow = "dropdown:Rendering Algorithm Dropdown";
+        const string DegreeRow = "slider:Degree Slider";
 
-        static T Tagged<T>(string tag) where T : Component {
-            foreach (T c in FindPath(Page2).GetComponentsInChildren<T>(true)) {
-                if (c.CompareTag(tag)) return c;
-            }
-            Assert.Fail("no " + typeof(T).Name + " tagged " + tag + " under " + Page2);
-            return null;
-        }
-
-        static void Select(TMP_Dropdown dropdown, string caption) {
-            int index = dropdown.options.FindIndex(o => o.text == caption);
-            Assert.GreaterOrEqual(index, 0, caption + " not in dropdown " + dropdown.name);
-            dropdown.value = index;   // fires onValueChanged like a user choice
+        /// Waits for the option rows of the 2D GPU page.
+        static IEnumerator WaitOptions() {
+            yield return AppScene.WaitShellRow(AppScene.Gpu2D, FamilyRow, r => { });
         }
 
         static Fractal2DSettings SettingsOf(GameObject go, string component) {
@@ -292,9 +276,9 @@ namespace YAFE.GPU.PlayModeTests {
             yield return Frames(5);
             AppScene.SelectPage(2);
             yield return Frames(30);
-            yield return OpenPreferences();
+            yield return WaitOptions();
 
-            Select(Tagged<TMP_Dropdown>("DropdownFamily"), "Burning Ship");
+            AppScene.Choose(AppScene.Gpu2D, FamilyRow, "Burning Ship");
             GameObject mandel = FindPath(Page2 + "/Fractal Mandelbrot");
             // A view with structure everywhere (the default view is mostly the black inside).
             Component move = mandel.GetComponent("CameraMovementController");
@@ -362,21 +346,20 @@ namespace YAFE.GPU.PlayModeTests {
             yield return Frames(5);
             AppScene.SelectPage(2);
             yield return Frames(30);
-            yield return OpenPreferences();
+            yield return WaitOptions();
 
-            Select(Tagged<TMP_Dropdown>("DropdownFamily"), "Burning Ship");
+            AppScene.Choose(AppScene.Gpu2D, FamilyRow, "Burning Ship");
             yield return Frames(3);
-            Slider degree = Tagged<Slider>("SliderDegree");
-            degree.value = 5;
+            AppScene.MoveSlider(AppScene.Gpu2D, DegreeRow, 5f);
             yield return Frames(3);
             GameObject mandel = FindPath(Page2 + "/Fractal Mandelbrot");
             Assert.AreEqual(5, SettingsOf(mandel, "MandelbrotGPU").degree, "precondition");
 
-            Select(Tagged<TMP_Dropdown>("DropdownAlgorithm"), FractalCatalog.AlgorithmHenriksen);
+            AppScene.Choose(AppScene.Gpu2D, AlgorithmRow, FractalCatalog.AlgorithmHenriksen);
             yield return Frames(3);
             Assert.AreEqual(5, SettingsOf(mandel, "MandelbrotGPU").degree, "Mandelbrot degree after rejected Henriksen");
             Assert.AreEqual(5, SettingsOf(FindPath(Page2 + "/Fractal Julia"), "JuliaGPU").degree, "Julia degree");
-            Assert.AreEqual(5, (int)degree.value, "slider");
+            Assert.AreEqual(5, (int)AppScene.SliderValue(AppScene.Gpu2D, DegreeRow), "slider");
             Assert.IsFalse(SettingsOf(mandel, "MandelbrotGPU").henriksen);
         }
 
@@ -428,26 +411,27 @@ namespace YAFE.GPU.PlayModeTests {
             Assert.AreEqual(InsideMode.Orbit, SettingsOf(mandel, "MandelbrotGPU").inside, "inside colouring");
         }
 
-        // W6: the shell slider follows the degree range that the family sets on the original slider.
+        // W6: the shell slider follows the degree range of the family.
         [UnityTest]
         public IEnumerator ShellOptions_DegreeRangeFollowsFamily() {
             SceneManager.LoadScene(SceneName);
             yield return Frames(5);
             AppScene.SelectPage(AppScene.Gpu2D);
             yield return Frames(40);
-            yield return OpenPreferences();
+            yield return WaitOptions();
             object row = null;
-            yield return AppScene.WaitShellRow(AppScene.Gpu2D, "slider:Degree Slider", r => row = r);
-            Slider original = Tagged<Slider>("SliderDegree");
+            yield return AppScene.WaitShellRow(AppScene.Gpu2D, DegreeRow, r => row = r);
+            GameObject mandel = FindPath(Page2 + "/Fractal Mandelbrot");
             var getMin = AppScene.RowField<Func<float>>(row, "getMin");
             var getMax = AppScene.RowField<Func<float>>(row, "getMax");
             var get = AppScene.RowField<Func<float>>(row, "get");
             foreach (string family in new[] { "Newton", "Phoenix", "Polynomial" }) {
-                Select(Tagged<TMP_Dropdown>("DropdownFamily"), family);
+                AppScene.Choose(AppScene.Gpu2D, FamilyRow, family);
                 yield return Frames(3);
-                Assert.AreEqual(original.minValue, getMin(), 1e-4f, family + " min");
-                Assert.AreEqual(original.maxValue, getMax(), 1e-4f, family + " max");
-                Assert.AreEqual(original.value, get(), 1e-4f, family + " value");
+                Family2D definition = FractalCatalog.FindFamily(family);
+                Assert.AreEqual(definition.MinDegree, getMin(), 1e-4f, family + " min");
+                Assert.AreEqual(definition.MaxDegree, getMax(), 1e-4f, family + " max");
+                Assert.AreEqual(SettingsOf(mandel, "MandelbrotGPU").degree, get(), 1e-4f, family + " value");
                 if (family == "Newton") Assert.AreEqual(3f, getMin(), 1e-4f, "Newton starts at degree 3");
                 if (family == "Phoenix") Assert.AreEqual(2f, getMax(), 1e-4f, "Phoenix has degree 2 only");
             }

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
-using TMPro;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -702,10 +701,9 @@ namespace YAFE.UI.Toolkit {
             if (page == YafePage.Welcome) return;
             var root3 = layout.GetPage(page);
             string fpsText = "";
-            var fpsT = root3 != null ? root3.Find("FPS") : null;
-            if (fpsT != null) {
-                var t = fpsT.GetComponent<TextMeshProUGUI>();
-                float f = t != null ? StatusText.ParseFps(t.text) : 0f;
+            var fps = root3 != null ? root3.GetComponent<FPSDisplay>() : null;
+            if (fps != null) {
+                float f = fps.FramesPerSecond;
                 if (f > 0f) fpsText = f.ToString(f >= 10f ? "0" : "0.0", CultureInfo.InvariantCulture) + " fps";
             }
             if (page == YafePage.Gpu3D) {
@@ -724,9 +722,8 @@ namespace YAFE.UI.Toolkit {
             if (page == YafePage.Cpu2D) {
                 string algorithm = OptionText("dropdown:Rendering Algorithm Dropdown");
                 string state = CpuState(root3, julia);
-                var par = root3 != null ? OptionsPanelBindings.FindDeep(root3, "Parallel Toggle") : null;
-                var tg = par != null ? par.GetComponent<UnityEngine.UI.Toggle>() : null;
-                string backend = StatusText.CpuBackend(tg == null || tg.isOn, YAFE.Compute.WebWorkerRenderer.IsAvailable ? YAFE.Compute.WebWorkerRenderer.WorkerCount : 0);
+                var cpu = PageOptions.For2D(root3) as CpuOptions;
+                string backend = StatusText.CpuBackend(cpu == null || cpu.Parallel.On, YAFE.Compute.WebWorkerRenderer.IsAvailable ? YAFE.Compute.WebWorkerRenderer.WorkerCount : 0);
                 var orbit = OrbitView(root3, julia);
                 if (orbit != null) {
                     // Orbit image (mockup iphone15-c): "Buddhabrot · 45.8 M samples"; full: + iterations, backend, state.
@@ -756,10 +753,10 @@ namespace YAFE.UI.Toolkit {
 
         static string CpuState(Transform root, bool julia) {
             if (root == null) return "";
-            var t = root.Find(julia ? "Utilities Julia/Progress Bar Mandelbrot/Percentage" : "Utilities Mandelbrot/Progress Bar Mandelbrot/Percentage");
-            var text = t != null ? t.GetComponent<TextMeshProUGUI>() : null;
-            int p = text != null ? StatusText.ParsePercent(text.text) : -1;
-            return p < 0 ? "" : p >= 100 ? "done" : p.ToString(CultureInfo.InvariantCulture) + " %";
+            FractalCPU view = julia ? root.GetComponentInChildren<JuliaCPU>() : root.GetComponentInChildren<MandelbrotCPU>();
+            if (view == null || view.RenderSerial == 0) return "";   // nothing drawn yet
+            int p = Mathf.Clamp((int)(view.GetProgress() * 100f), 0, 100);
+            return p >= 100 ? "done" : p.ToString(CultureInfo.InvariantCulture) + " %";
         }
 
         string OptionText(string id) {

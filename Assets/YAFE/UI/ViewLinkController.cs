@@ -1,11 +1,7 @@
 using System;
 using System.Collections;
-using System.Linq;
-using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
-using UnityEngine.UI;
 
 namespace YAFE.UI {
 
@@ -16,8 +12,8 @@ namespace YAFE.UI {
     //    so the address bar always holds a link to the current view.
     //  - A link pasted into the address bar of the open page is applied at once (hashchange).
     //  - "Copy link to this view" in the options panel shares or copies the link.
-    // The options are set through the original page controls (dropdowns and sliders), the same way the options panel
-    // sets them, so the page listeners, the panel and RememberSettings stay in step.
+    // The options are set in the option model of the page (PageOptions), the same way the options panel sets them, so
+    // the page, the panel and RememberSettings stay in step.
     public class ViewLinkController : MonoBehaviour {
 
         public const string ObjectName = "YAFE View Link";
@@ -150,12 +146,12 @@ namespace YAFE.UI {
                 paletteNote = PaletteRuntime.PrepareLink(link);
             } catch (Exception e) { ok = false; Debug.LogWarning("[ViewLink] palette: " + e); }
             try {
-                ApplyDropdowns(link, root);
+                ApplyChoices(link, root);
             } catch (Exception e) { ok = false; Debug.LogWarning("[ViewLink] options: " + e); }
-            yield return null; // the GPU family changes the degree range
+            yield return null;
             try {
-                ApplySliders(link, root);
-            } catch (Exception e) { ok = false; Debug.LogWarning("[ViewLink] sliders: " + e); }
+                ApplyNumbers(link, root);
+            } catch (Exception e) { ok = false; Debug.LogWarning("[ViewLink] numbers: " + e); }
             yield return null;
             try {
                 if (page == YafePage.Cpu2D) ApplyCpuViews(link);
@@ -184,52 +180,41 @@ namespace YAFE.UI {
             if (tab >= 1 && tab <= 3) PageSwitcher.SelectPage((YafePage)tab);
         }
 
-        static void ApplyDropdowns(ViewLinkState s, Transform root) {
+        static void ApplyChoices(ViewLinkState s, Transform root) {
             if (s.Is2D) {
-                SetDropdown(root, "Family Dropdown", s.family);
-                SetDropdown(root, "Rendering Algorithm Dropdown", s.algorithm);
-                SetDropdown(root, "Colormap Dropdown", s.colormap);
+                var o = PageOptions.For2D(root);
+                if (o == null) return;
+                Choose(o.Family, "family", s.family);
+                Choose(o.Algorithm, "algorithm", s.algorithm);
+                Choose(o.Colormap, "colormap", s.colormap);
             } else {
-                SetDropdown(root, "Type Dropdown", s.type3D);
+                var o = PageOptions.For3D(root);
+                if (o != null) Choose(o.Type, "type", s.type3D);
             }
         }
 
-        static void ApplySliders(ViewLinkState s, Transform root) {
-            Slider changed = null;
+        static void Choose(ChoiceParameter p, string what, string name) {
+            if (string.IsNullOrEmpty(name)) return;
+            if (!p.Select(name)) Debug.LogWarning("[ViewLink] no " + what + " '" + name + "' on this page");
+        }
+
+        static void ApplyNumbers(ViewLinkState s, Transform root) {
             if (s.Is2D) {
-                changed = SetSlider(root, "Max Iterations Slider", s.iterations) ?? changed;
-                changed = SetSlider(root, "Threshold Slider", s.threshold) ?? changed;
-                changed = SetSlider(root, "Degree Slider", s.degree) ?? changed;
+                var o = PageOptions.For2D(root);
+                if (o != null) SetNumbers((o.Iterations, s.iterations), (o.Threshold, s.threshold), (o.Degree, s.degree));
             } else {
-                changed = SetSlider(root, "Max Iters Slider", s.iterations) ?? changed;
-                changed = SetSlider(root, "Degree Slider", s.degree) ?? changed;
+                var o = PageOptions.For3D(root);
+                if (o != null) SetNumbers((o.Iterations, s.iterations), (o.Power, s.degree));
             }
-            // The CPU page redraws when a slider is released (EventTrigger on the original slider).
-            var trigger = changed != null ? changed.GetComponent<EventTrigger>() : null;
-            if (trigger != null && EventSystem.current != null) trigger.OnPointerUp(new PointerEventData(EventSystem.current));
         }
 
-        static void SetDropdown(Transform root, string name, string text) {
-            if (string.IsNullOrEmpty(text)) return;
-            var d = Find<TMP_Dropdown>(root, name);
-            if (d == null) return;
-            int index = d.options.FindIndex(o => o.text == text);
-            if (index < 0) {
-                Debug.LogWarning("[ViewLink] " + name + " has no option '" + text + "'");
-                return;
+        // One release after all changes: the CPU page draws its views again on a release, and once is enough.
+        static void SetNumbers(params (NumberParameter parameter, int? value)[] numbers) {
+            NumberParameter changed = null;
+            foreach (var n in numbers) {
+                if (n.value.HasValue && n.parameter.Set(n.value.Value)) changed = n.parameter;
             }
-            if (index != d.value) d.value = index; // runs the page listener
-        }
-
-        // Returns the slider when its value changed.
-        static Slider SetSlider(Transform root, string name, int? value) {
-            if (!value.HasValue) return null;
-            var s = Find<Slider>(root, name);
-            if (s == null) return null;
-            float v = Mathf.Clamp(value.Value, s.minValue, s.maxValue);
-            if (Mathf.Approximately(v, s.value)) return null;
-            s.value = v; // runs the page listener
-            return s;
+            changed?.Release();
         }
 
         static void ApplyCpuViews(ViewLinkState s) {
@@ -272,8 +257,7 @@ namespace YAFE.UI {
             if (s.position == null || s.rotation == null) return;
             var cam = Camera3D(root);
             if (cam == null) return;
-            var toggle = Find<Toggle>(root, "Automatic Cam Toggle");
-            if (toggle != null && toggle.isOn) toggle.isOn = false;
+            PageOptions.For3D(root)?.Rotation.Set(false);
             cam.SetAutomaticRotation(false);
             cam.ResetTo(new Vector3(s.position[0], s.position[1], s.position[2]),
                         new Quaternion(s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3]));
@@ -302,20 +286,24 @@ namespace YAFE.UI {
             var root = layout.GetPage(page);
             var s = new ViewLinkState { page = (int)page };
             if (s.Is2D) {
-                s.family = Caption(root, "Family Dropdown");
-                s.algorithm = Caption(root, "Rendering Algorithm Dropdown");
-                s.colormap = Caption(root, "Colormap Dropdown");
+                var o = PageOptions.For2D(root);
+                if (o == null) return null;
+                s.family = o.Family.Selected;
+                s.algorithm = o.Algorithm.Selected;
+                s.colormap = o.Colormap.Selected;
                 s.palette = PaletteRuntime.LinkCodeFor(s.colormap); // null for a built-in colormap
-                s.iterations = SliderValue(root, "Max Iterations Slider");
-                s.threshold = SliderValue(root, "Threshold Slider");
-                s.degree = SliderValue(root, "Degree Slider");
+                s.iterations = o.Iterations.Value;
+                s.threshold = o.Threshold.Value;
+                s.degree = o.Degree.Value;
                 var shell = YAFE.UI.Toolkit.ToolkitShell.Instance;
                 s.juliaView = shell != null && shell.JuliaShown;
                 if (page == YafePage.Cpu2D) ReadCpuViews(s); else ReadGpuViews(s);
             } else {
-                s.type3D = Caption(root, "Type Dropdown");
-                s.iterations = SliderValue(root, "Max Iters Slider");
-                s.degree = SliderValue(root, "Degree Slider");
+                var o = PageOptions.For3D(root);
+                if (o == null) return null;
+                s.type3D = o.Type.Selected;
+                s.iterations = o.Iterations.Value;
+                s.degree = o.Power.Value;
                 var cam = Camera3D(root);
                 if (cam != null) {
                     var p = cam.transform.position;
@@ -345,21 +333,6 @@ namespace YAFE.UI {
         }
 
         static float Round(float v, int digits) { return (float)Math.Round(v, digits); }
-
-        static string Caption(Transform root, string name) {
-            var d = Find<TMP_Dropdown>(root, name);
-            return d != null && d.value >= 0 && d.value < d.options.Count ? d.options[d.value].text : null;
-        }
-
-        static int? SliderValue(Transform root, string name) {
-            var s = Find<Slider>(root, name);
-            return s != null ? Mathf.RoundToInt(s.value) : (int?)null;
-        }
-
-        static T Find<T>(Transform root, string name) where T : Component {
-            var t = OptionsPanelBindings.FindDeep(root, name);
-            return t != null ? t.GetComponent<T>() : null;
-        }
 
         // ---- tracking and sharing ----
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
@@ -60,15 +61,20 @@ namespace YAFE.GPU.TestShared {
             return options;
         }
 
-        /// The descriptor (YAFE.UI.OptionDescriptor) of a row of the shell options, by id or by label, or null.
-        public static object ShellRow(int page, string idOrLabel) {
+        /// The descriptors (YAFE.UI.OptionDescriptor) of the shell options of the page, in their order.
+        public static IEnumerable<object> ShellRows(int page) {
             object options = ShellOptions(page);
-            if (options == null) return null;
+            if (options == null) yield break;
             const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-            var rows = (IEnumerable)options.GetType().GetField("rows", all).GetValue(options);
+            foreach (object row in (IEnumerable)options.GetType().GetField("rows", all).GetValue(options)) {
+                yield return row.GetType().GetField("d").GetValue(row);
+            }
+        }
+
+        /// The descriptor of a row of the shell options, by id or by label, or null.
+        public static object ShellRow(int page, string idOrLabel) {
             object byLabel = null;
-            foreach (object row in rows) {
-                object d = row.GetType().GetField("d").GetValue(row);
+            foreach (object d in ShellRows(page)) {
                 if ((string)d.GetType().GetField("id").GetValue(d) == idOrLabel) return d;
                 if (byLabel == null && (string)d.GetType().GetField("label").GetValue(d) == idOrLabel) byLabel = d;
             }
@@ -92,6 +98,63 @@ namespace YAFE.GPU.TestShared {
             FieldInfo f = row.GetType().GetField(name);
             Assert.IsNotNull(f, row.GetType().Name + "." + name);
             return (T)f.GetValue(row);
+        }
+
+        /// The row must exist: the shell builds the rows a few frames after the page opens (WaitShellRow).
+        static object RequiredRow(int page, string id) {
+            object row = ShellRow(page, id);
+            Assert.IsNotNull(row, "shell options row '" + id + "' on page " + page);
+            return row;
+        }
+
+        static IList<string> Choices(object row) {
+            return RowField<Func<IList<string>>>(row, "options")();
+        }
+
+        /// The selected choice of a dropdown row.
+        public static string Choice(int page, string id) {
+            object row = RequiredRow(page, id);
+            return Choices(row)[RowField<Func<int>>(row, "get")()];
+        }
+
+        /// Selects a choice of a dropdown row, as the user does.
+        public static void Choose(int page, string id, string choice) {
+            object row = RequiredRow(page, id);
+            int index = Choices(row).IndexOf(choice);
+            Assert.GreaterOrEqual(index, 0, choice + " is not a choice of " + id);
+            RowField<Action<int>>(row, "set")(index);
+        }
+
+        /// The value of a slider row.
+        public static float SliderValue(int page, string id) {
+            return RowField<Func<float>>(RequiredRow(page, id), "get")();
+        }
+
+        /// Moves a slider row, as a drag does. The release of the slider is Release.
+        public static void MoveSlider(int page, string id, float value) {
+            RowField<Action<float>>(RequiredRow(page, id), "set")(value);
+        }
+
+        public static void Release(int page, string id) {
+            RowField<Action>(RequiredRow(page, id), "commit")?.Invoke();
+        }
+
+        public static bool IsOn(int page, string id) {
+            return RowField<Func<bool>>(RequiredRow(page, id), "get")();
+        }
+
+        public static void Switch(int page, string id, bool on) {
+            RowField<Action<bool>>(RequiredRow(page, id), "set")(on);
+        }
+
+        public static void Click(int page, string id) {
+            RowField<Action>(RequiredRow(page, id), "click")();
+        }
+
+        /// True when the shell shows the row.
+        public static bool IsShown(int page, string id) {
+            var visible = RowField<Func<bool>>(RequiredRow(page, id), "visible");
+            return visible == null || visible();
         }
 
         /// The root of a page ("Page 1 - 2D Fractals CPU", ...), active or not.

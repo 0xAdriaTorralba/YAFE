@@ -98,7 +98,7 @@ namespace YAFE.Input {
         // Same limits as CameraMovementController.Clamp (zoom MinZoom..MaxZoomNow = half size MinZoom/2..MaxZoomNow/2;
         // centre +-2). Without a crop MaxZoomNow is 4.5, so the half size goes up to 2.25.
         public ViewWindow ClampWindow(ViewWindow w) {
-            return GestureMath.ClampWindow(w, 0.5 * camera.MinZoom, 0.5 * camera.MaxZoomNow, 2.0);
+            return GestureMath.ClampWindow(w, 0.5 * CameraMovementController.MinZoom, 0.5 * camera.MaxZoomNow, 2.0);
         }
         public bool RenderFinished { get { return true; } }
         public Texture CurrentTexture { get { return null; } }
@@ -549,7 +549,6 @@ namespace YAFE.Input {
         private bool leftDown, leftPanning;
         private float leftDownTime, leftTravel;
         private Vector2 leftDownPos, leftLastPos, leftPanFrom;
-        public bool IsLeftPanning { get { return leftPanning; } }
 
         // A click moves at most this many pixels (6 at 96 dpi).
         static float MouseSlop { get { return 6f * Mathf.Max(1f, Screen.dpi / 96f); } }

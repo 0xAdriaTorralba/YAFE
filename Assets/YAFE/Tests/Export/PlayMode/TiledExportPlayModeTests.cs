@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using NUnit.Framework;
-using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
@@ -18,7 +17,7 @@ namespace YAFE.Export.PlayModeTests {
     /// Tiled export in Play Mode:
     ///   * a tiled render equals a one-pass render of the same image (2D GPU with and without deep zoom, 2D CPU, 3D);
     ///   * an export shows the on-screen view (same centre, zoom, colours; the screen view sits in the middle);
-    ///   * the export buttons of the three pages save a file of the chosen size and format (ExportPipeline.TestSink).
+    ///   * the export rows of the three pages save a file of the chosen size and format (ExportPipeline.TestSink).
     /// The scene scripts live in Assembly-CSharp, which an asmdef cannot reference: the test reaches them by name.
     /// Images go to $YAFE_EXPORT_TEST_OUT, else -yafeOut, else <project>/Temp/YAFE-PlayMode.
     public class TiledExportPlayModeTests {
@@ -26,6 +25,11 @@ namespace YAFE.Export.PlayModeTests {
         const string SceneName = "FractalsUIScene";
         const string Page1 = "Canvas/Page Area/Page 1 - 2D Fractals CPU";
         const string Page2 = "Canvas/Page Area/Page 2 - 2D Fractals GPU";
+        const string Viewer3D = "Canvas/Page Area/Page 3 - 3D Fractals GPU/Mandelbulb Scene Viewer";
+
+        // Option rows of the shell.
+        const string SaveMandelbrot = "button:Save Mandelbrot Button";
+        const string FormatMandelbrot = "dropdown:Format Mandelbrot Dropdown";
 
         // A pixel "differs a lot" above this many levels (of 255) in one channel.
         const int LargeDiff = 24;
@@ -100,22 +104,10 @@ namespace YAFE.Export.PlayModeTests {
         static Component Listener(string path, string type) {
             GameObject go = FindPath(path);
             Assert.IsNotNull(go, path);
-            Assert.IsTrue(go.activeInHierarchy, path + " must be active (its Awake and Start set it up)");
+            Assert.IsTrue(go.activeInHierarchy, path + " must be active (its Awake sets it up)");
             Component c = go.GetComponent(type);
             Assert.IsNotNull(c, type + " on " + path);
             return c;
-        }
-
-        static Component Listener3D() {
-            foreach (Button b in UnityEngine.Object.FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-                Component c = b.GetComponent("ExportListener3DScene");
-                if (c != null && b.gameObject.scene.IsValid()) {
-                    Assert.IsTrue(b.gameObject.activeInHierarchy, "3D Save Button must be active");
-                    return c;
-                }
-            }
-            Assert.Fail("no ExportListener3DScene in the scene");
-            return null;
         }
 
         /// ExportListener.CreateRenderer (instance) or ExportListener3DScene.CreateRenderer (static).
@@ -501,7 +493,7 @@ namespace YAFE.Export.PlayModeTests {
 
             // Same frame: the button's own renderer, 16:9.
             const int W = 1280, H = 720;
-            var renderer = (GpuFractalTiles)CreateRenderer(Listener(Page2 + "/Save Mandelbrot Button", "ExportListener"), W, H, 0);
+            var renderer = (GpuFractalTiles)CreateRenderer(Listener(Page2 + "/Fractal Mandelbrot", "ExportListener"), W, H, 0);
             Assert.AreEqual(forceDeepZoom ? DeepZoomMode.On : DeepZoomMode.Off, renderer.Settings.deepZoom, "export shader path");
             byte[] rgb = RenderNow(renderer);
             // "Contain": the screen view sits in the middle of the export.
@@ -538,7 +530,7 @@ namespace YAFE.Export.PlayModeTests {
             Texture2D tex = Field<Texture2D>(Field<object>(fractal, "rp"), "tex2D");
             Color32[] screen = tex.GetPixels32();
             int W = tex.width, H = tex.height;
-            Component listener = Listener(Page1 + "/Save Mandelbrot Button", "ExportListener");
+            Component listener = Listener(Page1 + "/Fractal Mandelbrot", "ExportListener");
 
             // Screen size, automatic bands: the same kernel parameters, so the same pixels.
             var whole = new byte[ExportGeometry.RgbBytes(W, H)];
@@ -573,10 +565,11 @@ namespace YAFE.Export.PlayModeTests {
             GpuTestGuard.RequireGraphicsDevice();
             yield return OpenPage(2, 30);
             var files = CaptureFiles();
-            Button button = Listener(Page2 + "/Save Mandelbrot Button", "ExportListener").GetComponent<Button>();
+            yield return AppScene.WaitShellRow(AppScene.Gpu2D, SaveMandelbrot, r => { });
 
             ExportSelection.Selected = ExportPresets.Screen;
-            button.onClick.Invoke();
+            yield return null;   // the button follows the state of the view in its Update
+            AppScene.Click(AppScene.Gpu2D, SaveMandelbrot);
             float start = Time.realtimeSinceStartup;
             while (files.Count == 0 && Time.realtimeSinceStartup - start < 10f) yield return null;
             Assert.AreEqual(1, files.Count, "Screen export");
@@ -585,7 +578,8 @@ namespace YAFE.Export.PlayModeTests {
             Assert.Greater(DistinctColours(shot), 20, "Screen export has content");
 
             Assert.IsTrue(ExportSelection.Select("1080p"));
-            button.onClick.Invoke();
+            yield return null;   // the button follows the state of the view in its Update
+            AppScene.Click(AppScene.Gpu2D, SaveMandelbrot);
             yield return WaitForExport(120f);
             Assert.AreEqual(2, files.Count, "1080p export; last: " + ExportPipeline.Last);
             Assert.AreEqual("MandelbrotImage_1920x1080_1.png", files[1].Key);
@@ -605,16 +599,13 @@ namespace YAFE.Export.PlayModeTests {
             GameObject go = FindPath(Page1 + "/Fractal Mandelbrot");
             Assert.IsNotNull(go, "CPU Fractal Mandelbrot");
             yield return WaitCpuFinished(go.GetComponent("MandelbrotCPU"), 120f);
-            GameObject formatGo = FindPath(Page1 + "/Format Mandelbrot Dropdown");
-            Assert.IsNotNull(formatGo, "Format Mandelbrot Dropdown");
-            TMP_Dropdown format = formatGo.GetComponent<TMP_Dropdown>();
-            int jpg = format.options.FindIndex(o => o.text == "JPG");
-            Assert.GreaterOrEqual(jpg, 0, "JPG option");
-            format.value = jpg;
+            yield return AppScene.WaitShellRow(AppScene.Cpu2D, FormatMandelbrot, r => { });
+            AppScene.Choose(AppScene.Cpu2D, FormatMandelbrot, "JPG");
 
             var files = CaptureFiles();
             Assert.IsTrue(ExportSelection.Select("1080p"));
-            Listener(Page1 + "/Save Mandelbrot Button", "ExportListener").GetComponent<Button>().onClick.Invoke();
+            yield return null;   // the button follows the state of the view in its Update
+            AppScene.Click(AppScene.Cpu2D, SaveMandelbrot);
             yield return WaitForExport(180f);
             Assert.AreEqual(1, files.Count, "one file; last: " + ExportPipeline.Last);
             Assert.AreEqual("MandelbrotImage_1920x1080_0.jpg", files[0].Key);
@@ -638,18 +629,17 @@ namespace YAFE.Export.PlayModeTests {
             GameObject go = FindPath(Page1 + "/Fractal Mandelbrot");
             Assert.IsNotNull(go, "CPU Fractal Mandelbrot");
             yield return WaitCpuFinished(go.GetComponent("MandelbrotCPU"), 120f);
-            TMP_Dropdown format = FindPath(Page1 + "/Format Mandelbrot Dropdown").GetComponent<TMP_Dropdown>();
-            int png = format.options.FindIndex(o => o.text == "PNG");
-            Assert.GreaterOrEqual(png, 0, "PNG option");
-            format.value = png;
-            Button button = Listener(Page1 + "/Save Mandelbrot Button", "ExportListener").GetComponent<Button>();
+            yield return AppScene.WaitShellRow(AppScene.Cpu2D, FormatMandelbrot, r => { });
+            AppScene.Choose(AppScene.Cpu2D, FormatMandelbrot, "PNG");
+            Component listener = Listener(Page1 + "/Fractal Mandelbrot", "ExportListener");
 
             var files = CaptureFiles();
             Assert.IsTrue(ExportSelection.Select("4k"));
-            button.onClick.Invoke();
+            yield return null;   // the button follows the state of the view in its Update
+            AppScene.Click(AppScene.Cpu2D, SaveMandelbrot);
             Assert.IsTrue(ExportPipeline.Busy, "the 4K export runs; last: " + ExportPipeline.Last);
             AppScene.SelectPage(AppScene.Gpu2D);
-            Assert.IsFalse(button.gameObject.activeInHierarchy, "the CPU page closed during the export");
+            Assert.IsFalse(listener.gameObject.activeInHierarchy, "the CPU page closed during the export");
             Assert.IsTrue(ExportPipeline.Busy, "the export still runs after the page switch");
 
             yield return WaitForExport(240f);
@@ -663,14 +653,15 @@ namespace YAFE.Export.PlayModeTests {
             Debug.Log("[TiledExportPlayModeTests] CPU 4K across a page switch: " + ExportPipeline.Last);
 
             // The CPU button counted its file (ExportRequest.Done ran while its page was closed).
-            Component listener = button.GetComponent("ExportListener");
             FieldInfo counted = listener.GetType().GetField("countMandelbrot", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.IsNotNull(counted, "ExportListener.countMandelbrot");
             Assert.AreEqual(1, (int)counted.GetValue(listener), "the CPU export was counted");
 
             // The next export starts: the GPU page, open now, exports at 1080p.
             Assert.IsTrue(ExportSelection.Select("1080p"));
-            Listener(Page2 + "/Save Mandelbrot Button", "ExportListener").GetComponent<Button>().onClick.Invoke();
+            yield return AppScene.WaitShellRow(AppScene.Gpu2D, SaveMandelbrot, r => { });
+            yield return null;   // the button follows the state of the view in its Update
+            AppScene.Click(AppScene.Gpu2D, SaveMandelbrot);
             yield return WaitForExport(120f);
             Assert.AreEqual(2, files.Count, "second file; last: " + ExportPipeline.Last);
             Assert.AreEqual("MandelbrotImage_1920x1080_0.png", files[1].Key);
@@ -699,12 +690,9 @@ namespace YAFE.Export.PlayModeTests {
         /// The 3D page with a still camera at full resolution (no automatic rotation, no adaptive quality).
         static IEnumerator Open3DStill() {
             yield return OpenPage(3, 60);
-            Toggle rotation = null;
-            foreach (Toggle t in UnityEngine.Object.FindObjectsByType<Toggle>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
-                if (t.name == "Automatic Cam Toggle" && t.gameObject.scene.IsValid()) rotation = t;
-            }
-            Assert.IsNotNull(rotation, "Automatic Cam Toggle");
-            rotation.isOn = false;
+            const string rotation = "toggle:Automatic Cam Toggle";
+            yield return AppScene.WaitShellRow(AppScene.Gpu3D, rotation, r => { });
+            AppScene.Switch(AppScene.Gpu3D, rotation, false);
             Component raymarch = ActiveRaymarch();
             raymarch.GetType().GetField("adaptiveQuality").SetValue(raymarch, false);
             yield return Frames(10);
@@ -714,7 +702,7 @@ namespace YAFE.Export.PlayModeTests {
         public IEnumerator Gpu3D_TiledExport_MatchesOnePass_AndTheScreen() {
             GpuTestGuard.RequireGraphicsDevice();
             yield return Open3DStill();
-            Component listener = Listener3D();
+            Component listener = Listener(Viewer3D, "ExportListener3DScene");
 
             // Tiles vs one pass, same frozen camera.
             const int W = 320, H = 180;
@@ -817,7 +805,8 @@ namespace YAFE.Export.PlayModeTests {
             yield return Open3DStill();
             var files = CaptureFiles();
             Assert.IsTrue(ExportSelection.Select("1080p"));
-            Listener3D().GetComponent<Button>().onClick.Invoke();
+            yield return null;   // the button follows the state of the view in its Update
+            AppScene.Click(AppScene.Gpu3D, "button:Save Button");
             yield return WaitForExport(180f);
             Assert.AreEqual(1, files.Count, "one file; last: " + ExportPipeline.Last);
             Assert.AreEqual("Fractal3D_1920x1080_0.png", files[0].Key);

@@ -1,35 +1,35 @@
 ﻿using System;
 using System.Collections;
 using System.IO;
-using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using SFB;
 using YAFE.Export;
 
-/// Export button of the 2D pages ("Save Mandelbrot Button" / "Save Julia Button", on the CPU and the GPU page).
+/// Image export of a view of the 2D pages (on the object of the view). The export rows of the shell start it.
 /// The "Export resolution" row (YAFE.Export.ExportSelection) decides what is exported:
 ///   Screen      the on-screen image (GPU: the auxiliary camera's render texture; CPU: the sprite texture);
 ///   1080p .. 8K the current view rendered again at that size, in tiles (YAFE.Export), independent of the screen.
-/// The file format comes from the format dropdown of the same page (PNG or JPG).
-/// Browsers only allow downloads from a user gesture, so on WebGL the export starts on pointer-down.
-[RequireComponent(typeof(Button))]
-public class ExportListener : MonoBehaviour, IPointerDownHandler {
+[RequireComponent(typeof(Fractal))]
+public class ExportListener : MonoBehaviour {
 
-    public GameObject mandelbrotGPU, juliaGPU;
+    /// Browsers only allow downloads from a user gesture, so on WebGL the export starts on pointer-down.
+#if UNITY_WEBGL && !UNITY_EDITOR
+    public const bool StartsOnPointerDown = true;
+#else
+    public const bool StartsOnPointerDown = false;
+#endif
 
-    public GameObject GOfractal;
+    // GPU views: the camera and the quad that render the image of the Screen export. They are on only for that.
+    [SerializeField] private GameObject auxiliaryRenderer;
 
-    private Button button;
     private Fractal fractal;
-    private TMP_Dropdown formatDropdown;
     private int countMandelbrot = 0;
     private int countJulia = 0;
 
     /// An export of a 2D page finished and the file was saved (Screen and tiled sizes; also with ExportPipeline.TestSink).
-    /// The argument is the file name. The UI Toolkit shell plays its success feedback here ([43] M4.1). Other export
-    /// buttons (the 3D page) can tell it with ReportExported.
+    /// The argument is the file name. The UI Toolkit shell plays its success feedback here ([43] M4.1). The 3D page
+    /// tells it with ReportExported.
     public static event Action<string> Exported;
 
     public static void ReportExported(string fileName){
@@ -43,37 +43,17 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
     private string Prefix { get { return IsMandelbrot ? "MandelbrotImage_" : "JuliaImage_"; } }
     private int Count { get { return IsMandelbrot ? countMandelbrot : countJulia; } }
 
+    /// The view is complete and no export runs.
+    public bool Ready { get { return fractal.GetFinished() && !ExportPipeline.Busy; } }
+
     void Awake() {
-        button = GetComponent<Button>();
-        fractal = GOfractal.GetComponent<Fractal>();
-        formatDropdown = FindNearestDropdown(IsMandelbrot ? "Format Mandelbrot Dropdown" : "Format Julia Dropdown");
-    }
-
-    void Update(){
-        button.interactable = fractal.GetFinished() && !ExportPipeline.Busy;
-    }
-
-    /// The format dropdown of this button's page. Both 2D pages have dropdowns with the same names, so the search
-    /// starts at the button and goes up: the first ancestor that holds one is the page of the button.
-    private TMP_Dropdown FindNearestDropdown(string name){
-        for (Transform t = transform.parent; t != null; t = t.parent){
-            foreach (TMP_Dropdown d in t.GetComponentsInChildren<TMP_Dropdown>(true)){
-                if (d.name == name) return d;
-            }
-        }
-        GameObject go = GameObject.Find(name);
-        return go != null ? go.GetComponent<TMP_Dropdown>() : null;
-    }
-
-    private ExportFormat CurrentFormat(){
-        if (formatDropdown == null || formatDropdown.options.Count == 0) return ExportFormat.Png;
-        int i = Mathf.Clamp(formatDropdown.value, 0, formatDropdown.options.Count - 1);
-        return ExportEncoder.FromName(formatDropdown.options[i].text);
+        fractal = GetComponent<Fractal>();
+        if (auxiliaryRenderer != null) auxiliaryRenderer.SetActive(false);
     }
 
     // The log line of the page. An export can end on a page without a log line (3D page, home page): then the
     // message goes to the console only.
-    private static void Log(string message, string colour){
+    public static void Log(string message, string colour){
         try { LogsController.UpdateLogs(new string[] {message}, colour); }
         catch (Exception) { Debug.Log("[YAFE-Export] " + message + " (this page has no log line)"); }
     }
@@ -82,35 +62,22 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
         if (IsMandelbrot) countMandelbrot++; else countJulia++;
     }
 
-#if UNITY_WEBGL && !UNITY_EDITOR
-    // Browser downloads need a user gesture: the export starts on pointer-down.
-    public void OnPointerDown(PointerEventData eventData) {
-        OnClick();
-    }
-#else
-    public void OnPointerDown(PointerEventData eventData) { }
-
-    void Start() {
-        button.onClick.AddListener(OnClick);
-    }
-#endif
-
-    public void OnClick() {
+    public void Export(ExportFormat format) {
         if (ExportPipeline.Busy){
             Log("An export is already running.", ExportPipeline.ColorWarn);
             return;
         }
         ExportPreset preset = ExportSelection.Selected;
         if (preset.IsScreen){
-            StartCoroutine(ExportScreen());
+            StartCoroutine(ExportScreen(format));
         }else{
-            ExportTiled(preset);
+            ExportTiled(preset, format);
         }
     }
 
     // ---------------------------------------------------------------- Screen: the on-screen image
 
-    private static Texture2D TextureToTexture2D(Texture texture)
+    public static Texture2D TextureToTexture2D(Texture texture)
     {
         Texture2D texture2D = new Texture2D(texture.width, texture.height, TextureFormat.RGBA32, false);
         RenderTexture currentRT = RenderTexture.active;
@@ -126,20 +93,19 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
         return texture2D;
     }
 
-    private IEnumerator ExportScreen(){
+    private IEnumerator ExportScreen(ExportFormat format){
         Texture2D texture = null;
         bool temporary = false;
         if (fractal is FractalGPU){
             // The auxiliary camera renders the fractal quad into the RawImage's render texture.
-            GameObject aux = fractal is MandelbrotGPU ? mandelbrotGPU : juliaGPU;
-            if (aux != null) aux.SetActive(true);
+            if (auxiliaryRenderer != null) auxiliaryRenderer.SetActive(true);
             yield return new WaitForSeconds(0.1f);
             Texture source = fractal.GetComponent<RawImage>().texture;
             if (source != null){
                 texture = TextureToTexture2D(source);
                 temporary = true;
             }
-            if (aux != null) aux.SetActive(false);
+            if (auxiliaryRenderer != null) auxiliaryRenderer.SetActive(false);
         }
         if (fractal is FractalCPU){
             Image image = fractal.GetComponent<Image>();
@@ -149,7 +115,6 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
             Log("Cannot save! The image is not completed (yet).", ExportPipeline.ColorWarn);
             yield break;
         }
-        ExportFormat format = CurrentFormat();
         byte[] data = format == ExportFormat.Jpg ? texture.EncodeToJPG() : texture.EncodeToPNG();
         if (temporary) Destroy(texture);
         string name = Prefix + Count + ExportEncoder.Extension(format);
@@ -168,7 +133,7 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
         }
     }
 
-    private static bool SaveScreenFile(byte[] data, string name, ExportFormat format){
+    public static bool SaveScreenFile(byte[] data, string name, ExportFormat format){
 #if UNITY_WEBGL && !UNITY_EDITOR
         return WebDownload.Download(name, ExportEncoder.MimeType(format), data);
 #elif UNITY_ANDROID || UNITY_IOS
@@ -203,10 +168,9 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
 
     // ---------------------------------------------------------------- 1080p, 4K, 8K, 16K: tiled render
 
-    // The export runs on the pipeline's runner (ExportPipeline.Start), not on this button: the tab group deactivates
-    // this page when another page opens, and that would stop a coroutine of this button half-way.
-    private void ExportTiled(ExportPreset preset){
-        ExportFormat format = CurrentFormat();
+    // The export runs on the pipeline's runner (ExportPipeline.Start), not on this object: its page is
+    // deactivated when another page opens, and that would stop a coroutine of this object half-way.
+    private void ExportTiled(ExportPreset preset, ExportFormat format){
         // Create the renderer first: its size can differ from the preset (an orbit image above its size limit
         // exports the screen image), and the file name must give the real size.
         ITiledRenderer renderer = CreateRenderer(preset.Width, preset.Height);
@@ -215,31 +179,41 @@ public class ExportListener : MonoBehaviour, IPointerDownHandler {
             return;
         }
         string name = Prefix + renderer.Width + "x" + renderer.Height + "_" + Count + ExportEncoder.Extension(format);
-        Func<byte[], string, bool> save = null;
-#if UNITY_WEBGL && !UNITY_EDITOR
-        save = (data, n) => WebDownload.Download(n, ExportEncoder.MimeType(format), data);
-#elif UNITY_ANDROID || UNITY_IOS
-        save = SaveToPhotos;
-#else
-        if (ExportPipeline.TestSink == null){
-            // Ask for the file first: the render can take a while, and a closed dialog then costs nothing.
-            string path = StandaloneFileBrowser.SaveFilePanel("Save Image", "", name, ExportEncoder.Extension(format).Substring(1));
-            if (string.IsNullOrEmpty(path)){
-                renderer.Dispose();
-                Log("The image was not saved. (probably you closed the File Chooser).", ExportPipeline.ColorWarn);
-                return;
-            }
-            name = Path.GetFileName(path);
-            save = (data, n) => { File.WriteAllBytes(path, data); return true; };
+        Func<byte[], string, bool> save;
+        if (!ChooseTarget(ref name, format, out save)){
+            renderer.Dispose();
+            return;
         }
-#endif
         ExportPipeline.Start(new ExportRequest {
             Renderer = renderer, Format = format, FileName = name, Save = save, Log = Log,
             Done = result => { if (result.Succeeded){ CountExport(); ReportExported(result.FileName ?? name); } }
         });
     }
 
-    /// The tiled renderer of this button's fractal, from its current (on-screen) state. tileSize: GPU tile edge or
+    /// Where a tiled export goes: a browser download, Photos, or a file of the save dialog, which can change the name.
+    /// The dialog comes before the render: the render can take a while, and a closed dialog then costs nothing.
+    /// False when the user closed the dialog. save is null when a test takes the image (ExportPipeline.TestSink).
+    public static bool ChooseTarget(ref string name, ExportFormat format, out Func<byte[], string, bool> save){
+        save = null;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        save = (data, n) => WebDownload.Download(n, ExportEncoder.MimeType(format), data);
+#elif UNITY_ANDROID || UNITY_IOS
+        save = SaveToPhotos;
+#else
+        if (ExportPipeline.TestSink == null){
+            string path = StandaloneFileBrowser.SaveFilePanel("Save Image", "", name, ExportEncoder.Extension(format).Substring(1));
+            if (string.IsNullOrEmpty(path)){
+                Log("The image was not saved. (probably you closed the File Chooser).", ExportPipeline.ColorWarn);
+                return false;
+            }
+            name = Path.GetFileName(path);
+            save = (data, n) => { File.WriteAllBytes(path, data); return true; };
+        }
+#endif
+        return true;
+    }
+
+    /// The tiled renderer of this view, from its current (on-screen) state. tileSize: GPU tile edge or
     /// CPU band rows; 0 = automatic (tests pass small sizes to force many tiles).
     public ITiledRenderer CreateRenderer(int width, int height, int tileSize = 0){
         FractalGPU gpu = fractal as FractalGPU;

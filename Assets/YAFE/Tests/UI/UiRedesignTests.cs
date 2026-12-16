@@ -91,16 +91,6 @@ namespace YAFE.Tests.UI {
             Assert.AreEqual("Main thread", StatusText.CpuBackend(false, 10));
         }
 
-        [Test]
-        public void ParsersOfTheOriginalLabels() {
-            Assert.AreEqual(11f, StatusText.ParseFps("88.7 ms (11 FPS)"), 1e-4f);
-            Assert.AreEqual(0f, StatusText.ParseFps("no frame rate"));
-            Assert.AreEqual(64, StatusText.ParsePercent("64%"));
-            Assert.AreEqual(100, StatusText.ParsePercent("150"));
-            Assert.AreEqual(-1, StatusText.ParsePercent("abc"));
-            Assert.AreEqual(-1, StatusText.ParsePercent(""));
-        }
-
         // ---- Shortcuts ----
 
         [Test]

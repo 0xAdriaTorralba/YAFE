@@ -25,29 +25,6 @@ namespace YAFE.UI {
             return webWorkers > 0 ? "Web Workers ×" + webWorkers.ToString(CultureInfo.InvariantCulture) : "Multi-thread";
         }
 
-        // Frames per second from the FPS label of the GPU pages ("88.7 ms (11 FPS)"); 0 when there is none.
-        public static float ParseFps(string label) {
-            if (string.IsNullOrEmpty(label)) return 0f;
-            int open = label.IndexOf('(');
-            int end = label.IndexOf(" FPS", System.StringComparison.OrdinalIgnoreCase);
-            if (open < 0 || end <= open) return 0f;
-            float v;
-            return float.TryParse(label.Substring(open + 1, end - open - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : 0f;
-        }
-
-        // Progress (0..100) from the percentage label of a progress ring ("64", "64%"); -1 when it is not a number.
-        public static int ParsePercent(string label) {
-            if (string.IsNullOrEmpty(label)) return -1;
-            var digits = new StringBuilder();
-            foreach (char c in label) {
-                if (c >= '0' && c <= '9') digits.Append(c);
-                else if (digits.Length > 0) break;
-            }
-            int v;
-            return digits.Length > 0 && int.TryParse(digits.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v)
-                ? System.Math.Max(0, System.Math.Min(100, v)) : -1;
-        }
-
         // Half width of a 2D view at the start (the value of its Zoom field before any zoom).
         public const double StartHalfWidth = 2.0;
 

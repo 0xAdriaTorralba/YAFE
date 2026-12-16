@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using YAFE.GPU;
@@ -109,9 +108,10 @@ namespace YAFE.UI {
         bool lastStartInside;
         Vector2 lastStart;
         int lastCount;
+        float lastScale;
 
         readonly List<int> picked = new List<int>();
-        readonly List<TextMeshProUGUI> labels = new List<TextMeshProUGUI>();
+        readonly List<Text> labels = new List<Text>();
         int labelCount;
         readonly List<Rect> chips = new List<Rect>();            // dark backgrounds of the numbers
         public Color chipColour = new Color(0.02f, 0.03f, 0.06f, 0.9f);
@@ -120,7 +120,6 @@ namespace YAFE.UI {
 
         public bool Showing { get; private set; }
         public int PointCount { get { return Showing ? count : 0; } }
-        public bool HasStart { get { return hasStart; } }
         public double StartRe { get { return startRe; } }
         public double StartIm { get { return startIm; } }
         public Vector2 LocalPoint(int i) { return local[i]; }
@@ -189,8 +188,6 @@ namespace YAFE.UI {
             hasStart = true;
         }
 
-        public void ClearStart() { hasStart = false; }
-
         bool FlipsImaginary() {
             return juliaGpu != null && FractalShaderSetup.ImaginaryFromView(juliaGpu.Settings, 1.0) < 0.0;
         }
@@ -241,6 +238,7 @@ namespace YAFE.UI {
                 lastStartInside = startInside;
                 lastStart = local.Count > 0 ? local[0] : Vector2.zero;
                 lastCount = count;
+                lastScale = ViewScale();
                 SetVerticesDirty();
                 PlaceLabels();
             }
@@ -277,6 +275,7 @@ namespace YAFE.UI {
 
         // True when the mesh must be built again (the drawing moved or changed).
         bool DrawingChanged() {
+            if (Showing && !Mathf.Approximately(ViewScale(), lastScale)) return true;
             if (count != lastCount || startInside != lastStartInside || segments.Count != lastSegments.Count || dots.Count != lastDots.Count) return true;
             if (startInside && local.Count > 0 && (local[0] - lastStart).sqrMagnitude > 1e-6f) return true;
             for (int i = 0; i < segments.Count; i++) if ((segments[i] - lastSegments[i]).sqrMagnitude > 1e-6f) return true;
@@ -314,6 +313,9 @@ namespace YAFE.UI {
             else picked.Clear();
             chips.Clear();
             int last = count - 1;
+            // The letters are drawn at their size on screen and scaled back, so they are sharp at every size of the view.
+            int fontSize = Mathf.Max(1, Mathf.RoundToInt(labelSize * lastScale));
+            float toLocal = labelSize / fontSize;
             for (int i = 0; i < picked.Count; i++) {
                 var t = Label(i);
                 int k = picked[i];
@@ -321,9 +323,12 @@ namespace YAFE.UI {
                 if (t.text != text) t.text = text;
                 t.color = OrbitMath.StepColour(k, last);
                 Vector2 at = local[k] + labelOffset;
-                ((RectTransform)t.transform).anchoredPosition = at;
+                t.fontSize = fontSize;
+                var rt = (RectTransform)t.transform;
+                rt.anchoredPosition = at;
+                rt.localScale = new Vector3(toLocal, toLocal, 1f);
                 if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
-                float w = Mathf.Max(t.GetPreferredValues(text).x, 0.55f * labelSize * text.Length);
+                float w = Mathf.Max(t.preferredWidth * toLocal, 0.55f * labelSize * text.Length);
                 chips.Add(new Rect(at.x - 3f, at.y - 1f, w + 6f, labelSize + 3f));
             }
             for (int i = picked.Count; i < labels.Count; i++) {
@@ -332,7 +337,13 @@ namespace YAFE.UI {
             labelCount = picked.Count;
         }
 
-        TextMeshProUGUI Label(int i) {
+        // Size of the view on screen against its design size (ResponsiveLayout scales the views).
+        float ViewScale() {
+            float root = canvas != null ? canvas.rootCanvas.transform.lossyScale.x : 0f;
+            return root > 0f ? transform.lossyScale.x / root : 1f;
+        }
+
+        Text Label(int i) {
             while (labels.Count <= i) {
                 var go = new GameObject("Orbit Label " + labels.Count, typeof(RectTransform));
                 go.layer = gameObject.layer;
@@ -342,12 +353,13 @@ namespace YAFE.UI {
                 rt.anchorMin = rt.anchorMax = rectTransform.pivot;
                 rt.pivot = Vector2.zero;
                 rt.sizeDelta = new Vector2(40f, labelSize + 4f);
-                var t = go.AddComponent<TextMeshProUGUI>();
+                var t = go.AddComponent<Text>();
                 t.raycastTarget = false;
-                t.fontSize = labelSize;
-                t.fontStyle = FontStyles.Bold;
-                t.textWrappingMode = TextWrappingModes.NoWrap;
-                t.alignment = TextAlignmentOptions.BottomLeft;
+                t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                t.fontStyle = FontStyle.Bold;
+                t.horizontalOverflow = HorizontalWrapMode.Overflow;
+                t.verticalOverflow = VerticalWrapMode.Overflow;
+                t.alignment = TextAnchor.LowerLeft;
                 labels.Add(t);
             }
             return labels[i];

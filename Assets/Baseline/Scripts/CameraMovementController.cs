@@ -16,11 +16,8 @@ public class CameraMovementController : MonoBehaviour
     // View state is kept in double precision so deep zooms are not limited by float.
     public double scale = 5.0;
 
-    // Zoom limit: about 1e-13 with the double-precision GPU API (yafe/shaders-fractals),
-    // 5e-6 with the float API, where smaller values only show float pixelation.
-    public const double MinZoomDouble = 1e-13;
-    public const double MinZoomFloat = 5e-6;
-    private double minZoom = MinZoomFloat;
+    // Zoom limit of the double-precision rendering (deep zoom).
+    public const double MinZoom = 1e-13;
 
     // The zoom value is the width of the square view. At the widest zoom the narrow side of the part on screen is
     // MaxZoom wide: 4.5 shows the whole Mandelbrot set (x -2..0.47, y +-1.12) with a margin of 0.25 at the start
@@ -34,33 +31,13 @@ public class CameraMovementController : MonoBehaviour
     private double smoothScale;
     private double newX, newY, smoothX, smoothY;
 
-    private Action<double> pushZoom;
-    private Action<double, double> pushPosition;
-
     void Awake(){
         // The scene asks for a larger zoom; before the limit was MaxZoom it gave the start view width 2. Keep that.
         if (scale > StartZoom) scale = StartZoom;
         view = GetComponent<RawImage>();
         fractal = GetComponent<FractalGPU>();
         coordinatesListener = GetComponent<CoordinatesListener>();
-        if (fractal != null){
-            pushZoom = YAFE.UI.FractalGpuBridge.ZoomSetter(fractal);
-            pushPosition = YAFE.UI.FractalGpuBridge.PositionSetter(fractal);
-            minZoom = YAFE.UI.FractalGpuBridge.HasDoubleApi(fractal) ? MinZoomDouble : MinZoomFloat;
-        }
     }
-
-    void Start()
-    {
-        if (fractal is MandelbrotGPU){
-            fractal = (MandelbrotGPU) fractal;
-        }
-        if (fractal is JuliaGPU){
-            fractal = (JuliaGPU) fractal;
-        }
-    }
-
-    public double MinZoom { get { return minZoom; } }
 
     // The widest zoom now: MaxZoom over the narrow side of the crop on screen (MaxZoom without a crop).
     public double MaxZoomNow {
@@ -126,15 +103,15 @@ public class CameraMovementController : MonoBehaviour
 
         Clamp();
 
-        pushZoom(smoothScale);
-        pushPosition(smoothX, smoothY);
+        fractal.UpdateZoom(smoothScale);
+        fractal.UpdatePosition(smoothX, smoothY);
 
     }
 
     private void Clamp(){
         newX = Math.Max(-2.0, Math.Min(2.0, newX));
         newY = Math.Max(-2.0, Math.Min(2.0, newY));
-        scale = Math.Max(minZoom, Math.Min(MaxZoomNow, scale));
+        scale = Math.Max(MinZoom, Math.Min(MaxZoomNow, scale));
     }
 
     public void SetZoom(double zoom){
@@ -156,10 +133,6 @@ public class CameraMovementController : MonoBehaviour
 
     public double GetPositionY(){
         return newY;
-    }
-
-    public Vector2 GetPosition(){
-        return new Vector2((float)newX, (float)newY);
     }
 
     // Zoom and position drawn this frame (the smoothed values that trail the target while smooth movement runs).

@@ -421,7 +421,7 @@ namespace YAFE.UI.Toolkit {
         // 3D page (ExportListener3DScene, M4.2), Screen and tiled sizes.
         void OnExported(string fileName) { ExportSucceeded(); }
 
-        // The tiled exports end with a new ExportPipeline.Last (also the exports the uGUI buttons start).
+        // The tiled exports end with a new ExportPipeline.Last.
         void WatchExport() {
             var last = YAFE.Export.ExportPipeline.Last;
             if (ReferenceEquals(last, lastExport)) return;
@@ -468,18 +468,13 @@ namespace YAFE.UI.Toolkit {
             if (UnityEngine.Input.GetKeyDown(KeyCode.B)) { ToggleLibrary(); return; }
         }
 
-        // True while a text field of the shell (or a uGUI input field) has the keyboard focus: the keys of the pages
+        // True while a text field of the shell has the keyboard focus: the keys of the pages
         // (R resets a view, W A S D and +/- move the GPU view, P draws orbits) must not act on the typed text.
         public static bool Typing { get { return Instance != null && Instance.TextFieldFocused(); } }
 
         bool TextFieldFocused() {
-            // A value field of the shell (UI Toolkit) or a uGUI input field.
             var fc = root != null && root.panel != null ? root.panel.focusController : null;
-            if (fc != null && fc.focusedElement is TextField) return true;
-            var es = UnityEngine.EventSystems.EventSystem.current;
-            if (es == null || es.currentSelectedGameObject == null) return false;
-            var f = es.currentSelectedGameObject.GetComponent<TMPro.TMP_InputField>();
-            return f != null && f.isFocused;
+            return fc != null && fc.focusedElement is TextField;
         }
 
         // ---- views (ResponsiveLayout.IViewHost) ----

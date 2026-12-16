@@ -13,7 +13,7 @@ namespace YAFE.UI.Toolkit {
     //  - iPad and desktop: a click on the export button of the island exports at once with the last settings; a hold
     //    or a right-click opens the options in a popover under the button.
     //  - Phone: the Export tab opens the options in the sheet.
-    // The export itself is the page's (ExportListener and the uGUI export buttons, through their option descriptors):
+    // The export itself is the page's (ExportListener, through its option descriptors):
     // in the browser a download starts from the press of the export button.
     public partial class ToolkitShell {
 
@@ -146,15 +146,11 @@ namespace YAFE.UI.Toolkit {
             return options.Find(exportJulia ? "dropdown:Format Julia Dropdown" : "dropdown:Format Mandelbrot Dropdown") as DropdownOption;
         }
 
-        // The uGUI export button can export now (its listener sets it so: the view is complete, no export runs).
+        // The page can export now: the view is complete and no export runs.
         bool ExportReady(bool say) {
             if (ExportPipeline.Busy) { if (say) ShowToast("An export is already running."); return false; }
-            var layout = ResponsiveLayout.Instance;
-            var root = layout != null ? layout.GetPage(Page) : null;
-            string name = ExportButtonId().Substring("button:".Length);
-            var t = root != null ? OptionsPanelBindings.FindDeep(root, name) : null;
-            var b = t != null ? t.GetComponent<UnityEngine.UI.Button>() : null;
-            if (b != null && !b.interactable) { if (say) ShowToast("The image is still being drawn. Export when it is complete."); return false; }
+            var ready = ExportButton()?.interactable;
+            if (ready != null && !ready()) { if (say) ShowToast("The image is still being drawn. Export when it is complete."); return false; }
             return true;
         }
 
@@ -225,7 +221,7 @@ namespace YAFE.UI.Toolkit {
             if (d == null) { OpenExport(); return; }
             if (!ExportReady(true)) return;
             Debug.Log("[Toolkit] export now " + ExportSelection.Selected.Id + " " + FormatName() + " " + (Page == YafePage.Gpu3D ? "3d" : exportJulia ? "julia" : "mandelbrot"));
-            // The press of the uGUI button: in the browser the export starts on the press (download in the gesture),
+            // In the browser the export starts on the press (download in the gesture),
             // elsewhere on the click.
             d.pointerDown?.Invoke();
             d.click?.Invoke();

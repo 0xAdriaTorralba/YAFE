@@ -6,7 +6,7 @@ using YAFE.GPU;
 namespace YAFE.UI {
 
     // Presentation hints of the built-in option rows for the UI Toolkit shell ([43] phase 2b M2): the layout of the
-    // approved mockups (docs/design). The uGUI panel ignores the hints, so the old interface does not change.
+    // approved mockups (docs/design).
     //  2D View:   FRACTAL (Family, Algorithm), ORBIT IMAGE block (Exposure, Gamma, Stop accumulation; orbit modes only),
     //             Iterations, Degree (stepper), Escape threshold.
     //  2D Colour: COLOUR MODE swatch strip, Palette offset, Palette density, Colour cycling (play / pause),

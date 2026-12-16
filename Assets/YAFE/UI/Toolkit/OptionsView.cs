@@ -6,9 +6,8 @@ using UnityEngine.UIElements;
 namespace YAFE.UI.Toolkit {
 
     // The options of a page as UI Toolkit rows, generated from the OptionsPanelRegistry descriptors
-    // (OptionsPanelBindings.Build): the data and the bindings to the original controls are reused, only the renderer is
-    // new. The rows are grouped by OptionSections; the shell shows one group set at a time (a tab of the sheet or the
-    // inspector, or the export sheet).
+    // (OptionsPanelBindings.Build). The rows are grouped by OptionSections; the shell shows one group set at a time
+    // (a tab of the sheet or the inspector, or the export sheet).
     public class OptionsView {
 
         // Tabs of the options panel. View, Colour, Compute (the 3D page names them Shape, Light, Quality). Share and
@@ -130,7 +129,6 @@ namespace YAFE.UI.Toolkit {
         // Touch or pointer layout of the rows that differ (swatch strip or wrapped swatches). Set before Build.
         public bool Touch { get; set; } = true;
         OptionSection[] shown = { OptionSection.View };
-        bool exportOnly;
 
         // openMenu(anchor, choices, selected, onPick) shows the shell menu.
         public OptionsView(Func<VisualElement, IList<string>, int, Action<int>, bool> openMenu) {
@@ -280,18 +278,11 @@ namespace YAFE.UI.Toolkit {
             return null;
         }
 
-        // Shows the rows of one tab (View, Colour or Compute with Share and More), or the export rows only.
+        // Shows the rows of one tab (View, Colour, or Compute with Share and More).
         public void ShowTab(OptionSection tab) {
-            exportOnly = false;
             shown = tab == OptionSection.Compute
                 ? new[] { OptionSection.Compute, OptionSection.Share, OptionSection.More }
                 : new[] { tab };
-            Apply();
-        }
-
-        public void ShowExport() {
-            exportOnly = true;
-            shown = new[] { OptionSection.Export };
             Apply();
         }
 
@@ -336,8 +327,6 @@ namespace YAFE.UI.Toolkit {
             }
             if (changed) Decorate();
         }
-
-        public bool ExportOnly { get { return exportOnly; } }
 
         // The descriptor of a row by id (the shell uses the 3D camera toggle for its rotate button).
         public OptionDescriptor Find(string id) {

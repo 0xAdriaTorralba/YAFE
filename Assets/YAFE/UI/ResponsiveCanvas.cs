@@ -122,10 +122,5 @@ namespace YAFE.UI {
             Version++;
             LayoutChanged?.Invoke();
         }
-
-        // Canvas units for a physical size in points on this device.
-        public float Units(float points) {
-            return ResponsiveMath.PointsToUnits(points, Scale, Dpi);
-        }
     }
 }

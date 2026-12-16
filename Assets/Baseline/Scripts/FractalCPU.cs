@@ -4,7 +4,6 @@ using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 using System;
-using TMPro;
 using YAFE.Compute;
 using YAFE.Export;
 
@@ -35,13 +34,6 @@ using YAFE.Export;
 /// </summary>
 public abstract class FractalCPU : Fractal, IOrbitExportSource
 {
-    // Serialized in the scene on MandelbrotCPU / JuliaCPU (moved here; Unity serializes inherited fields by name).
-    public GameObject GOprogressBar;
-    public GameObject GOpercentage;
-
-    protected Image progressBar;
-    protected TextMeshProUGUI percentage;
-
     /// <summary>Frame budget of the single-thread coroutine, in milliseconds.</summary>
     public float singleThreadFrameBudgetMs = 25f;
 
@@ -162,8 +154,6 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
 
     protected virtual void Awake(){
         rp.fractalImage = GetComponent<Image>();
-        if (GOprogressBar != null) progressBar = GOprogressBar.transform.GetComponent<Image>();
-        if (GOpercentage != null) percentage = GOpercentage.transform.GetComponent<TextMeshProUGUI>();
         EnsureTexture(rp.pwidth, rp.pheight);
     }
 
@@ -237,6 +227,7 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
             && a.ViewHeight == b.ViewHeight && a.PanX == b.PanX && a.PanY == b.PanY;
     }
 
+    /// <summary>The part of the running render that is done (0 to 1).</summary>
     public float GetProgress(){
         return (float) rp.count / (rp.pwidth * rp.pheight);
     }
@@ -367,7 +358,6 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
         }
         parallelJob = null;
         rp.count = 0;
-        UpdateProgress();
         int totalPixels = p.Width * p.Height;
         int[] steps = progressive ? ProgressivePlan.Steps(p.Width, p.Height, p.MaxIters) : ProgressivePlan.SinglePass;
         firstImageMs = -1.0;
@@ -515,7 +505,6 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
             pixels = rp.tex2D.GetPixels32();
         }
         MarkImage(p, serial, 1, watch);
-        OnRenderComplete();
         watch.Stop();
         LastRenderMs = watch.Elapsed.TotalMilliseconds;
         LastRenderBackend = backend;
@@ -632,7 +621,6 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
         }
         parallelJob = null;
         rp.count = 0;
-        UpdateProgress();
         int totalPixels = k.Width * k.Height;
         firstImageMs = -1.0;
         firstImageBlock = 0;
@@ -852,7 +840,6 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
         if (BuddhabrotImageCount > 0){
             MarkImage(k, serial, 1, watch);
         }
-        OnRenderComplete();
         watch.Stop();
         LastRenderMs = watch.Elapsed.TotalMilliseconds;
         LastRenderBackend = backend;
@@ -901,7 +888,6 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
             imageHy = renderHy;
             firstImageMs = watch.Elapsed.TotalMilliseconds;
             firstImageBlock = block;
-            OnImageReplaced();
             if (block > 1){
                 Debug.Log("[YAFE] " + FractalName + " first image " + p.Width + "x" + p.Height + " block=" + block +
                           " ms=" + firstImageMs.ToString("F1"));
@@ -910,26 +896,8 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
         ImageBlock = block;
     }
 
-    /// <summary>Called on the main thread when the texture and <see cref="pixels"/> hold the finished image.</summary>
-    protected virtual void OnRenderComplete(){
-    }
-
-    /// <summary>
-    /// Called on the main thread when the first image of a new render (coarse or final) has replaced the image
-    /// of the render before it in the texture. OnRenderComplete follows when that render ends.
-    /// </summary>
-    protected virtual void OnImageReplaced(){
-    }
-
     private void SetPixelsDone(KernelParams p, int done){
         rp.count = Mathf.Clamp(done, 0, p.Width * p.Height);
-        UpdateProgress();
-    }
-
-    protected void UpdateProgress(){
-        float value = GetProgress();
-        if (progressBar != null) progressBar.fillAmount = value;
-        if (percentage != null) percentage.text = (int)(value * 100) + "";
     }
 
     /// <summary>
