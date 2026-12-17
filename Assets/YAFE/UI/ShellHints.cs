@@ -57,7 +57,8 @@ namespace YAFE.UI {
                 case "gpu:2D:trapAngle": return H(55);
                 case "palettes:edit": return H(90, style: OptionStyle.Nav, label: "Edit palettes");
                 case "orbit:show": return H(70, "Orbit");
-                case "orbit:images": return H(71, "Orbit", inset: true);
+                case "orbit:mode": return H(71, "Orbit", OptionStyle.Segmented, inset: true);
+                case "orbit:images": return H(72, "Orbit", inset: true);
                 default: return null;
             }
         }

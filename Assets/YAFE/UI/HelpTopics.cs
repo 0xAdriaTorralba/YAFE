@@ -74,7 +74,7 @@ namespace YAFE.UI {
                 .Row("Pinch", "Zoom around the pointer (trackpad; two-finger scroll zooms too)")
                 .Row("Click", "On the Mandelbrot set: pick the Julia constant c")
                 .Row("Hold and drag", "On the Mandelbrot set: hold still, then drag to move the Julia constant c")
-                .Row("Point", "On the Julia set, with Show orbit on (View options): the orbit of the point under the pointer. 0 is the start; the numbers 1, 2, 3… and the colours, yellow to blue, give the order of the images")
+                .Row("Point", "On the Julia set, with Show orbit on and Show: Always (View options): the orbit of the point under the pointer. With Show: Touching, press the button: the orbit shows from that point until you release it. 0 is the start; the numbers 1, 2, 3… and the colours, yellow to blue, give the order of the images")
                 .Row("Middle drag", "Pan");
             if (page == YafePage.Cpu2D) s.Row("Right click", "Zoom in; with Left Shift, zoom out");
             return s;
@@ -128,6 +128,7 @@ namespace YAFE.UI {
              .Row("Double tap", "Zoom in at that point")
              .Row("Hold", "On the Mandelbrot set: pick the Julia constant c; keep the finger down and drag to move it")
              .Row("Hold on Julia", "With Show orbit on (View options): drag to move the start of the orbit")
+             .Row("Touch Julia", "With Show: Touching (View options): the orbit shows from your finger until you lift it")
              .Row("Tap", "Show or hide the controls")
              .Note("On a phone one view fills the screen; the small view in the corner shows the other set. Tap it to swap the views.");
             return s;

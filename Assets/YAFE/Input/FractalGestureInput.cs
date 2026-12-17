@@ -389,6 +389,7 @@ namespace YAFE.Input {
                             touchStartPos = t.position;
                             travel = 0f;
                             maxFingers = 1;
+                            OrbitPressAt(t.position);
                         }
                     }
                 }
@@ -574,6 +575,7 @@ namespace YAFE.Input {
                 leftTravel = 0f;
                 leftDownPos = leftLastPos = leftPanFrom = mouse;
                 BeginGesture();
+                OrbitPressAt(mouse);
             }
             if (leftDown) {
                 if (src.GetMouseButton(0)) {
@@ -673,6 +675,15 @@ namespace YAFE.Input {
         }
 
         public bool IsMandelbrotView { get { return target != null && target.IsMandelbrot; } }
+
+        // A finger or the left mouse button is down on this view.
+        public bool IsPressed { get { return fingers.Count > 0 || leftDown; } }
+
+        // Show "While touching": the orbit starts at the press point. A press and hold, then a drag, moves it; a quick
+        // drag pans the view and the orbit stays until the release.
+        void OrbitPressAt(Vector2 screen) {
+            if (target != null && !target.IsMandelbrot && YAFE.UI.OrbitTool.WhileTouching) Orbit.SetStartAtScreen(screen);
+        }
         public bool HasTarget { get { return target != null; } }
 
         // The window that the view shows now: the window of the preview layers while a CPU gesture runs, else the
