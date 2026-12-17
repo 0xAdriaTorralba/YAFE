@@ -7,14 +7,22 @@ using YAFE.Input;
 
 namespace YAFE.UI {
 
-    // The orbit switch of the 2D pages ("Show orbit" and "Orbit images" in the View section of the shell).
+    // When the orbit shows: all the time, or only while a finger or the mouse button is down on the Julia view.
+    public enum OrbitShowMode { Always = 0, WhileTouching = 1 }
+
+    // The orbit switch of the 2D pages ("Show orbit", "Show" and "Orbit images" in the View section of the shell).
     public static class OrbitTool {
         const string KeyEnabled = "yafe.orbit.show";
         const string KeyImages = "yafe.orbit.images";
+        const string KeyMode = "yafe.orbit.mode";
+
+        // One word each: a segmented row shows the first word of a choice.
+        public static readonly string[] ModeNames = { "Always", "Touching" };
 
         static bool loaded;
         static bool enabled;
         static int images = OrbitMath.DefaultImages;
+        static OrbitShowMode mode = OrbitShowMode.Always;
 
         public static event Action Changed;
 
@@ -23,7 +31,26 @@ namespace YAFE.UI {
             loaded = true;
             enabled = PlayerPrefs.GetInt(KeyEnabled, 0) == 1;
             images = OrbitMath.ClampImages(PlayerPrefs.GetInt(KeyImages, OrbitMath.DefaultImages));
+            mode = PlayerPrefs.GetInt(KeyMode, 0) == 1 ? OrbitShowMode.WhileTouching : OrbitShowMode.Always;
         }
+
+        // Always: the orbit stays on screen (the mouse moves its start; a press and hold, then a drag, too).
+        // While touching: the orbit shows from the press point while a finger or the mouse button is down on the Julia
+        // view, and hides at the release.
+        public static OrbitShowMode Mode {
+            get { Load(); return mode; }
+            set {
+                Load();
+                if (mode == value) return;
+                mode = value;
+                PlayerPrefs.SetInt(KeyMode, (int)value);
+                PlayerPrefs.Save();
+                Changed?.Invoke();
+            }
+        }
+
+        public static bool Always { get { return Enabled && Mode == OrbitShowMode.Always; } }
+        public static bool WhileTouching { get { return Enabled && Mode == OrbitShowMode.WhileTouching; } }
 
         // The orbit is drawn on the Julia views. It starts at the point under the pointer, or where a press and hold
         // put it (touch).
@@ -169,7 +196,7 @@ namespace YAFE.UI {
         bool KeyShows { get { return juliaCpu != null && OrbitTool.KeyHeld; } }
 
         // The start point follows the pointer over the view.
-        public bool FollowsPointer { get { return OrbitTool.Enabled || KeyShows; } }
+        public bool FollowsPointer { get { return OrbitTool.Always || KeyShows; } }
 
         // Puts z0 at the point of the view under a screen point.
         public void SetStartAtScreen(Vector2 screen) {
@@ -218,7 +245,8 @@ namespace YAFE.UI {
             bool show = false;
             if (gesture != null && gesture.HasTarget && !gesture.IsMandelbrotView && !gesture.IsCollapsed
                 && gesture.isActiveAndEnabled) {
-                show = OrbitTool.Enabled || (KeyShows && pointerFrame >= Time.frameCount - 1);
+                show = OrbitTool.Always || (OrbitTool.WhileTouching && gesture.IsPressed)
+                       || (KeyShows && pointerFrame >= Time.frameCount - 1);
             }
             if (show && !hasStart) {
                 // First use (touch, or the switch turned on without a pointer over the view): the centre of the view.

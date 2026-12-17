@@ -44,6 +44,7 @@ namespace YAFE.UI {
 
         public const string OrbitShowId = "orbit:show";
         public const string OrbitImagesId = "orbit:images";
+        public const string OrbitModeId = "orbit:mode";
 
         // The rows of a page in task sections (OptionSections: View, Colour, Compute, Export, Share, More), frequent
         // rows first. Headers of the registered extras are left out: the sections are the headers.
@@ -86,6 +87,9 @@ namespace YAFE.UI {
             if (o is GpuOptions gpuOptions) list.Add(Switch("Smooth Toggle", "Smooth movement", gpuOptions.SmoothMovement));
             // The orbit of a point of the Julia view (YAFE.UI.OrbitOverlay), on the CPU and the GPU page.
             list.Add(Options.Toggle(OrbitShowId, "Show orbit", () => OrbitTool.Enabled, v => OrbitTool.Enabled = v));
+            list.Add(Options.Dropdown(OrbitModeId, "Show", () => OrbitTool.ModeNames, () => (int)OrbitTool.Mode,
+                                      i => OrbitTool.Mode = i == 1 ? OrbitShowMode.WhileTouching : OrbitShowMode.Always,
+                                      () => OrbitTool.Enabled));
             list.Add(Options.Slider(OrbitImagesId, "Orbit images", YAFE.Input.OrbitMath.MinImages, YAFE.Input.OrbitMath.MaxImages,
                                     true, () => OrbitTool.Images, v => OrbitTool.Images = Mathf.RoundToInt(v),
                                     null, () => OrbitTool.Enabled));

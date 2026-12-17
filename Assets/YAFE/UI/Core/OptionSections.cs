@@ -38,6 +38,7 @@ namespace YAFE.UI {
             { "slider:Degree Slider", OptionSection.View },
             { "orbit:show", OptionSection.View },
             { "orbit:images", OptionSection.View },
+            { "orbit:mode", OptionSection.View },
             { "toggle:Smooth Toggle", OptionSection.View },
             { "dropdown:Colormap Dropdown", OptionSection.Colour },
             { "slider:Threshold Slider", OptionSection.Compute },
