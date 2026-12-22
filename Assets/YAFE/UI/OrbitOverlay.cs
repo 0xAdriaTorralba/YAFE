@@ -251,7 +251,7 @@ namespace YAFE.UI {
             if (show && !hasStart) {
                 // First use (touch, or the switch turned on without a pointer over the view): the centre of the view.
                 var w = gesture.ShownWindow;
-                SetStart(w.cx, FlipsImaginary() ? -w.cy : w.cy);
+                SetStart(w.CentreX, FlipsImaginary() ? -w.CentreY : w.CentreY);
             }
             Showing = show && ReadMap(out var f, out int degree, out double cx, out double cy, out double px, out double py)
                       && Compute(f, degree, cx, cy, px, py);

@@ -136,6 +136,84 @@ namespace YAFE.GPU.Tests {
         }
 
         [Test]
+        public void PerturbationAvailable_DoesNotDependOnTheView_AndGivesTheSmallestSize() {
+            if (!FractalShaderSetup.PerturbationSupported) Assert.Ignore("needs float textures");
+            var s = Default();
+            foreach (double zoom in new[] { 2.0, 1e-9, 1e-20, 0.0 }) {
+                s.zoom = zoom;
+                Assert.IsTrue(FractalShaderSetup.PerturbationAvailable(s), "zoom " + zoom);
+                Assert.AreEqual(FractalShaderSetup.MinPerturbationSize, FractalShaderSetup.MinViewSize(s));
+            }
+            Assert.AreEqual(1e-32, FractalShaderSetup.MinPerturbationSize);
+            Assert.AreEqual(1e-13, FractalShaderSetup.MinDoubleSingleSize);
+            s.panX = 1e12;
+            Assert.IsTrue(FractalShaderSetup.PerturbationAvailable(s), "the centre is not a condition");
+
+            // Every fractal that the perturbation path does not draw stops at the limit of double-single.
+            s = Default(); s.julia = true;
+            Assert.IsFalse(FractalShaderSetup.PerturbationAvailable(s), "Julia");
+            Assert.AreEqual(FractalShaderSetup.MinDoubleSingleSize, FractalShaderSetup.MinViewSize(s));
+            s = Default(); s.deepZoom = DeepZoomMode.Off;
+            Assert.IsFalse(FractalShaderSetup.PerturbationAvailable(s), "deep zoom Off");
+            Assert.AreEqual(FractalShaderSetup.MinDoubleSingleSize, FractalShaderSetup.MinViewSize(s));
+            s = Default(); s.degree = 3;
+            Assert.IsFalse(FractalShaderSetup.PerturbationAvailable(s), "degree 3");
+            s = Default(); s.henriksen = true;
+            Assert.IsFalse(FractalShaderSetup.PerturbationAvailable(s), "Henriksen");
+            foreach (var name in new[] { "Burning Ship", "Tricorn (Mandelbar)", "Celtic", "Phoenix", "Newton" }) {
+                s = Default(); s.family = name;
+                Assert.IsFalse(FractalShaderSetup.PerturbationAvailable(s), name);
+                Assert.AreEqual(FractalShaderSetup.MinDoubleSingleSize, FractalShaderSetup.MinViewSize(s), name);
+            }
+        }
+
+        // A view with an origin (centre = origin - pan) on the float and the double-single paths: the same
+        // uniforms as the view without an origin that has the same centre.
+        [Test]
+        public void Apply_WithAnOrigin_DrawsTheCentreOfOriginMinusPan() {
+            foreach (double zoom in new[] { 2.0, 1e-8 }) {
+                var plain = Default();
+                plain.zoom = zoom;
+                plain.panX = 0.743643887037151;
+                plain.panY = -0.131825904205330;
+                var withOrigin = Default();
+                withOrigin.zoom = zoom;
+                withOrigin.originX = YAFE.Numerics.DeepNumber.FromDouble(-0.7);
+                withOrigin.originY = YAFE.Numerics.DeepNumber.FromDouble(0.1);
+                withOrigin.panX = 0.743643887037151 - 0.7;
+                withOrigin.panY = -0.131825904205330 + 0.1;
+                Assert.AreEqual(-plain.panX, withOrigin.CentreX, 1e-15);
+                Assert.AreEqual(-plain.panY, withOrigin.CentreY, 1e-15);
+                Assert.AreEqual(-plain.panX, plain.CentreX, "without an origin the centre is -pan");
+                Assert.AreEqual(0.25 - 0.7, withOrigin.PlaneX(0.25), 1e-15);
+                Assert.AreEqual(0.25, plain.PlaneX(0.25));
+                Assert.AreEqual(-0.5 + 0.1, withOrigin.PlaneY(-0.5), 1e-15);
+                // A value that is not a number, or one outside the range of the numbers with many digits: no error.
+                Assert.IsTrue(double.IsNaN(withOrigin.PlaneX(double.NaN)));
+                Assert.IsTrue(double.IsNegativeInfinity(withOrigin.PlaneY(double.NegativeInfinity)));
+                Assert.AreEqual(1e12, withOrigin.PlaneX(1e12), 1.0);
+
+                Assert.IsFalse(FractalShaderSetup.UsesPerturbation(withOrigin), "zoom " + zoom);
+                CollectionAssert.AreEquivalent(FractalShaderSetup.Keywords(plain), FractalShaderSetup.Keywords(withOrigin));
+                var a = FractalShaderSetup.CreateMaterial(plain);
+                var b = FractalShaderSetup.CreateMaterial(withOrigin);
+                try {
+                    Vector4 panA = a.GetVector("_Pan"), panB = b.GetVector("_Pan");
+                    Assert.AreEqual(panA.x, panB.x, 1e-7f, "zoom " + zoom);
+                    Assert.AreEqual(panA.y, panB.y, 1e-7f, "zoom " + zoom);
+                    Assert.AreEqual((float)plain.panX, panA.x, "the float path of before: _Pan is the pan");
+                    Vector4 ca = a.GetVector("_CenterDS"), cb = b.GetVector("_CenterDS");
+                    Assert.AreEqual(DoubleSingle.Join(ca.x, ca.y), DoubleSingle.Join(cb.x, cb.y), 1e-15, "zoom " + zoom);
+                    Assert.AreEqual(DoubleSingle.Join(ca.z, ca.w), DoubleSingle.Join(cb.z, cb.w), 1e-15, "zoom " + zoom);
+                    Assert.AreEqual(-plain.panX, DoubleSingle.Join(ca.x, ca.y), 1e-15);
+                } finally {
+                    Object.DestroyImmediate(a);
+                    Object.DestroyImmediate(b);
+                }
+            }
+        }
+
+        [Test]
         public void PerturbationUnit_IsAPowerOfTwoNearTheViewSizeTimes2To24() {
             Assert.AreEqual(System.Math.Pow(2.0, -6), FractalShaderSetup.PerturbationUnit(1e-9));       // 2^-30 <= 1e-9 < 2^-29
             Assert.AreEqual(System.Math.Pow(2.0, -76), FractalShaderSetup.PerturbationUnit(1e-30));     // 2^-100 <= 1e-30 < 2^-99

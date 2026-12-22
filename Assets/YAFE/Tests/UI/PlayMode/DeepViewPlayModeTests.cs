@@ -1,0 +1,311 @@
+using System;
+using System.Collections;
+using System.IO;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using YAFE.GPU.TestShared;
+using YAFE.Input;
+using YAFE.Numerics;
+using YAFE.UI;
+
+namespace YAFE.Tests.UI.PlayMode {
+
+    // A deep view on the GPU page (docs/deep-zoom/DESIGN.md, section 8): a link with a centre of 45 digits opens
+    // the view with all its digits, the link of the page gives them back, a gesture moves the view exactly, and
+    // the zoom stops at the depth that the fractal can draw.
+    // The scene classes live in Assembly-CSharp, so they are reached by name and reflection.
+    public class DeepViewPlayModeTests {
+
+        const string SceneName = "FractalsUIScene";
+        const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+        // The branch point of the top spiral (point 3 of the deep zoom bar).
+        const string X = "-0.101096363845622161025785445738312565463805443";
+        const string Y = "0.956286510809141500771096057730147435809833337";
+        const string DeepLink = "v=1&t=gpu2d&mx=" + X + "&my=" + Y + "&mz=1e-30&it=500";
+
+        [SetUp]
+        public void SetUp() {
+            YafePrefs.DeleteAll();
+            ViewLinkBridge.SetStartupHash(null);
+            LogAssert.ignoreFailingMessages = true;
+        }
+
+        [TearDown]
+        public void TearDown() {
+            YafePrefs.DeleteAll();
+            ViewLinkBridge.SetStartupHash(null);
+        }
+
+        // ---- helpers ----
+
+        static DeepNumber D(string text) {
+            Assert.IsTrue(DeepNumber.TryParse(text, out DeepNumber d), text);
+            return d;
+        }
+
+        static double Diff(DeepNumber a, DeepNumber b) { return a.Subtract(b).ToDouble(); }
+
+        static IEnumerator OpenWithLink(string hash, Action<Component> done) {
+            ViewLinkBridge.SetStartupHash(hash);
+            SceneManager.LoadScene(SceneName);
+            yield return null;
+            Component controller = null;
+            float start = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - start < 30f) {
+                var go = GameObject.Find("YAFE View Link");
+                controller = go != null ? go.GetComponent("ViewLinkController") : null;
+                if (controller != null && Get<int>(controller, "AppliedCount") >= 1) break;
+                yield return null;
+            }
+            Assert.IsNotNull(controller, "ViewLinkController was not created");
+            Assert.GreaterOrEqual(Get<int>(controller, "AppliedCount"), 1, "the link was not applied within 30 s");
+            done(controller);
+        }
+
+        static IEnumerator ApplyLink(Component controller, string hash) {
+            int before = Get<int>(controller, "AppliedCount");
+            Call(controller, "OnHashChanged", hash);
+            float start = Time.realtimeSinceStartup;
+            while (Get<int>(controller, "AppliedCount") == before && Time.realtimeSinceStartup - start < 10f) yield return null;
+            Assert.Greater(Get<int>(controller, "AppliedCount"), before, "the link was not applied: " + hash);
+            for (int i = 0; i < 3; i++) yield return null;
+        }
+
+        static T Get<T>(object target, string name) {
+            var type = target.GetType();
+            var p = type.GetProperty(name, Any);
+            if (p != null) return (T)p.GetValue(target);
+            var f = type.GetField(name, Any);
+            Assert.IsNotNull(f, type.Name + "." + name + " not found");
+            return (T)f.GetValue(target);
+        }
+
+        static object Call(object target, string name, params object[] args) {
+            foreach (var m in target.GetType().GetMethods(Any)) {
+                if (m.Name == name && m.GetParameters().Length == args.Length) return m.Invoke(target, args);
+            }
+            Assert.Fail(target.GetType().Name + "." + name + " not found");
+            return null;
+        }
+
+        static Component Find(string typeName) {
+            var type = Type.GetType(typeName + ", Assembly-CSharp");
+            Assert.IsNotNull(type, typeName + " type not found");
+            var found = UnityEngine.Object.FindObjectsByType(type, FindObjectsInactive.Include);
+            Assert.IsNotEmpty(found, typeName + " not found in the scene");
+            return (Component)found[0];
+        }
+
+        static string ActivePage() {
+            return Get<object>(Find("YAFE.UI.ResponsiveLayout"), "ActivePage").ToString();
+        }
+
+        static IEnumerator WaitForHash(Func<string, bool> condition, float timeout) {
+            float start = Time.realtimeSinceStartup;
+            while (!condition(ViewLinkBridge.GetHash()) && Time.realtimeSinceStartup - start < timeout) yield return null;
+        }
+
+        static DeepNumber CentreX(Component camera) { return (DeepNumber)Call(camera, "GetCentreX"); }
+        static DeepNumber CentreY(Component camera) { return (DeepNumber)Call(camera, "GetCentreY"); }
+
+        // The Mandelbrot view of the GPU page and its camera, when the device has the perturbation path.
+        static void DeepPage(out Component fractal, out Component camera) {
+            Assert.AreEqual("Gpu2D", ActivePage());
+            fractal = Find("MandelbrotGPU");
+            camera = fractal.GetComponent("CameraMovementController");
+            Assert.IsNotNull(camera, "camera of the Mandelbrot view");
+            if (Get<double>(fractal, "MinZoom") > 1e-20) Assert.Ignore("this device has no float textures: no perturbation path");
+        }
+
+        // The gesture code talks to the view through this object.
+        static object GestureTarget(Component fractal, Component camera) {
+            var type = Type.GetType("YAFE.Input.GpuViewTarget, Assembly-CSharp");
+            Assert.IsNotNull(type, "GpuViewTarget");
+            return Activator.CreateInstance(type, camera, Find("InterfaceControllerGPU"), fractal);
+        }
+
+        // The picture that the material of the page draws now, and how many colours it has.
+        static Texture2D Picture(Component fractal, int size, out int colours) {
+            var material = Get<Material>(fractal, "material");
+            Assert.IsNotNull(material, "material of the page");
+            var target = new RenderTexture(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var picture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var previous = RenderTexture.active;
+            try {
+                Graphics.Blit(null, target, material);
+                RenderTexture.active = target;
+                picture.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+                picture.Apply();
+            } finally {
+                RenderTexture.active = previous;
+                UnityEngine.Object.Destroy(target);
+            }
+            var seen = new System.Collections.Generic.HashSet<int>();
+            foreach (Color32 c in picture.GetPixels32()) seen.Add((c.r >> 2) << 12 | (c.g >> 2) << 6 | (c.b >> 2));
+            colours = seen.Count;
+            return picture;
+        }
+
+        static void Save(Texture2D picture, string name) {
+            string dir = Environment.GetEnvironmentVariable("YAFE_DEEPZOOM_OUT");
+            if (string.IsNullOrEmpty(dir)) return;
+            Directory.CreateDirectory(dir);
+            File.WriteAllBytes(Path.Combine(dir, name), picture.EncodeToPNG());
+        }
+
+        // ---- tests ----
+
+        [UnityTest]
+        public IEnumerator DeepLink_OpensTheViewWithAllItsDigits_AndThePageGivesThemBack() {
+            GpuTestGuard.RequireGraphicsDevice();
+            Component controller = null;
+            yield return OpenWithLink(DeepLink, c => controller = c);
+            for (int i = 0; i < 5; i++) yield return null;
+            DeepPage(out Component fractal, out Component camera);
+
+            Assert.AreEqual(1e-30, (double)Call(camera, "GetZoom"), "the view is 1e-30 wide");
+            Assert.AreEqual(1e-30, (double)Call(camera, "GetDisplayedZoom"), "a link shows its view at once");
+            Assert.AreEqual(1e-32, Get<double>(camera, "MinZoomNow"));
+            Assert.IsTrue(CentreX(camera) == D(X), "the centre has the 45 digits of the link: " + CentreX(camera));
+            Assert.IsTrue(CentreY(camera) == D(Y), "the centre has the 45 digits of the link: " + CentreY(camera));
+            Assert.IsNotNull(Get<DeepNumber>(camera, "OriginX"), "a deep view has an origin");
+            Assert.IsTrue(Get<bool>(fractal, "PerturbationActive"), "the perturbation path draws the view");
+            Assert.AreEqual(500, Get<int>(Get<object>(fractal, "Settings"), "iterations"));
+            // As doubles the values are the rounded centre, as before.
+            Assert.AreEqual(-D(X).ToDouble(), (double)Call(camera, "GetPositionX"), 1e-15);
+            Assert.AreEqual(-D(Y).ToDouble(), (double)Call(camera, "GetPositionY"), 1e-15);
+
+            // The link of the page: the same view, with the digits that a view of this size needs.
+            yield return WaitForHash(h => h.Contains("mz=1E-30"), 5f);
+            string hash = ViewLinkBridge.GetHash();
+            StringAssert.StartsWith("v=1&t=gpu2d", hash);
+            Assert.IsTrue(ViewLink.TryDecode(hash, out ViewLinkState state), hash);
+            Assert.AreEqual(1e-30, state.mz, hash);
+            Assert.IsNotNull(state.mxDeep, hash);
+            Assert.IsNotNull(state.myDeep, hash);
+            Assert.LessOrEqual(Math.Abs(Diff(state.mxDeep, D(X))), 1e-37, hash);
+            Assert.LessOrEqual(Math.Abs(Diff(state.myDeep, D(Y))), 1e-37, hash);
+
+            // The picture of the page is a picture of the spiral, not one colour and not blocks.
+            Texture2D picture = Picture(fractal, 512, out int colours);
+            Save(picture, "page_spiral_1e-30.png");
+            Assert.Greater(colours, 40, "the deep view looks empty");
+
+            // The page link opens the same view again (a pasted link, a bookmark).
+            Call(camera, "SetPosition", 0.0, 0.0);
+            Call(camera, "SetZoom", 2.0);
+            yield return null;
+            Assert.IsNull(Get<DeepNumber>(camera, "OriginX"), "the start view has no origin");
+            // The controller does not apply the link that it wrote itself: wait until the link is that of the start view.
+            yield return WaitForHash(h => h.Contains("mz=2&"), 5f);
+            StringAssert.Contains("mx=0&my=0&mz=2&", ViewLinkBridge.GetHash());
+            yield return ApplyLink(controller, hash);
+            Assert.AreEqual(1e-30, (double)Call(camera, "GetZoom"));
+            Assert.LessOrEqual(Math.Abs(Diff(CentreX(camera), D(X))), 1e-37);
+            Assert.LessOrEqual(Math.Abs(Diff(CentreY(camera), D(Y))), 1e-37);
+            yield return WaitForHash(h => h == hash, 5f);
+            Assert.AreEqual(hash, ViewLinkBridge.GetHash(), "the link of a view that came from a link is the same text");
+        }
+
+        [UnityTest]
+        public IEnumerator Gesture_MovesADeepViewExactly_AndTheZoomHasItsLimits() {
+            GpuTestGuard.RequireGraphicsDevice();
+            Component controller = null;
+            yield return OpenWithLink(DeepLink, c => controller = c);
+            for (int i = 0; i < 5; i++) yield return null;
+            DeepPage(out Component fractal, out Component camera);
+            object target = GestureTarget(fractal, camera);
+
+            // A drag by a quarter of the view to the right and an eighth down.
+            var w = (ViewWindow)Call(target, "GetWindow");
+            Assert.IsTrue(w.HasOrigin);
+            Assert.AreEqual(0.5e-30, w.hx, 1e-44);
+            DeepNumber x0 = CentreX(camera), y0 = CentreY(camera);
+            var moved = (ViewWindow)Call(target, "ClampWindow", GestureMath.PanBy(w, 0.25, -0.125));
+            Call(target, "SetWindow", moved, false);
+            yield return null;
+            Assert.AreEqual(-0.25e-30, Diff(CentreX(camera), x0), 1e-42, "a quarter of 1e-30");
+            Assert.AreEqual(0.125e-30, Diff(CentreY(camera), y0), 1e-42);
+            Assert.IsTrue(Get<bool>(fractal, "PerturbationActive"));
+
+            // Values that are not numbers do not change the view.
+            DeepNumber x1 = CentreX(camera), y1 = CentreY(camera);
+            Call(camera, "SetZoom", double.NaN);
+            Call(camera, "SetPosition", double.NaN, 0.0);
+            Call(camera, "SetPosition", 0.0, double.PositiveInfinity);
+            yield return null;
+            Assert.AreEqual(1e-30, (double)Call(camera, "GetZoom"));
+            Assert.IsTrue(CentreX(camera) == x1);
+            Assert.IsTrue(CentreY(camera) == y1);
+            Assert.AreSame(CentreX(camera), CentreX(camera), "a view that does not move gives the same number object");
+
+            // A zoom about a point that is not the centre: that point stays.
+            w = (ViewWindow)Call(target, "GetWindow");
+            DeepNumber pivot = w.DeepCentreX.Add(w.hx * (2.0 * 0.8 - 1.0));
+            var zoomed = (ViewWindow)Call(target, "ClampWindow", GestureMath.ZoomAbout(w, 8.0, 0.8, 0.3));
+            Call(target, "SetWindow", zoomed, false);
+            yield return null;
+            w = (ViewWindow)Call(target, "GetWindow");
+            Assert.AreEqual(0.0625e-30, w.hx, 1e-44);
+            Assert.AreEqual(0.0, Diff(w.DeepCentreX.Add(w.hx * (2.0 * 0.8 - 1.0)), pivot), 1e-42);
+
+            // The smallest view of this fractal is 1e-32 wide.
+            Call(target, "SetWindow", (ViewWindow)Call(target, "ClampWindow", GestureMath.ZoomAbout(w, 1e6, 0.5, 0.5)), false);
+            yield return null;
+            Assert.AreEqual(1e-32, (double)Call(camera, "GetZoom"), 1e-44);
+            Call(camera, "SetZoom", 1e-40);
+            yield return null;
+            yield return null;
+            Assert.AreEqual(1e-32, (double)Call(camera, "GetZoom"), 1e-44, "the camera stops at 1e-32");
+
+            // A long zoom out: above a width of 1e-9 a double holds the centre, and the view has no origin.
+            w = (ViewWindow)Call(target, "GetWindow");
+            Call(target, "SetWindow", (ViewWindow)Call(target, "ClampWindow", GestureMath.ZoomAbout(w, 1e-27, 0.5, 0.5)), false);
+            yield return null;
+            Assert.AreEqual(1e-5, (double)Call(camera, "GetZoom"), 1e-17);
+            Assert.IsNull(Get<DeepNumber>(camera, "OriginX"));
+            Assert.IsNull(Get<DeepNumber>(camera, "OriginY"));
+            Assert.IsFalse(Get<bool>(fractal, "PerturbationActive"));
+            Assert.AreEqual(-D(X).ToDouble(), (double)Call(camera, "GetPositionX"), 1e-15, "the same place");
+            Assert.AreEqual(-D(Y).ToDouble(), (double)Call(camera, "GetPositionY"), 1e-15);
+            yield return WaitForHash(h => h.Contains("mz=1E-05"), 5f);
+            Assert.IsTrue(ViewLink.TryDecode(ViewLinkBridge.GetHash(), out ViewLinkState state), ViewLinkBridge.GetHash());
+            Assert.IsNull(state.mxDeep, "a view that a double holds has the link of before: " + ViewLinkBridge.GetHash());
+            Assert.AreEqual(D(X).ToDouble(), state.mx.Value, 1e-15);
+
+            // A fractal that the perturbation path does not draw stops at 1e-13, also when a link asks for more.
+            yield return ApplyLink(controller, "v=1&t=gpu2d&fam=Burning%20Ship&mx=" + X + "&my=" + Y + "&mz=1e-30");
+            for (int i = 0; i < 3; i++) yield return null;
+            Assert.AreEqual("Burning Ship", Get<string>(Get<object>(fractal, "Settings"), "family"));
+            Assert.AreEqual(1e-13, Get<double>(camera, "MinZoomNow"));
+            Assert.AreEqual(1e-13, (double)Call(camera, "GetZoom"), 1e-25);
+            Assert.IsFalse(Get<bool>(fractal, "PerturbationActive"));
+            Assert.IsTrue(Get<bool>(fractal, "DeepZoomActive"), "double-single draws it");
+        }
+
+        // The page owns the texture of the reference orbit and destroys it with the view.
+        [UnityTest]
+        public IEnumerator Page_DestroysTheOrbitTexture_WhenTheSceneCloses() {
+            GpuTestGuard.RequireGraphicsDevice();
+            yield return OpenWithLink(DeepLink, c => { });
+            for (int i = 0; i < 5; i++) yield return null;
+            DeepPage(out Component fractal, out Component camera);
+            object orbit = Get<object>(Get<object>(fractal, "Settings"), "Orbit");
+            Assert.IsNotNull(orbit, "the deep view has a reference orbit");
+            var texture = Get<Texture2D>(orbit, "Texture");
+            Assert.IsTrue(texture != null, "texture of the orbit");
+            int builds = Get<int>(orbit, "Builds");
+            for (int i = 0; i < 20; i++) yield return null;
+            Assert.AreEqual(builds, Get<int>(orbit, "Builds"), "a view that does not move keeps its orbit");
+
+            ViewLinkBridge.SetStartupHash(null);
+            SceneManager.LoadScene(SceneName);
+            for (int i = 0; i < 3; i++) yield return null;
+            Assert.IsTrue(texture == null, "the texture is destroyed with the page");
+        }
+    }
+}

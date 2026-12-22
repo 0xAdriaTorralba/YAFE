@@ -6,7 +6,9 @@
         "UnityEngine.UI",
         "YAFE.Compute",
         "YAFE.GPU.TestShared",
-        "YAFE.UI.Core"
+        "YAFE.UI.Core",
+        "YAFE.Input.Core",
+        "YAFE.Numerics"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

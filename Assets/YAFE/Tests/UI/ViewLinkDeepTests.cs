@@ -1,0 +1,255 @@
+using System;
+using System.Globalization;
+using System.Threading;
+using NUnit.Framework;
+using YAFE.Numerics;
+using YAFE.UI;
+
+namespace YAFE.Tests.UI {
+
+    // Links and bookmarks of a deep view (docs/deep-zoom/DESIGN.md, section 8): the centre of the Mandelbrot view
+    // of the GPU page keeps all its digits, and a link of before decodes exactly as before.
+    public class ViewLinkDeepTests {
+
+        // The Seahorse point of the deep zoom bar: 45 digits.
+        const string X = "-0.776610592599701856564039502552994749328170321";
+        const string Y = "0.134608961675028166056737270233057809541187496";
+
+        static DeepNumber D(string text) {
+            Assert.IsTrue(DeepNumber.TryParse(text, out DeepNumber d), text);
+            return d;
+        }
+
+        static double Diff(DeepNumber a, DeepNumber b) { return a.Subtract(b).ToDouble(); }
+
+        static ViewLinkState Deep(double size) {
+            return new ViewLinkState {
+                page = ViewLinkState.PageGpu2D,
+                mx = D(X).ToDouble(), my = D(Y).ToDouble(), mz = size, mxDeep = D(X), myDeep = D(Y),
+                jx = 0.1, jy = -0.2, jz = 0.5, cr = -0.8, ci = 0.156,
+                family = "Polynomial", algorithm = "Escape Algorithm", colormap = "Colormap 1 (Sin)",
+                iterations = 5000, threshold = 4, degree = 2
+            };
+        }
+
+        [TestCase(1e-10)]
+        [TestCase(1e-15)]
+        [TestCase(1e-20)]
+        [TestCase(1e-30)]
+        [TestCase(1e-32)]
+        public void DeepCentre_RoundTrips_ToASmallFractionOfTheView(double size) {
+            var a = Deep(size);
+            string hash = ViewLink.Encode(a);
+            Assert.IsTrue(ViewLink.TryDecode(hash, out var b), hash);
+            Assert.IsNotNull(b.mxDeep, hash);
+            Assert.IsNotNull(b.myDeep, hash);
+            // The text has the digits that the size needs: the view moves by 1e-7 of its size or less.
+            Assert.LessOrEqual(Math.Abs(Diff(b.mxDeep, D(X))), 1e-7 * size, hash);
+            Assert.LessOrEqual(Math.Abs(Diff(b.myDeep, D(Y))), 1e-7 * size, hash);
+            Assert.AreEqual(a.mx.Value, b.mx.Value, 5e-16, "the double is the same number, rounded");
+            Assert.AreEqual(a.my.Value, b.my.Value, 5e-16);
+            Assert.AreEqual(size, b.mz);
+            Assert.AreEqual(5000, b.iterations);
+            // The second link is the same text: a bookmark does not change when it is read and written again.
+            Assert.AreEqual(hash, ViewLink.Encode(b));
+        }
+
+        [Test]
+        public void DeepLink_AtTheSizeOf1e30_HasTheDigitsOfTheBarPoint() {
+            string hash = ViewLink.Encode(Deep(1e-30));
+            // 37 digits (or 38: the logarithm of the size is not exact) of the 45.
+            StringAssert.Contains("mx=-0.7766105925997018565640395025529947493", hash);
+            StringAssert.Contains("my=0.134608961675028166056737270233057809", hash);
+            StringAssert.Contains("mz=1E-30", hash);
+            StringAssert.Contains("t=gpu2d", hash);
+            StringAssert.StartsWith("v=1&", hash);
+        }
+
+        [Test]
+        public void CentreDigits_FollowTheSizeOfTheView() {
+            Assert.AreEqual(18, ViewLink.CentreDigits(1.0));
+            Assert.AreEqual(18, ViewLink.CentreDigits(1e-9), "not fewer than 18");
+            Assert.AreEqual(27, ViewLink.CentreDigits(3e-20));
+            Assert.That(ViewLink.CentreDigits(1e-30), Is.InRange(37, 38));
+            Assert.AreEqual(DeepNumber.MaxFractionDigits, ViewLink.CentreDigits(1e-60));
+            Assert.AreEqual(18, ViewLink.CentreDigits(null));
+            Assert.AreEqual(18, ViewLink.CentreDigits(0.0));
+            Assert.AreEqual(18, ViewLink.CentreDigits(-1e-30));
+            Assert.AreEqual(18, ViewLink.CentreDigits(double.NaN));
+            Assert.AreEqual(18, ViewLink.CentreDigits(double.PositiveInfinity));
+        }
+
+        [Test]
+        public void DeepText_WritesTheZerosAtTheEnd() {
+            Assert.AreEqual("-0.750000000000000000", ViewLink.DeepText(D("-0.75"), 18));
+            Assert.AreEqual("2.000000000000000000", ViewLink.DeepText(D("2"), 18));
+            Assert.AreEqual("0.000000000000000000", ViewLink.DeepText(DeepNumber.Zero, 18));
+            Assert.AreEqual("0.1250000000000000000000000", ViewLink.DeepText(D("0.125"), 25));
+        }
+
+        [Test]
+        public void SignificantDigits_AreTheDigitsWithoutTheZerosAtTheStartAndTheExponent() {
+            Assert.AreEqual(3, ViewLink.SignificantDigits("0.00120"));
+            Assert.AreEqual(15, ViewLink.SignificantDigits("-0.743643887037151"));
+            Assert.AreEqual(13, ViewLink.SignificantDigits("1.234567890123e-9"));
+            Assert.AreEqual(13, ViewLink.SignificantDigits("1.234567890123E-19"));
+            Assert.AreEqual(18, ViewLink.SignificantDigits("-0.750000000000000000"));
+            Assert.AreEqual(1, ViewLink.SignificantDigits("1e-30"));
+            Assert.AreEqual(3, ViewLink.SignificantDigits("100"));
+            Assert.AreEqual(0, ViewLink.SignificantDigits("0"));
+            Assert.AreEqual(0, ViewLink.SignificantDigits("-0.000"));
+            Assert.AreEqual(0, ViewLink.SignificantDigits(""));
+            Assert.AreEqual(0, ViewLink.SignificantDigits(null));
+        }
+
+        // A link of before: the app wrote each double in the round-trip format, 17 significant digits at most.
+        [Test]
+        public void LinkWithTheDigitsOfADouble_DecodesAsBefore() {
+            var random = new Random(20261222);
+            var values = new System.Collections.Generic.List<double> {
+                -0.743643887037151, 0.13182590420533, -2.0, 2.0, 0.0, 1.0 / 3.0, -Math.PI / 4.0, 5e-324, -1.2345678901234567e-5,
+                0.1 + 0.2, -0.77661059259970186, 0.13460896167502817
+            };
+            for (int i = 0; i < 2000; i++) values.Add((random.NextDouble() - 0.5) * 4.0);
+            for (int i = 0; i < 500; i++) values.Add((random.NextDouble() - 0.5) * Math.Pow(10.0, -random.Next(1, 18)));
+            foreach (double v in values) {
+                string text = v.ToString("R", CultureInfo.InvariantCulture);
+                Assert.LessOrEqual(ViewLink.SignificantDigits(text), ViewLink.DoubleDigits, text);
+                Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&mx=" + text + "&my=" + text + "&mz=1e-12", out var s), text);
+                Assert.IsNull(s.mxDeep, text);
+                Assert.IsNull(s.myDeep, text);
+                Assert.AreEqual(v, s.mx, text);
+                Assert.AreEqual(v, s.my, text);
+            }
+        }
+
+        [Test]
+        public void StateWithoutDeepNumbers_EncodesAsBefore() {
+            var a = Deep(1.234567890123e-9);
+            a.mxDeep = null;
+            a.myDeep = null;
+            a.mx = -0.743643887037151;
+            a.my = 0.13182590420533;
+            string hash = ViewLink.Encode(a);
+            StringAssert.StartsWith("v=1&t=gpu2d&w=m&mx=-0.743643887037151&my=0.13182590420533&mz=1.234567890123E-09&", hash);
+            Assert.IsTrue(ViewLink.TryDecode(hash, out var b));
+            Assert.IsNull(b.mxDeep);
+            Assert.IsNull(b.myDeep);
+            Assert.AreEqual(a.mx, b.mx);
+            Assert.AreEqual(a.my, b.my);
+            Assert.AreEqual(a.mz, b.mz);
+        }
+
+        [Test]
+        public void CpuPage_ReadsTheDouble_AndIgnoresTheOtherDigits() {
+            string hash = "v=1&t=cpu2d&mx=" + X + "&my=" + Y + "&mz=1e-12";
+            Assert.IsTrue(ViewLink.TryDecode(hash, out var s));
+            Assert.IsNull(s.mxDeep);
+            Assert.IsNull(s.myDeep);
+            Assert.AreEqual(D(X).ToDouble(), s.mx.Value, 1e-16);
+            Assert.AreEqual(D(Y).ToDouble(), s.my.Value, 1e-16);
+            // The Julia view of the GPU page has no deep centre.
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&jx=" + X + "&jy=" + Y + "&jz=1e-30", out s));
+            Assert.IsNull(s.mxDeep);
+            Assert.AreEqual(D(X).ToDouble(), s.jx.Value, 1e-16);
+            Assert.AreEqual(ViewLink.MinHalfSize, s.jz);
+        }
+
+        [Test]
+        public void GpuPage_ReadsEachPartOfTheCentreOnItsOwn() {
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&mx=" + X + "&my=0.1346&mz=1e-20", out var s));
+            Assert.IsNotNull(s.mxDeep);
+            Assert.IsTrue(s.mxDeep == D(X));
+            Assert.IsNull(s.myDeep, "0.1346 is a double");
+            Assert.AreEqual(0.1346, s.my);
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&my=" + Y, out s));
+            Assert.IsNull(s.mx);
+            Assert.IsNull(s.mxDeep);
+            Assert.IsTrue(s.myDeep == D(Y));
+        }
+
+        [Test]
+        public void GpuPage_ReadsOtherFormsOfADeepNumber() {
+            // With an exponent, and with spaces around it (a link that a person typed).
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&mx=-7.76610592599701856564039502552994749328170321e-1", out var s));
+            Assert.IsNotNull(s.mxDeep);
+            Assert.AreEqual(0.0, Diff(s.mxDeep, D(X)), 1e-44);
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&mx=%20" + X + "+", out s));
+            Assert.IsNotNull(s.mxDeep);
+            Assert.IsTrue(s.mxDeep == D(X));
+        }
+
+        [Test]
+        public void DeepCentre_OutsideTheLimitsOrUnreadable_IsNotDeep() {
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&mx=9.000000000000000000000001&my=-2.000000000000000000000001", out var s));
+            Assert.AreEqual(ViewLink.MaxCentre, s.mx);
+            Assert.IsNull(s.mxDeep);
+            Assert.AreEqual(-ViewLink.MaxCentre, s.my);
+            Assert.IsNull(s.myDeep);
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&mx=0.1234567890123456789abc&my=1.2.3456789012345678901&it=300", out s));
+            Assert.IsNull(s.mx);
+            Assert.IsNull(s.mxDeep);
+            Assert.IsNull(s.my);
+            Assert.IsNull(s.myDeep);
+            Assert.AreEqual(300, s.iterations);
+        }
+
+        [Test]
+        public void SizeLimits_OfTheGpuPage_GoToTheDepthOfThePerturbationPath() {
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&mz=1e-30", out var s));
+            Assert.AreEqual(1e-30, s.mz);
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&mz=1e-40", out s));
+            Assert.AreEqual(ViewLink.MinGpuZoom, s.mz);
+            Assert.AreEqual(1e-32, ViewLink.MinGpuZoom);
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&mz=50", out s));
+            Assert.AreEqual(ViewLink.MaxZoom, s.mz);
+            // The CPU page has the limit of before.
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=cpu2d&mz=1e-30", out s));
+            Assert.AreEqual(ViewLink.MinHalfSize, s.mz);
+        }
+
+        [Test]
+        public void DeepLink_IgnoresTheCurrentCulture() {
+            var saved = Thread.CurrentThread.CurrentCulture;
+            try {
+                Thread.CurrentThread.CurrentCulture = new CultureInfo("es-ES");
+                string hash = ViewLink.Encode(Deep(1e-30));
+                StringAssert.Contains("mx=-0.7766105925997018565640395025529947493", hash);
+                Assert.IsTrue(ViewLink.TryDecode(hash, out var b));
+                Assert.LessOrEqual(Math.Abs(Diff(b.mxDeep, D(X))), 1e-37);
+            } finally {
+                Thread.CurrentThread.CurrentCulture = saved;
+            }
+        }
+
+        // A bookmark keeps the link text of its view. The store reads and writes each one again (TryNormalize).
+        [Test]
+        public void Bookmark_OfADeepView_KeepsItsDigits() {
+            string hash = ViewLink.Encode(Deep(1e-30));
+            Assert.IsTrue(BookmarkStore.TryNormalize(hash, out string normal, out ViewLinkState state));
+            Assert.AreEqual(hash, normal);
+            Assert.IsNotNull(state.mxDeep);
+
+            var store = new BookmarkStore();
+            Bookmark b = store.Add("Deep place", hash, "", 1798000000);
+            Assert.IsNotNull(b);
+            Assert.AreEqual(hash, b.hash);
+            ViewLinkState read = BookmarkStore.StateOf(b);
+            Assert.IsNotNull(read);
+            Assert.LessOrEqual(Math.Abs(Diff(read.mxDeep, D(X))), 1e-37);
+            Assert.LessOrEqual(Math.Abs(Diff(read.myDeep, D(Y))), 1e-37);
+            Assert.AreEqual(1e-30, read.mz);
+        }
+
+        // A bookmark of before: its text does not change.
+        [Test]
+        public void Bookmark_OfBefore_IsTheSameText() {
+            string hash = "v=1&t=gpu2d&w=m&mx=-0.743643887037151&my=0.13182590420533&mz=1.234567890123E-09&cr=-0.8&ci=0.156"
+                          + "&jx=0.1&jy=-0.2&jz=0.5&fam=Polynomial&alg=Escape%20Algorithm&cm=Gradient&th=4&it=500&deg=2";
+            Assert.IsTrue(BookmarkStore.TryNormalize(hash, out string normal, out ViewLinkState state));
+            Assert.AreEqual(hash, normal);
+            Assert.IsNull(state.mxDeep);
+            Assert.IsNull(state.myDeep);
+        }
+    }
+}

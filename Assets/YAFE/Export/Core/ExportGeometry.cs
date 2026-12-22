@@ -129,6 +129,7 @@ namespace YAFE.Export {
         // ---------------------------------------------------------------- 2D GPU
 
         /// Whole-image view of a width x height export of the on-screen view s (extents zoom x zoom * aspect).
+        /// The centre is in the view coordinates of s (-pan): an offset from the origin of s when s has one.
         public static PlaneView GpuExportView(Fractal2DSettings s, int width, int height) {
             double ex, ey;
             Contain(s.zoom, s.zoom * s.aspect, width, height, out ex, out ey);
@@ -188,8 +189,12 @@ namespace YAFE.Export {
         public static void ApplyGpuTileView(Material m, PlaneView tile, Fractal2DSettings s, int pixelsX, int pixelsY) {
             m.SetVector("_Zoom", new Vector4((float)tile.ExtentX, (float)tile.ExtentY, 0f, 0f));
             m.SetFloat("_Aspect", 1f);
-            m.SetVector("_Pan", new Vector4((float)(-tile.CenterX), (float)(-tile.CenterY), 0f, 0f));
-            m.SetVector("_CenterDS", DoubleSingle.SplitPair(tile.CenterX, tile.CenterY));
+            // The tile centre is in the view coordinates of s (as -pan is): the origin of s is added for the
+            // float and double-single paths. The perturbation path takes the origin with all its digits.
+            double centreX = s != null ? s.PlaneX(tile.CenterX) : tile.CenterX;
+            double centreY = s != null ? s.PlaneY(tile.CenterY) : tile.CenterY;
+            m.SetVector("_Pan", new Vector4((float)(-centreX), (float)(-centreY), 0f, 0f));
+            m.SetVector("_CenterDS", DoubleSingle.SplitPair(centreX, centreY));
             if (s != null && FractalShaderSetup.UsesPerturbation(s)) {
                 FractalShaderSetup.ApplyPerturbation(m, s, tile.CenterX, tile.CenterY, tile.ExtentX, tile.ExtentY, pixelsX, pixelsY);
             }

@@ -6,7 +6,8 @@
         "UnityEngine.UI",
         "YAFE.UI.Core",
         "YAFE.UI.Toolkit.Core",
-        "YAFE.Input.Core"
+        "YAFE.Input.Core",
+        "YAFE.Numerics"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

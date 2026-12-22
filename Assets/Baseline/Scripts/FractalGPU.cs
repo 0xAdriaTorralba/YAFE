@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using YAFE.GPU;
+using YAFE.Numerics;
 
 // Base class of the 2D GPU fractals (MandelbrotGPU = parameter plane, JuliaGPU = Julia plane).
 // The view state is kept in doubles (rp.xmax / rp.panX and settings.zoom / pan); the shader
 // receives it as floats, plus a double-single copy of the centre for the deep zoom path.
+// A deep view (docs/deep-zoom/DESIGN.md) also has an origin with many digits: the centre is origin - pan.
 // Shader, keywords and uniforms come from YAFE.GPU.FractalShaderSetup / FractalCatalog.
 public abstract class FractalGPU : Fractal
 {
@@ -27,6 +29,9 @@ public abstract class FractalGPU : Fractal
 
     /// True when the perturbation path renders the current view.
     public bool PerturbationActive { get { return FractalShaderSetup.UsesPerturbation(settings); } }
+
+    /// The smallest view size (zoom value) of this fractal: 1e-32 where the perturbation path draws it, else 1e-13.
+    public double MinZoom { get { return FractalShaderSetup.MinViewSize(settings); } }
 
     protected abstract bool IsJulia { get; }
 
@@ -192,9 +197,17 @@ public abstract class FractalGPU : Fractal
         RedrawThreshold();
     }
 
+    /// The view centre is -pan (a view without an origin).
     public void UpdatePosition(double panX, double panY){
+        UpdateView(null, null, panX, panY);
+    }
+
+    /// The view centre is origin - pan. The origin has many digits (deep zoom); null is 0.
+    public void UpdateView(DeepNumber originX, DeepNumber originY, double panX, double panY){
         this.rp.panX = panX;
         this.rp.panY = panY;
+        settings.originX = originX;
+        settings.originY = originY;
         settings.panX = panX;
         settings.panY = panY;
         RedrawPosition();
@@ -236,13 +249,13 @@ public abstract class FractalGPU : Fractal
     // half-width is zoom / 2, not rp.xmax (= zoom). The read-out must use the same scale, or a click picks a
     // point twice as far from the centre as the point under the pointer.
     public new double GetViewPortX(double x){
-        return 0.5 * (rp.xmin + ((double) x / rp.pwidth) * rp.viewPortWidth) - rp.panX;
+        return settings.PlaneX(0.5 * (rp.xmin + ((double) x / rp.pwidth) * rp.viewPortWidth) - rp.panX);
     }
 
     /// Imaginary part of the drawn point. Burning Ship is drawn with the imaginary axis flipped
     /// (ship upright), so the read-out flips it back and reports the c that is drawn.
     public new double GetViewPortY(double y){
-        double viewY = 0.5 * (rp.ymin + ((double) y / rp.pheight) * rp.viewPortHeight) - rp.panY;
+        double viewY = settings.PlaneY(0.5 * (rp.ymin + ((double) y / rp.pheight) * rp.viewPortHeight) - rp.panY);
         return FractalShaderSetup.ImaginaryFromView(settings, viewY);
     }
 

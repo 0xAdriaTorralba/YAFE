@@ -5,7 +5,8 @@
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "YAFE.UI.Core",
-        "YAFE.Input.Core"
+        "YAFE.Input.Core",
+        "YAFE.Numerics"
     ],
     "includePlatforms": [
         "Editor"

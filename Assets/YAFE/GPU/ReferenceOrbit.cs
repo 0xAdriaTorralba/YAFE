@@ -49,8 +49,43 @@ namespace YAFE.GPU {
             return Math.Abs(centreX.Subtract(X).ToDouble()) < limit && Math.Abs(centreY.Subtract(Y).ToDouble()) < limit;
         }
 
+        // The last view that Prepare got, and its offset. The page applies its settings each frame: a view that
+        // did not change needs no arithmetic with many digits (and no new objects).
+        bool prepared;
+        DeepNumber preparedOriginX, preparedOriginY;
+        double preparedCentreX, preparedCentreY, preparedSize, preparedOffsetX, preparedOffsetY;
+        int preparedIterations;
+
+        /// Makes the orbit ready for a view: centre = origin + (centreX, centreY), with this size and iteration
+        /// limit. Calculates the orbit again when it does not cover the view. Gives the offset of the view centre
+        /// from the reference point (centre - reference point, rounded to a double).
+        public void Prepare(DeepNumber originX, DeepNumber originY, double centreX, double centreY, double size,
+                            int iterations, out double offsetX, out double offsetY) {
+            bool same = prepared && Texture != null
+                && ReferenceEquals(originX, preparedOriginX) && ReferenceEquals(originY, preparedOriginY)
+                && centreX == preparedCentreX && centreY == preparedCentreY && size == preparedSize
+                && iterations == preparedIterations;
+            if (!same) {
+                DeepNumber cx = (ReferenceEquals(originX, null) ? DeepNumber.Zero : originX).Add(centreX);
+                DeepNumber cy = (ReferenceEquals(originY, null) ? DeepNumber.Zero : originY).Add(centreY);
+                if (!Covers(cx, cy, size, iterations)) Build(cx, cy, iterations);
+                preparedOffsetX = cx.Subtract(X).ToDouble();
+                preparedOffsetY = cy.Subtract(Y).ToDouble();
+                preparedOriginX = originX;
+                preparedOriginY = originY;
+                preparedCentreX = centreX;
+                preparedCentreY = centreY;
+                preparedSize = size;
+                preparedIterations = iterations;
+                prepared = true;
+            }
+            offsetX = preparedOffsetX;
+            offsetY = preparedOffsetY;
+        }
+
         /// Calculates the orbit of (cx, cy) for this iteration limit and uploads it.
         public void Build(DeepNumber cx, DeepNumber cy, int iterations) {
+            prepared = false;
             var watch = Stopwatch.StartNew();
             iterations = Math.Max(1, iterations);
             int rows = (iterations + 1 + RowWidth - 1) / RowWidth;
@@ -87,6 +122,7 @@ namespace YAFE.GPU {
             }
             texels = null;
             Count = 0;
+            prepared = false;
         }
     }
 }

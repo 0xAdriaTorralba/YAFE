@@ -1,7 +1,9 @@
 {
     "name": "YAFE.Input.Core",
     "rootNamespace": "YAFE.Input",
-    "references": [],
+    "references": [
+        "YAFE.Numerics"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

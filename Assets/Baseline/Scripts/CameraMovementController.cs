@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using System;
+using YAFE.Input;
+using YAFE.Numerics;
 
 public class CameraMovementController : MonoBehaviour
 {
@@ -16,8 +18,13 @@ public class CameraMovementController : MonoBehaviour
     // View state is kept in double precision so deep zooms are not limited by float.
     public double scale = 5.0;
 
-    // Zoom limit of the double-precision rendering (deep zoom).
+    // Zoom limit of the double-single rendering. A fractal that the perturbation path draws goes deeper: MinZoomNow.
     public const double MinZoom = 1e-13;
+
+    // Origin of the position values, with many digits, for a deep view (docs/deep-zoom/DESIGN.md, section 8):
+    // the view centre is origin - position. Null is 0: then the centre is -position, as before. Clamp keeps the
+    // origin that the view size needs (GestureMath.Anchor): none above a size of 1e-9, and near the centre below it.
+    private DeepNumber originX, originY;
 
     // The zoom value is the width of the square view. At the widest zoom the narrow side of the part on screen is
     // MaxZoom wide: 4.5 shows the whole Mandelbrot set (x -2..0.47, y +-1.12) with a margin of 0.25 at the start
@@ -37,6 +44,11 @@ public class CameraMovementController : MonoBehaviour
         view = GetComponent<RawImage>();
         fractal = GetComponent<FractalGPU>();
         coordinatesListener = GetComponent<CoordinatesListener>();
+    }
+
+    // The smallest zoom now: 1e-32 where the perturbation path draws the fractal, else MinZoom.
+    public double MinZoomNow {
+        get { return fractal != null ? fractal.MinZoom : MinZoom; }
     }
 
     // The widest zoom now: MaxZoom over the narrow side of the crop on screen (MaxZoom without a crop).
@@ -104,36 +116,105 @@ public class CameraMovementController : MonoBehaviour
         Clamp();
 
         fractal.UpdateZoom(smoothScale);
-        fractal.UpdatePosition(smoothX, smoothY);
+        fractal.UpdateView(originX, originY, smoothX, smoothY);
 
     }
 
+    private bool HasOrigin { get { return !ReferenceEquals(originX, null) || !ReferenceEquals(originY, null); } }
+
     private void Clamp(){
-        newX = Math.Max(-2.0, Math.Min(2.0, newX));
-        newY = Math.Max(-2.0, Math.Min(2.0, newY));
-        scale = Math.Max(MinZoom, Math.Min(MaxZoomNow, scale));
+        scale = Math.Max(MinZoomNow, Math.Min(MaxZoomNow, scale));
+        if (!HasOrigin && scale >= 2.0 * GestureMath.DeepHalfSize){
+            // A view that a double holds: as before.
+            newX = Math.Max(-2.0, Math.Min(2.0, newX));
+            newY = Math.Max(-2.0, Math.Min(2.0, newY));
+            return;
+        }
+        // The centre stays in [-2, 2], and the view gets the origin that its size needs.
+        double h = 0.5 * scale;
+        ViewWindow target = GestureMath.ClampWindow(new ViewWindow(originX, originY, -newX, -newY, h, h), h, h, 2.0);
+        target = GestureMath.Anchor(target);
+        MoveOrigin(target.ox, target.oy);
+        newX = 0.0 - target.cx;
+        newY = 0.0 - target.cy;
+    }
+
+    // Changes the origin. The displayed position keeps its place in the plane; the caller sets the target position.
+    private void MoveOrigin(DeepNumber ox, DeepNumber oy){
+        if (ReferenceEquals(ox, originX) && ReferenceEquals(oy, originY)) return;
+        ViewWindow shown = GestureMath.Rebase(new ViewWindow(originX, originY, -smoothX, -smoothY, 0.0, 0.0), ox, oy);
+        smoothX = 0.0 - shown.cx;
+        smoothY = 0.0 - shown.cy;
+        originX = ox;
+        originY = oy;
     }
 
     public void SetZoom(double zoom){
+        // A value that is not a number changes nothing (the view would be lost).
+        if (double.IsNaN(zoom) || double.IsInfinity(zoom)) return;
         scale = zoom;
     }
 
+    // The view centre becomes (-x, -y): a position without an origin, as before.
     public void SetPosition(double x, double y){
+        SetView(null, null, x, y);
+    }
+
+    // The view centre becomes origin - (x, y). The origin has many digits (deep zoom); null is 0.
+    public void SetView(DeepNumber ox, DeepNumber oy, double x, double y){
+        // Values that are not numbers change nothing (the view would be lost).
+        if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y)) return;
+        MoveOrigin(ox, oy);
         newX = x;
         newY = y;
+    }
+
+    // The view centre becomes (x, y), with all the digits.
+    public void SetCentre(DeepNumber x, DeepNumber y){
+        SetView(x, y, 0.0, 0.0);
     }
 
     public double GetZoom(){
         return scale;
     }
 
+    // The position without an origin: minus the view centre, rounded to a double.
     public double GetPositionX(){
-        return newX;
+        return ReferenceEquals(originX, null) ? newX : -GetCentreX().ToDouble();
     }
 
     public double GetPositionY(){
-        return newY;
+        return ReferenceEquals(originY, null) ? newY : -GetCentreY().ToDouble();
     }
+
+    // The origin (null is 0) and the position from it: the view centre is origin - position.
+    public DeepNumber OriginX { get { return originX; } }
+    public DeepNumber OriginY { get { return originY; } }
+    public double GetOffsetX(){ return newX; }
+    public double GetOffsetY(){ return newY; }
+
+    // The view centre with all its digits. The page reads its view each frame (status line, link), so the
+    // number of the last call is kept: a view that does not move makes no new objects.
+    public DeepNumber GetCentreX(){
+        if (ReferenceEquals(centreX, null) || !ReferenceEquals(centreOriginX, originX) || centreOffsetX != newX){
+            centreX = (ReferenceEquals(originX, null) ? DeepNumber.Zero : originX).Add(-newX);
+            centreOriginX = originX;
+            centreOffsetX = newX;
+        }
+        return centreX;
+    }
+
+    public DeepNumber GetCentreY(){
+        if (ReferenceEquals(centreY, null) || !ReferenceEquals(centreOriginY, originY) || centreOffsetY != newY){
+            centreY = (ReferenceEquals(originY, null) ? DeepNumber.Zero : originY).Add(-newY);
+            centreOriginY = originY;
+            centreOffsetY = newY;
+        }
+        return centreY;
+    }
+
+    private DeepNumber centreX, centreY, centreOriginX, centreOriginY;
+    private double centreOffsetX, centreOffsetY;
 
     // Zoom and position drawn this frame (the smoothed values that trail the target while smooth movement runs).
     public double GetDisplayedZoom(){
@@ -141,11 +222,22 @@ public class CameraMovementController : MonoBehaviour
     }
 
     public double GetDisplayedPositionX(){
-        return smoothX;
+        return ReferenceEquals(originX, null) ? smoothX : -originX.Add(-smoothX).ToDouble();
     }
 
     public double GetDisplayedPositionY(){
-        return smoothY;
+        return ReferenceEquals(originY, null) ? smoothY : -originY.Add(-smoothY).ToDouble();
+    }
+
+    // The displayed position from the origin (see GetOffsetX).
+    public double GetDisplayedOffsetX(){ return smoothX; }
+    public double GetDisplayedOffsetY(){ return smoothY; }
+
+    // True when the drawn view is the target view to within this fraction of the view size.
+    public bool AtRest(double fraction){
+        double tolerance = Math.Abs(scale) * fraction;
+        return Math.Abs(smoothScale - scale) <= tolerance
+            && Math.Abs(smoothX - newX) <= tolerance && Math.Abs(smoothY - newY) <= tolerance;
     }
 
     // Shows the target zoom and position at once (direct manipulation with touch gestures).

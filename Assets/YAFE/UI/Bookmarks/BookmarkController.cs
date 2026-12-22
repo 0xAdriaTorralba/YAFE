@@ -563,7 +563,9 @@ namespace YAFE.UI {
                 if (before == null || before.page != now.page) lastTouchedJulia = false;
                 return;
             }
-            bool m = !Same(before.mx, now.mx) || !Same(before.my, now.my) || !Same(before.mz, now.mz);
+            // A deep view changes in digits that the doubles do not have.
+            bool m = !Same(before.mx, now.mx) || !Same(before.my, now.my) || !Same(before.mz, now.mz)
+                     || !Equals(before.mxDeep, now.mxDeep) || !Equals(before.myDeep, now.myDeep);
             bool j = !Same(before.jx, now.jx) || !Same(before.jy, now.jy) || !Same(before.jz, now.jz);
             if (j && !m) lastTouchedJulia = true;
             else if (m && !j) lastTouchedJulia = false;
