@@ -27,10 +27,7 @@ namespace YAFE.UI {
                     if (cam == null) return true;
                     // Smooth movement: the drawn window trails the target. A fifth of a percent of the window
                     // is less than a pixel of the thumbnail.
-                    double tolerance = Math.Max(Math.Abs(cam.GetZoom()) * 0.002, 1e-15);
-                    return Math.Abs(cam.GetDisplayedZoom() - cam.GetZoom()) <= tolerance
-                        && Math.Abs(cam.GetDisplayedPositionX() - cam.GetPositionX()) <= tolerance
-                        && Math.Abs(cam.GetDisplayedPositionY() - cam.GetPositionY()) <= tolerance;
+                    return cam.AtRest(0.002);
                 }
                 case YafePage.Gpu3D:
                     return Texture3D() != null;

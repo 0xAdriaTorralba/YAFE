@@ -139,6 +139,65 @@ namespace YAFE.GPU.Tests {
             Assert.AreEqual(1e-30 / unit, Offset(material, false), 1e-36 / unit);
         }
 
+        // The page applies its settings each frame. Prepare keeps the last view and its offset.
+        [Test]
+        public void Prepare_GivesTheOffset_AndCalculatesOnlyWhenTheViewNeedsIt() {
+            Assert.IsTrue(DeepNumber.TryParse("-0.74999999999999999999995", out DeepNumber x));
+            Assert.IsTrue(DeepNumber.TryParse("0.12500000000000000000002", out DeepNumber y));
+            var orbit = new ReferenceOrbit();
+            try {
+                orbit.Prepare(x, y, 0.0, 0.0, 1e-30, 300, out double ox, out double oy);
+                Assert.AreEqual(1, orbit.Builds);
+                Assert.AreEqual(0.0, ox);
+                Assert.AreEqual(0.0, oy);
+                Assert.IsTrue(orbit.X == x);
+                Assert.IsTrue(orbit.Y == y);
+
+                orbit.Prepare(x, y, 0.0, 0.0, 1e-30, 300, out ox, out oy);
+                Assert.AreEqual(1, orbit.Builds, "the same view");
+                Assert.AreEqual(0.0, ox);
+
+                // The centre moves by half a view: the orbit stays, the offset is centre - reference point.
+                orbit.Prepare(x, y, 5e-31, -2.5e-31, 1e-30, 300, out ox, out oy);
+                Assert.AreEqual(1, orbit.Builds);
+                Assert.AreEqual(5e-31, ox, 1e-44);
+                Assert.AreEqual(-2.5e-31, oy, 1e-44);
+                orbit.Prepare(x, y, 5e-31, -2.5e-31, 1e-30, 300, out double ox2, out double oy2);
+                Assert.AreEqual(ox, ox2);
+                Assert.AreEqual(oy, oy2);
+
+                // Another origin object with the same view: the offset is the same, and there is no new orbit.
+                orbit.Prepare(x.Add(5e-31), y.Add(-2.5e-31), 0.0, 0.0, 1e-30, 300, out ox2, out oy2);
+                Assert.AreEqual(1, orbit.Builds);
+                Assert.AreEqual(ox, ox2, 1e-44);
+                Assert.AreEqual(oy, oy2, 1e-44);
+
+                // A null origin is 0. A larger view that the reference point is in keeps the orbit (the orbit
+                // of a point outside the set is complete for every iteration limit). -0.75 and 0.125 are exact
+                // doubles, so the offset is the difference of the texts.
+                orbit.Prepare(null, null, -0.75, 0.125, 1e-12, 400, out ox, out oy);
+                Assert.AreEqual(1, orbit.Builds);
+                Assert.AreEqual(-5e-23, ox, 1e-30);
+                Assert.AreEqual(-2e-23, oy, 1e-30);
+
+                // A view that is far from the reference point: a new orbit, at the centre of that view.
+                orbit.Prepare(null, null, 0.3, 0.5, 1e-12, 400, out ox, out oy);
+                Assert.AreEqual(2, orbit.Builds);
+                Assert.AreEqual(0.3, orbit.X.ToDouble());
+                Assert.AreEqual(0.5, orbit.Y.ToDouble());
+                Assert.AreEqual(0.0, ox);
+                Assert.AreEqual(0.0, oy);
+
+                orbit.Release();
+                Assert.IsTrue(orbit.Texture == null);
+                orbit.Prepare(null, null, 0.3, 0.5, 1e-12, 400, out ox, out oy);
+                Assert.AreEqual(3, orbit.Builds, "after Release the same view calculates the orbit again");
+                Assert.IsTrue(orbit.Texture != null);
+            } finally {
+                orbit.Release();
+            }
+        }
+
         [Test]
         public void Clone_HasNoOrbit() {
             Fractal2DSettings copy = s.Clone();

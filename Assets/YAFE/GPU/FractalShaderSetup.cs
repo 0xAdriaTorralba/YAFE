@@ -33,8 +33,43 @@ namespace YAFE.GPU {
         public Vector2 phoenixP = new Vector2(-0.5f, 0f);
 
         /// Origin of the view coordinates, with many digits (deep zoom): the view centre is origin - pan.
-        /// Null is 0, so a view without an origin is the view of before. Only the perturbation path reads it.
+        /// Null is 0, so a view without an origin is the view of before. The perturbation path uses all the
+        /// digits; the other paths use the centre rounded to a double (CentreX, CentreY).
         [NonSerialized] public DeepNumber originX, originY;
+
+        /// A point given in view coordinates (as -pan is: an offset from the origin) as a double of the plane:
+        /// origin + v, rounded one time. Without an origin it is v.
+        public double PlaneX(double viewX) { return Plane(originX, viewX); }
+        public double PlaneY(double viewY) { return Plane(originY, viewY); }
+
+        static double Plane(DeepNumber origin, double v) {
+            if (ReferenceEquals(origin, null)) return v;
+            // The numbers hold |v| < 2^32. A larger value, or one that is not a number, has no use for the
+            // digits of the origin (and the sum with many digits would be an error).
+            if (!(Math.Abs(v) < 1e9)) return origin.ToDouble() + v;
+            return origin.Add(v).ToDouble();
+        }
+
+        /// The view centre as a double: origin - pan. Without an origin it is -pan.
+        /// The page draws its view each frame, so the value of the last (origin, pan) is kept: a view that does
+        /// not move makes no arithmetic with many digits and no new objects.
+        public double CentreX { get { return Centre(originX, panX, ref centreOriginX, ref centrePanX, ref centreX); } }
+        public double CentreY { get { return Centre(originY, panY, ref centreOriginY, ref centrePanY, ref centreY); } }
+
+        [NonSerialized] DeepNumber centreOriginX, centreOriginY;
+        [NonSerialized] double centrePanX = double.NaN, centrePanY = double.NaN, centreX, centreY;
+
+        static double Centre(DeepNumber origin, double pan, ref DeepNumber lastOrigin, ref double lastPan, ref double last) {
+            if (ReferenceEquals(origin, null)) return Plane(null, -pan);
+            // The numbers do not change, so the same object is the same origin. A pan that is not a number is
+            // never equal to the last one: it is calculated each time.
+            if (!ReferenceEquals(origin, lastOrigin) || pan != lastPan) {
+                last = Plane(origin, -pan);
+                lastOrigin = origin;
+                lastPan = pan;
+            }
+            return last;
+        }
 
         // The reference orbit of the perturbation path. This object owns it: see ReleaseOrbit.
         [NonSerialized] internal ReferenceOrbit orbit;
@@ -71,6 +106,11 @@ namespace YAFE.GPU {
 
         /// The view centre must be inside this range for the perturbation path (the numbers hold |v| < 2^32).
         const double PerturbationMaxCentre = 1e9;
+
+        /// The smallest view size of a view that the perturbation path draws (docs/deep-zoom/DESIGN.md, section 5),
+        /// and of every other view (the limit of double-single).
+        public const double MinPerturbationSize = 1e-32;
+        public const double MinDoubleSingleSize = 1e-13;
 
         static int perturbationSupport;     // 0 = not asked yet, 1 = yes, -1 = no
 
@@ -110,13 +150,24 @@ namespace YAFE.GPU {
         /// escape algorithm, parameter plane) at a view size below PerturbationThreshold, with deep zoom not Off.
         /// UsesDeepZoom is also true for such a view (a deep path is active).
         public static bool UsesPerturbation(Fractal2DSettings s) {
-            if (s.deepZoom == DeepZoomMode.Off || s.julia) return false;
             double size = Math.Abs(s.zoom);
             if (!(size < PerturbationThreshold) || size == 0.0) return false;
             if (!(Math.Abs(s.panX) < PerturbationMaxCentre) || !(Math.Abs(s.panY) < PerturbationMaxCentre)) return false;
+            return PerturbationAvailable(s);
+        }
+
+        /// True when the perturbation path draws this fractal at a small view size: all the conditions of
+        /// UsesPerturbation but the size and the centre of the view.
+        public static bool PerturbationAvailable(Fractal2DSettings s) {
+            if (s.deepZoom == DeepZoomMode.Off || s.julia) return false;
             var fam = FractalCatalog.FindFamily(s.family);
             if (fam.Formula != Formula2D.Polynomial || UsesHenriksen(s) || EffectiveDegree(s) != 2) return false;
             return PerturbationSupported;
+        }
+
+        /// The smallest view size that the page allows for this fractal.
+        public static double MinViewSize(Fractal2DSettings s) {
+            return PerturbationAvailable(s) ? MinPerturbationSize : MinDoubleSingleSize;
         }
 
         /// Orbit-trap colouring only where the shader computes a trap: not for Henriksen
@@ -216,9 +267,11 @@ namespace YAFE.GPU {
             float zoom = (float)s.zoom;
 
             m.SetVector("_Zoom", new Vector4(zoom, zoom, 0f, 0f));
-            m.SetVector("_Pan", new Vector4((float)s.panX, (float)s.panY, 0f, 0f));
-            // The view centre is -pan; split it into double-single pairs for the deep zoom path.
-            m.SetVector("_CenterDS", DoubleSingle.SplitPair(-s.panX, -s.panY));
+            // The view centre is origin - pan (without an origin: -pan). The float path gets it as a float, the
+            // double-single path as double-single pairs.
+            double centreX = s.CentreX, centreY = s.CentreY;
+            m.SetVector("_Pan", new Vector4((float)(-centreX), (float)(-centreY), 0f, 0f));
+            m.SetVector("_CenterDS", DoubleSingle.SplitPair(centreX, centreY));
             m.SetFloat("_DSOne", 1f);
             m.SetFloat("_Aspect", s.aspect);
             m.SetFloat("_Iterations", Mathf.Max(1, s.iterations));
@@ -264,15 +317,12 @@ namespace YAFE.GPU {
         public static void ApplyPerturbation(Material m, Fractal2DSettings s, double centreX, double centreY,
                                              double extentX, double extentY, int pixelsX = 0, int pixelsY = 0) {
             if (m == null) return;
-            DeepNumber cx = (s.originX ?? DeepNumber.Zero).Add(centreX);
-            DeepNumber cy = (s.originY ?? DeepNumber.Zero).Add(centreY);
             double size = Math.Abs(s.zoom);
             int iterations = Mathf.Max(1, s.iterations);
             if (s.orbit == null) s.orbit = new ReferenceOrbit();
-            if (!s.orbit.Covers(cx, cy, size, iterations)) s.orbit.Build(cx, cy, iterations);
+            s.orbit.Prepare(s.originX, s.originY, centreX, centreY, size, iterations, out double offsetX, out double offsetY);
 
             double unit = PerturbationUnit(size);
-            double offsetX = cx.Subtract(s.orbit.X).ToDouble(), offsetY = cy.Subtract(s.orbit.Y).ToDouble();
             m.SetTexture("_RefTex", s.orbit.Texture);
             m.SetVector("_RefInfo", new Vector4(1f / ReferenceOrbit.RowWidth, 1f / s.orbit.Rows, s.orbit.Count, 0f));
             bool grid = pixelsX > 0 && pixelsY > 0;

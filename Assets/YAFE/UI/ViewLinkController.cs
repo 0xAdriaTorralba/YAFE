@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using YAFE.Numerics;
 
 namespace YAFE.UI {
 
@@ -241,15 +242,27 @@ namespace YAFE.UI {
             var camM = m.GetComponent<CameraMovementController>();
             var camJ = j.GetComponent<CameraMovementController>();
             if (s.cr.HasValue && s.ci.HasValue) controller.SelectJuliaSeed(s.cr.Value, s.ci.Value); // resets the Julia view
-            SetGpuWindow(camM, s.mx, s.my, s.mz);
-            SetGpuWindow(camJ, s.jx, s.jy, s.jz);
+            SetGpuWindow(camM, s.mx, s.my, s.mz, s.mxDeep, s.myDeep);
+            SetGpuWindow(camJ, s.jx, s.jy, s.jz, null, null);
         }
 
         // The GPU shader subtracts the camera position: the view centre is -position.
-        static void SetGpuWindow(CameraMovementController cam, double? x, double? y, double? z) {
+        // deepX, deepY: the centre with all its digits, when the link has them (a deep view).
+        static void SetGpuWindow(CameraMovementController cam, double? x, double? y, double? z, DeepNumber deepX, DeepNumber deepY) {
             if (cam == null || !(x.HasValue || y.HasValue || z.HasValue)) return;
             if (z.HasValue) cam.SetZoom(z.Value);
-            cam.SetPosition(x.HasValue ? -x.Value : cam.GetPositionX(), y.HasValue ? -y.Value : cam.GetPositionY());
+            // A deep view (the camera has an origin after the zoom of the link) keeps the digits of a part of the
+            // centre that the link does not have ("mz" only, or "mx" without "my").
+            bool keepsDeepPart = (!x.HasValue || !y.HasValue)
+                                 && (!ReferenceEquals(cam.OriginX, null) || !ReferenceEquals(cam.OriginY, null));
+            if (!ReferenceEquals(deepX, null) || !ReferenceEquals(deepY, null) || keepsDeepPart) {
+                // A part without more digits than a double is that double; a part that is not in the link stays.
+                DeepNumber cx = !ReferenceEquals(deepX, null) ? deepX : x.HasValue ? DeepNumber.FromDouble(x.Value) : cam.GetCentreX();
+                DeepNumber cy = !ReferenceEquals(deepY, null) ? deepY : y.HasValue ? DeepNumber.FromDouble(y.Value) : cam.GetCentreY();
+                cam.SetCentre(cx, cy);
+            } else {
+                cam.SetPosition(x.HasValue ? -x.Value : cam.GetPositionX(), y.HasValue ? -y.Value : cam.GetPositionY());
+            }
             cam.SnapToTarget();
         }
 
@@ -327,7 +340,14 @@ namespace YAFE.UI {
             var j = FindFirstObjectByType<JuliaGPU>(FindObjectsInactive.Include);
             var camM = m != null ? m.GetComponent<CameraMovementController>() : null;
             var camJ = j != null ? j.GetComponent<CameraMovementController>() : null;
-            if (camM != null) { s.mx = -camM.GetPositionX(); s.my = -camM.GetPositionY(); s.mz = camM.GetZoom(); }
+            if (camM != null) {
+                s.mx = -camM.GetPositionX(); s.my = -camM.GetPositionY(); s.mz = camM.GetZoom();
+                // A deep view: the camera has an origin, and the link gets the centre with all its digits.
+                if (!ReferenceEquals(camM.OriginX, null) || !ReferenceEquals(camM.OriginY, null)) {
+                    s.mxDeep = camM.GetCentreX();
+                    s.myDeep = camM.GetCentreY();
+                }
+            }
             if (camJ != null) { s.jx = -camJ.GetPositionX(); s.jy = -camJ.GetPositionY(); s.jz = camJ.GetZoom(); }
             if (j != null) { var seed = j.GetSeed(); s.cr = seed.x; s.ci = seed.y; }
         }

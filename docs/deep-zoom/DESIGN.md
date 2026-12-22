@@ -145,15 +145,52 @@ and the delta loses its digits. The shader finds that condition and corrects it 
 
 ## 8. View state, links and bookmarks
 
-- The camera keeps the centre as an anchor with many digits plus a `double` offset. Above a width of 1e-9 the
-  anchor is 0 and the values are the same as today.
-- Gestures calculate in `double` relative to the anchor (pan and zoom steps are small numbers).
-- A link writes `mx` and `my` as decimal numbers with the digits the view needs (width 1e-30: 37 digits). The
-  key names and `v=1` do not change. A link of today has at most 17 digits and decodes to the same view.
-  An older version of the app reads a new link and rounds the numbers.
-- Bookmarks store the link text, so they keep the precision with no change of their file format.
+- The camera of a GPU view keeps an origin with many digits (`DeepNumber`) and its position as a `double`
+  offset from it: centre = origin - position. A view that is 1e-9 wide or wider has no origin (the origin is
+  0), and all values are the values of before. A smaller view gets an origin (`GestureMath.Anchor`). When
+  the offset is above 2048 half sizes of the view, the centre becomes the new origin. So the last bit of the
+  offset is below 1e-12 of the size of the view.
+- Gestures calculate in `double` relative to the origin (a pan or a zoom step is a small number). The window
+  of a gesture (`ViewWindow`) carries the origin.
+- The shader paths. The perturbation path gets the origin with all its digits (for the reference orbit and
+  for the offset of the view centre from it). The `float` and double-single paths get the centre rounded to
+  a `double`, as before.
+- The smallest view width is 1e-32 where the perturbation path is available (section 7) and 1e-13 elsewhere.
+  The camera and the gestures use the same limit (`FractalShaderSetup.MinViewSize`). The link decoder has
+  its own constant for the smallest `mz` of the GPU page (`ViewLink.MinGpuZoom`, 1e-32; a test compares it
+  with the limit of the page), and the page limits the value again for the fractal that it shows. A change
+  of the fractal (family, degree, algorithm) at a depth that the new fractal cannot draw moves the view back
+  to 1e-13.
+- A link writes `mx` and `my` of a deep Mandelbrot view of the GPU page as decimal numbers with the digits
+  that the view needs: so many fraction digits that the rounding moves the view by 1e-7 of its size or less,
+  and 18 at least (width 1e-30: 37 digits). The zeros at the end are written: the number of digits says that
+  the text is a number with many digits. The key names and `v=1` do not change.
+- A part of the centre that is near zero (a view near an axis) has zeros at the start of its text, and those
+  are not digits of the number. The link then writes more fraction digits (56 at most), so that the text has
+  18 significant digits and the decoder reads all of them. With these rules the text of a link does not
+  change when it is read and written again. One exception: a part below 1e-39 cannot get 18 digits. The
+  decoder reads it as a `double` (the view moves by less than 1e-20 of its size), and the text of that part
+  can change one time.
+- A link that has only a part of the view (typed by hand: `mz` without `mx` and `my`) changes only that part.
+  The other parts of a deep view keep their digits.
+- A link of before has 17 significant digits at most in each number (the round-trip format of a `double`)
+  and decodes to the same values as before. The decoder reads a number with all its digits only when the
+  text has more than 17 significant digits, only for `mx` and `my`, and only for the GPU page.
+- The decoder of before read each number as a `double`, so an older version of the app rounds the numbers
+  of a new link and stops at its own smallest view. This is from the code; no old build was run.
+- Bookmarks store the link text, so they keep the digits with no change of their file format.
 - The tiled export uses the same reference orbit for all tiles; each tile gets its offset from the reference
   point.
+- The CPU page is not changed. The Julia view and the fractals without the perturbation path have the same
+  camera code, so their camera also keeps an origin below a width of 1e-9. They draw the centre rounded to a
+  `double`, their link has that `double`, and their smallest view is the one of before (1e-13).
+- Not changed: the iteration limit of the page (1000). Many deep places need more iterations than that to
+  show their detail. A higher limit changes the slider of the page; it is a separate pull request.
+- Tests: `GestureMathOriginTests`, `ViewLinkDeepTests` (EditMode), and `DeepViewPlayModeTests`, which opens
+  a link with 45 digits at 1e-30 on the page, reads the link of the page, moves the view with the gesture
+  code and checks the limits. With smooth movement on, it also follows the drawn view frame by frame while
+  the origin changes, disappears and appears. The picture of the page at 1e-30 was read by eye; it is not
+  compared pixel by pixel (the bar of section 9 does that for the shader).
 
 ## 9. Acceptance bar (fixed before the results)
 
@@ -278,8 +315,9 @@ so a later change cannot break it without a failed test.
 
 1. This document and the fixed-point numbers (with decimal text conversion).
 2. Reference orbit, shader path, export tiles, the reference program and the 22 images.
-3. Camera anchor, gestures, links, bookmarks, zoom limit, iteration limit of the GPU page.
-4. Julia sets, if step 1 to 3 are clean.
+3. Camera origin, gestures, links, bookmarks, zoom limit.
+4. Iteration limit of the GPU page.
+5. Julia sets, if step 1 to 3 are clean.
 
 ## 12. Results
 

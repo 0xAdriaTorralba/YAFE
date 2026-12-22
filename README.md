@@ -18,7 +18,7 @@ Find the Final Degree Project memory [here](http://diposit.ub.edu/dspace/handle/
 
 ### 2D fractals on the GPU
 - Polynomial, Burning Ship, Tricorn, Celtic, Phoenix and Newton, drawn by shaders.
-- Deep zoom with double-single precision.
+- Deep zoom: double-single precision to a view width of 1e-13, and perturbation theory for the Mandelbrot set to a view width of 1e-32 ([design and measurements](docs/deep-zoom/DESIGN.md)). Links and bookmarks keep the precision of a deep view.
 - Smooth colour modes, orbit traps, and palette offset, density and cycling.
 
 ### 3D fractals on the GPU

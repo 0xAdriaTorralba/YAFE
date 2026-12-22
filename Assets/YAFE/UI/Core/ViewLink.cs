@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using YAFE.Numerics;
 
 namespace YAFE.UI {
 
@@ -14,6 +15,11 @@ namespace YAFE.UI {
 
         // 2D views: centre and half size of the visible window in the complex plane.
         public double? mx, my, mz;        // Mandelbrot view
+
+        // GPU 2D page, deep zoom: the centre of the Mandelbrot view with all its digits (a double holds 17, and a
+        // view that is 1e-30 wide needs 37). Null when the link has no more digits than a double: then mx and my
+        // are the centre, as before. When they are set, mx and my hold the same numbers rounded to a double.
+        public DeepNumber mxDeep, myDeep;
         public double? jx, jy, jz;        // Julia view
         public double? cr, ci;            // Julia constant c
 
@@ -38,6 +44,9 @@ namespace YAFE.UI {
     // A custom palette adds its colour stops: &cm=Sunset&pal=1AAAA... ("pal" is not written for the built-in maps).
     // Numbers use the invariant culture and the round-trip format, so a link opens the same view on every locale.
     // Decoding clamps every value to the ranges the pages accept and ignores unknown keys.
+    // A deep view of the GPU page (docs/deep-zoom/DESIGN.md, section 8) writes mx and my as decimal numbers with
+    // more digits than a double holds, for example mx=-0.7766105925997018565640395025529947493&mz=1e-30.
+    // The keys and the version are the same: a link with 17 digits or fewer decodes as before.
     public static class ViewLink {
         public const int Version = 1;
 
@@ -45,6 +54,11 @@ namespace YAFE.UI {
         // (the CPU page limits it to 2) or the width of the square GPU view (4.5, or more when the UI Toolkit shell
         // crops the square: CameraMovementController.MaxZoomNow). Each page limits the value again when it opens it.
         public const double MinHalfSize = 4e-13, MaxZoom = 16.0, MaxCentre = 2.0, MaxSeed = 4.0;
+        // The smallest width of the Mandelbrot view of the GPU page (YAFE.GPU.FractalShaderSetup.MinPerturbationSize).
+        // The page limits the value again: a fractal without the perturbation path stops at 1e-13.
+        public const double MinGpuZoom = 1e-32;
+        // A number text with more significant digits than this is read with all its digits (GPU page, mx and my).
+        public const int DoubleDigits = 17;
         public const int MinIterations = 10, MaxIterations = 10000, MinThreshold = 2, MaxThreshold = 100,
                          MinDegree = 1, MaxDegree = 16;
         public const float MaxCameraDistance = 100f;
@@ -63,7 +77,7 @@ namespace YAFE.UI {
             Add(sb, "t", PageCode(s.page));
             if (s.Is2D) {
                 Add(sb, "w", s.juliaView ? "j" : "m");
-                Add(sb, "mx", s.mx); Add(sb, "my", s.my); Add(sb, "mz", s.mz);
+                AddCentre(sb, "mx", s.mxDeep, s.mx, s.mz); AddCentre(sb, "my", s.myDeep, s.my, s.mz); Add(sb, "mz", s.mz);
                 Add(sb, "cr", s.cr); Add(sb, "ci", s.ci);
                 Add(sb, "jx", s.jx); Add(sb, "jy", s.jy); Add(sb, "jz", s.jz);
                 Add(sb, "fam", s.family);
@@ -98,7 +112,11 @@ namespace YAFE.UI {
                 s.juliaView = map.TryGetValue("w", out var w) && w == "j";
                 s.mx = Num(map, "mx", -MaxCentre, MaxCentre);
                 s.my = Num(map, "my", -MaxCentre, MaxCentre);
-                s.mz = Num(map, "mz", MinHalfSize, MaxZoom);
+                s.mz = Num(map, "mz", page == ViewLinkState.PageGpu2D ? MinGpuZoom : MinHalfSize, MaxZoom);
+                if (page == ViewLinkState.PageGpu2D) {
+                    if (s.mx.HasValue) s.mxDeep = Deep(map, "mx", MaxCentre);
+                    if (s.my.HasValue) s.myDeep = Deep(map, "my", MaxCentre);
+                }
                 s.jx = Num(map, "jx", -MaxCentre, MaxCentre);
                 s.jy = Num(map, "jy", -MaxCentre, MaxCentre);
                 s.jz = Num(map, "jz", MinHalfSize, MaxZoom);
@@ -136,6 +154,57 @@ namespace YAFE.UI {
             if (value.HasValue) Add(sb, key, value.Value.ToString(CultureInfo.InvariantCulture));
         }
 
+        // A part of the centre of the Mandelbrot view: the deep number when there is one, else the double.
+        static void AddCentre(StringBuilder sb, string key, DeepNumber deep, double? value, double? size) {
+            if (ReferenceEquals(deep, null)) Add(sb, key, value);
+            else Add(sb, key, CentreText(deep, size));
+        }
+
+        /// The text of a part of a deep centre: CentreDigits fraction digits, and more for a small value (the zeros
+        /// at the start are not digits of the number), until the text has more digits than a double holds. The
+        /// decoder then reads the text as a number with many digits, and the text of the link does not change
+        /// when it is read and written again. A value below 1e-39 cannot get that many digits; the decoder reads
+        /// it as a double, which holds it to 1e-55.
+        public static string CentreText(DeepNumber value, double? size) {
+            const int most = DeepNumber.MaxFractionDigits;
+            int least = CentreDigits(size);
+            string text = DeepText(value, least);
+            if (value.Sign == 0 || least >= most || SignificantDigits(text) > DoubleDigits) return text;
+            // Here the number is below 1 in size. The zeros at the start, from the text with all the digits.
+            int all = SignificantDigits(DeepText(value, most));
+            if (all == 0) return text;
+            int zeros = most - all;
+            for (int pass = 0; pass < 2; pass++) {
+                int digits = Math.Min(most, Math.Max(least, zeros + DoubleDigits + 1));
+                text = DeepText(value, digits);
+                // A value that rounds up to the next power of ten (0.000999... to 0.001) has one zero fewer: the
+                // digits follow the text that is written, so the text of the rounded value is the same text.
+                int now = digits - SignificantDigits(text);
+                if (now >= zeros) break;
+                zeros = now;
+            }
+            return text;
+        }
+
+        /// Fraction digits of a deep centre for a view of this size: the rounding moves the view by 1e-7 of its
+        /// size or less. Not fewer than 18. CentreText adds digits for a small value.
+        public static int CentreDigits(double? size) {
+            double z = size.HasValue && size.Value > 0.0 && IsFinite(size.Value) ? size.Value : 1.0;
+            int digits = (int)Math.Ceiling(-Math.Log10(z)) + 7;
+            return Math.Max(DoubleDigits + 1, Math.Min(DeepNumber.MaxFractionDigits, digits));
+        }
+
+        /// Decimal text with exactly this number of fraction digits: the zeros at the end are written, so the
+        /// number of digits says that the text is a deep number ("-0.750000000000000000" is not the double -0.75
+        /// for the decoder, but the same number with all its digits).
+        public static string DeepText(DeepNumber value, int fractionDigits) {
+            string text = value.ToString(fractionDigits);
+            int point = text.IndexOf('.');
+            int have = point < 0 ? 0 : text.Length - point - 1;
+            if (have >= fractionDigits) return text;
+            return text + (point < 0 ? "." : "") + new string('0', fractionDigits - have);
+        }
+
         static string Join(float[] values) {
             var parts = new string[values.Length];
             for (int i = 0; i < values.Length; i++) parts[i] = values[i].ToString("R", CultureInfo.InvariantCulture);
@@ -163,6 +232,30 @@ namespace YAFE.UI {
             if (!map.TryGetValue(key, out var s)) return null;
             if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) || !IsFinite(d)) return null;
             return Math.Max(min, Math.Min(max, d));
+        }
+
+        // A number with more digits than a double holds, inside [-max, max]. Null for every other text: then the
+        // double of Num is the value, as it was before deep numbers.
+        static DeepNumber Deep(Dictionary<string, string> map, string key, double max) {
+            if (!map.TryGetValue(key, out var s)) return null;
+            s = s.Trim();
+            if (SignificantDigits(s) <= DoubleDigits) return null;
+            if (!DeepNumber.TryParse(s, out DeepNumber value)) return null;
+            DeepNumber limit = DeepNumber.FromDouble(max);
+            return value.CompareTo(limit) <= 0 && value.CompareTo(limit.Negate()) >= 0 ? value : null;
+        }
+
+        /// The digits of a number text without the zeros at its start ("0.00120" has 3) and without the exponent.
+        public static int SignificantDigits(string text) {
+            int count = 0;
+            if (text == null) return 0;
+            foreach (char c in text) {
+                if (c == 'e' || c == 'E') break;
+                if (c < '0' || c > '9') continue;
+                if (count == 0 && c == '0') continue;
+                count++;
+            }
+            return count;
         }
 
         static int? Int(Dictionary<string, string> map, string key, int min, int max) {
