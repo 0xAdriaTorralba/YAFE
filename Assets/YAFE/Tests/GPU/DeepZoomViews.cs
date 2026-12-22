@@ -77,6 +77,16 @@ namespace YAFE.GPU.Tests {
             new DeepView { Name = "minibrot_1e-30_tiled", X = MinibrotX, Y = MinibrotY, Width = "1e-30", Iterations = 2000, Tiled = true },
         };
 
+        /// Not a view of the bar: the measurement for high iteration counts (docs/deep-zoom/DESIGN.md, section 13).
+        /// A Misiurewicz point in Seahorse Valley nearer to the cusp; the pixels of this view escape between
+        /// iteration 8248 and iteration 9974.
+        const string ValleyX = "-0.761845310962800517750111210526890637684447309";
+        const string ValleyY = "0.087562212010009698615732278380133032325322002";
+
+        public static readonly DeepView[] HighCounts = {
+            View("valley", ValleyX, ValleyY, "1e-30", 10000),
+        };
+
         static DeepView View(string point, string x, string y, string width, int iterations) {
             return new DeepView { Name = point + "_" + width, X = x, Y = y, Width = width, Iterations = iterations };
         }

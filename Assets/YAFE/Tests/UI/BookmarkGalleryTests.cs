@@ -12,8 +12,9 @@ namespace YAFE.Tests.UI {
     public class BookmarkGalleryTests {
 
         const int Cpu = ViewLinkState.PageCpu2D, Gpu = ViewLinkState.PageGpu2D, ThreeD = ViewLinkState.PageGpu3D;
-        // Ranges of the page options (FractalOptions2D.Iterations, FractalOptions3D.Power).
-        const int MinPageIterations = 10, MaxPageIterations = 1000, Min3DDegree = 2, Max3DDegree = 10;
+        // Ranges of the page options (FractalOptions3D.Power, and the iterations that the two 2D pages accept: a place
+        // opens on the CPU page too).
+        const int MinPageIterations = IterationLimits.Min, MaxPageIterations = IterationLimits.MaxCpu, Min3DDegree = 2, Max3DDegree = 10;
 
         static IEnumerable<GalleryPlace> Places2D() { return BookmarkGallery.Places.Where(p => !p.is3D); }
 

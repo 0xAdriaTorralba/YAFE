@@ -46,6 +46,32 @@ namespace YAFE.GPU.Tests {
             }
         }
 
+        /// A view with more than 8000 iterations for each pixel (docs/deep-zoom/DESIGN.md, section 13): the page
+        /// accepts 10 000 iterations. The limits are those of the other images of this class: the limits of the
+        /// bar, with the smaller group limit. This test sets the iterations of the image directly; the limit of
+        /// the page has its own tests (FractalOptionsTests, DeepViewPlayModeTests).
+        [Test]
+        public void Image_WithHighCounts_HasTheCountsOfTheReference(
+                [ValueSource(typeof(DeepZoomViews), nameof(DeepZoomViews.HighCounts))] DeepView view, [Values(2, 32)] int radius) {
+            ReferenceCounts reference = DeepZoomViews.Fixture(view);
+            Assert.AreEqual(10000, view.Iterations);
+            Assert.AreEqual(view.Iterations, reference.Iterations, "N of the fixture");
+            Assert.AreEqual(Pixels, reference.Width, "width of the fixture");
+            int least = int.MaxValue;
+            foreach (int count in reference.For(radius)) least = Mathf.Min(least, count);
+            Assert.Greater(least, 8000, "each pixel of this view needs more than 8000 iterations");
+
+            Fractal2DSettings s = DeepZoomViews.Settings(view, radius);
+            try {
+                Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s), "perturbation path");
+                RawImage image = DeepZoomViews.Draw(s, Pixels, Pixels);
+                Assert.AreEqual(10001, s.Orbit.Count, "the reference orbit does not escape: 10 000 iterations");
+                AssertLikeTheReference(DeepZoomViews.Measure(image, reference.For(radius), view.Iterations), view.Name);
+            } finally {
+                s.ReleaseOrbit();
+            }
+        }
+
         /// The screen has no pixel grid (FractalShaderSetup.Apply does not know the size of the target): a pixel
         /// can be about 1e-6 of the view away from its exact place (FractalShaderSetup.ApplyPerturbation). Where
         /// the set is not chaotic at that size, the counts are the counts of the reference.

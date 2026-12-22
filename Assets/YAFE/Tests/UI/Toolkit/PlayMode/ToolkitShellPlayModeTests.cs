@@ -433,6 +433,53 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             Bounds(shell, "Tk Row palettes:edit");
         }
 
+        // The iterations of the GPU page go from 10 to 10000 on a logarithmic track (docs/deep-zoom/DESIGN.md,
+        // section 13): each factor of 10 has one third of the track.
+        [UnityTest]
+        public IEnumerator IterationsOfTheGpuPage_GoTo10000OnALogarithmicTrack() {
+            Component shell = null;
+            yield return OpenShell(s => shell = s);
+            yield return Resize(shell, 393f, 852f, true);
+            Command(shell, "panel options View");
+            yield return Seconds(0.6f);
+            var iterations = Descriptor(shell, "slider:Max Iterations Slider");
+            var slider = Shown(shell, "Tk Row slider:Max Iterations Slider");
+            Assert.IsNotNull(slider, "the iterations row");
+            var field = Shown(shell, "Tk Row slider:Max Iterations Slider Field") as TextField;
+            Assert.IsNotNull(field, "the value field");
+            var track = Shown(shell, "Tk Row slider:Max Iterations Slider Track");
+            Assert.IsNotNull(track, "the track");
+            var knob = track.Q("Knob");
+            Assert.IsNotNull(knob, "the knob");
+            Func<float> knobPercent = () => knob.style.left.value.value;
+
+            Assert.AreEqual(100f, SliderValue(iterations), "the start value");
+            Assert.AreEqual(100f / 3f, knobPercent(), 0.05f, "100 is at one third of the track");
+
+            field.value = "5000";
+            yield return Frames(3);
+            Assert.AreEqual(5000f, SliderValue(iterations), "a typed value above 1000 is applied");
+            Assert.AreEqual(100f * Mathf.Log10(500f) / 3f, knobPercent(), 0.05f, "5000 on the track");
+            field.value = "20000";
+            yield return Frames(3);
+            Assert.AreEqual(10000f, SliderValue(iterations), "the largest value");
+            Assert.AreEqual(100f, knobPercent(), 0.05f);
+
+            // A press in the middle of the track: 10 x 1000^0.5 = 316 (the linear scale gives 5005).
+            float width = track.resolvedStyle.width;
+            Assert.Greater(width, 100f, "the track has a width");
+            var setFromX = slider.GetType().GetMethod("SetFromX", Any);
+            Assert.IsNotNull(setFromX, "TkSlider.SetFromX");
+            setFromX.Invoke(slider, new object[] { width * 0.5f });
+            yield return Frames(3);
+            Assert.AreEqual(316f, SliderValue(iterations), "the middle of the track");
+            Assert.AreEqual(50f, knobPercent(), 0.1f);
+            setFromX.Invoke(slider, new object[] { -50f });
+            Assert.AreEqual(10f, SliderValue(iterations), "the start of the track");
+            setFromX.Invoke(slider, new object[] { width + 50f });
+            Assert.AreEqual(10000f, SliderValue(iterations), "the end of the track");
+        }
+
         [UnityTest]
         public IEnumerator TypeGridOfThe3DPage() {
             ViewLinkBridge.SetStartupHash("v=1&t=gpu3d");

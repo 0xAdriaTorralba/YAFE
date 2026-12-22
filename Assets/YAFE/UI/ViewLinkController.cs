@@ -251,8 +251,10 @@ namespace YAFE.UI {
         static void SetGpuWindow(CameraMovementController cam, double? x, double? y, double? z, DeepNumber deepX, DeepNumber deepY) {
             if (cam == null || !(x.HasValue || y.HasValue || z.HasValue)) return;
             if (z.HasValue) cam.SetZoom(z.Value);
-            // A deep view (the camera has an origin after the zoom of the link) keeps the digits of a part of the
-            // centre that the link does not have ("mz" only, or "mx" without "my").
+            // A deep view (the camera has an origin) keeps the digits of a part of the centre that the link does
+            // not have ("mz" only, or "mx" without "my"). SetZoom only stores the size, so this is the origin of
+            // before the link. A link that makes the view wide takes this branch too: SnapToTarget then gives the
+            // view without an origin, at the centre rounded to a double.
             bool keepsDeepPart = (!x.HasValue || !y.HasValue)
                                  && (!ReferenceEquals(cam.OriginX, null) || !ReferenceEquals(cam.OriginY, null));
             if (!ReferenceEquals(deepX, null) || !ReferenceEquals(deepY, null) || keepsDeepPart) {

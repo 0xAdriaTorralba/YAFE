@@ -201,12 +201,15 @@ namespace YAFE.Export {
         }
 
         /// GPU tile size: smaller tiles for costly views, so no single draw call runs long (a long draw call can
-        /// reset the GPU driver or lose the WebGL context).
+        /// reset the GPU driver or lose the WebGL context). Each step keeps pixels x cost of one draw call at or
+        /// below that of a full tile with 1000 iterations (1024 x 1024 x 1000), up to the largest cost of the GPU
+        /// page: 10 000 iterations of a deep view.
         public static int GpuTileSize(Fractal2DSettings s, int maxTextureSize) {
             long cost = Math.Max(1, s.iterations) * (FractalShaderSetup.UsesDeepZoom(s) ? 4L : 1L);
             int t = DefaultGpuTile;
             if (cost > 1000) t = 512;
             if (cost > 4000) t = 256;
+            if (cost > 16000) t = 128;
             if (maxTextureSize > 0) t = Math.Min(t, maxTextureSize);
             return Math.Max(16, t);
         }

@@ -184,8 +184,7 @@ and the delta loses its digits. The shader finds that condition and corrects it 
 - The CPU page is not changed. The Julia view and the fractals without the perturbation path have the same
   camera code, so their camera also keeps an origin below a width of 1e-9. They draw the centre rounded to a
   `double`, their link has that `double`, and their smallest view is the one of before (1e-13).
-- Not changed: the iteration limit of the page (1000). Many deep places need more iterations than that to
-  show their detail. A higher limit changes the slider of the page; it is a separate pull request.
+- The iteration limit of the page is in section 13.
 - Tests: `GestureMathOriginTests`, `ViewLinkDeepTests` (EditMode), and `DeepViewPlayModeTests`, which opens
   a link with 45 digits at 1e-30 on the page, reads the link of the page, moves the view with the gesture
   code and checks the limits. With smooth movement on, it also follows the drawn view frame by frame while
@@ -284,8 +283,8 @@ views.
   four views of the bar (64 x 64 pixels, the percent limits of the bar and a group limit of 4 pixels) with a
   reference point 1.5 and 1.2 view sizes away, and two views with the screen path.
 - Views that need more than about 4000 iterations. The largest iteration count in the 22 images is about
-  3700 (about 3900 at 1e-32). The error model of section 5 and the list of N go to 10 000; that range is not
-  measured.
+  3700 (about 3900 at 1e-32). The error model of section 5 and the list of N go to 10 000; the bar does not
+  measure that range. Section 13 has one more view, with counts from 8248 to 9974.
 - Images wider than 1024 pixels. The pixels of a 16 384 pixel export are 16 times smaller than the pixels of
   the tiled view of the bar. The error of the deltas (section 5) is far below that size, but no reference
   was calculated for such an image. This is reported, not tested.
@@ -316,8 +315,19 @@ so a later change cannot break it without a failed test.
 1. This document and the fixed-point numbers (with decimal text conversion).
 2. Reference orbit, shader path, export tiles, the reference program and the 22 images.
 3. Camera origin, gestures, links, bookmarks, zoom limit.
-4. Iteration limit of the GPU page.
-5. Julia sets, if step 1 to 3 are clean.
+4. Iteration limit of the GPU page (section 13).
+5. Julia sets: not done. The condition was "if it is clean", and it is not a small addition:
+   - The rebase of section 6 puts a pixel on the start of the reference orbit. For the Mandelbrot set that
+     start is the critical point 0, so a pixel that comes near 0 gets its full precision back. The reference
+     orbit of a Julia view starts at the view centre. A pixel that comes near 0 then needs a second reference
+     orbit (the orbit of 0 for the seed): two orbits in the texture and one more rule in the shader.
+   - The shader files change, so the bar of section 9 and the frame time of section 10 must run again.
+   - The reference program calculates only the Mandelbrot set. A Julia view needs its own points and its own
+     reference images before the work starts.
+   - The links have no digits for the centre of the Julia view (`jx`, `jy`). The camera code has them.
+   The other families need their own formulas for the deltas (Burning Ship and Celtic have an absolute
+   value, Tricorn a conjugate, Phoenix a term from the step before; Newton is another iteration). They are
+   not planned. These are notes for later work, not requirements.
 
 ## 12. Results
 
@@ -396,3 +406,92 @@ one more comparison for each pixel (the probe output of the tests), not for each
 - Reference orbit, calculation and upload: 0.5 ms for 1000 iterations, 4.8 ms for 10 000 (median of 7).
 - Not done: a method that skips iterations (series approximation, bilinear approximation). With it a deep
   frame would cost less; it is a separate piece of work.
+
+## 13. Iterations of the GPU page (pull request 4)
+
+### Why and what
+
+- The page limited the iterations to 1000. In the 1e-30 view of point 2, each pixel escapes between iteration
+  2980 and iteration 3698 (the reference of section 9, radius 2). With 1000 iterations that view is one colour.
+- The GPU page now takes 10 to 10 000 iterations. The start value (100) does not change. The CPU page keeps
+  10 to 1000: its calculation time grows with the iterations, and it has no deep views.
+- 10 000 is the limit that the link key `it` had before this work (each page limits the value of a link to
+  its own range, as before), the largest N of the list of section 9, and the size for which the reference
+  orbit was measured (section 12).
+- The slider of the iterations on the GPU page has a logarithmic track: each factor of 10 has one third of
+  the track. On a linear track, the values 10 to 1000 are one tenth of the track. The value field of the row
+  takes a typed value, as before.
+
+### One more measurement, for high counts (fixed before its result)
+
+The bar of section 9 does not change. Its largest count is about 3900 (section 9, "What the bar does not
+cover"). A limit of 10 000 lets a view have counts above that, so one more view is measured. This text was
+written and committed before the GPU image of the view was made: its first commit has the time 23:09:33 of
+22 December 2026, and the files of the GPU image have the time 23:31:12. That first commit (28a4a7e) is not in
+the repository on GitHub, because the branch was made again on master at 23:37. The commit of this text in the
+pull request (5476c78) keeps 23:09:33 as its author date; its commit date is later than the image.
+
+- Point 4, `valley`: a Misiurewicz point in Seahorse Valley, nearer to the cusp at -0.75 than point 2
+  (preperiod 39, period 2). `Scripts/deepzoom/points.py` calculates it.
+  x = `-0.761845310962800517750111210526890637684447309`,
+  y = `0.087562212010009698615732278380133032325322002`.
+  It was selected with the reference arithmetic only: 60 random pixels of its 1e-30 view escape between
+  iteration 8270 and iteration 8694.
+- View `valley_1e-30`: width 1e-30, 512 x 512 pixels, N = 10 000, the radius 2 and the radius 32 (2 images).
+  The reference point is the view centre, and its orbit does not escape.
+- Reference, measures and limits: those of section 9 (1a >= 99.0 %, 1b >= 99.0 %, largest wrong group
+  <= 32 pixels, pairs with the same z <= 0.1 %).
+- If one of the 2 images fails and no correction is found, the limit of the page is 5000 (the largest N
+  that the bar measured), and the result is written here.
+
+### Result of that measurement
+
+The 2 images pass. Shader files: the same as for the bar (section 12).
+
+| View | Radius | Escaped | Not escaped | 1a (%) | 1b (%) | 2 (pixels) | 3 (%) | Result |
+|---|---|---|---|---|---|---|---|---|
+| valley_1e-30 | 2 | 262 142 | 2 | 99.444 | 100.000 | 3 | 0.000 | pass |
+| valley_1e-30 | 32 | 262 142 | 2 | 99.434 | 100.000 | 3 | 0.000 | pass |
+
+- The counts of the reference are 8248 to 9971 (radius 2) and 8250 to 9974 (radius 32); the median is 8382
+  (radius 2) and 8384 (radius 32). 2 pixels do not escape in 10 000 iterations.
+- Measure 1a is nearer to its limit than in the bar (point 2 at 1e-30, with 2980 to 3698 iterations: 99.9 %).
+  About 0.56 % of the pixels have a count that is not the count of the reference. They are single pixels and
+  groups of 3 pixels at most, not areas.
+- Measure 1a does not see how large a difference is. The differences of the wrong pixels, in iterations:
+
+  | Image | Wrong pixels | 1 | 2 to 10 | 11 to 100 | 101 to 500 | More than 500 | Largest | No escape on the GPU |
+  |---|---|---|---|---|---|---|---|---|
+  | valley_1e-30, radius 2 | 1458 | 405 | 277 | 475 | 285 | 15 | 832 | 1 |
+  | valley_1e-30, radius 32 | 1483 | 421 | 287 | 475 | 284 | 15 | 833 | 1 |
+  | seahorse_1e-30, radius 2 (the bar) | 180 | 64 | 46 | 59 | 11 | 0 | 279 | 0 |
+  | seahorse_1e-30, radius 32 (the bar) | 178 | 64 | 43 | 60 | 11 | 0 | 279 | 0 |
+
+  So a wrong pixel of this view can be wrong by hundreds of iterations, more than in the bar.
+- The check of the reference (1000 random pixels with Python integers and 320 bits): no difference.
+- The Unity tests keep a copy of this check at 64 x 64 pixels
+  (`PerturbationGpuTests.Image_WithHighCounts_HasTheCountsOfTheReference`).
+- Not measured: a view where most pixels need 10 000 iterations and still escape, a reference orbit that
+  escapes with counts this high, and other radii.
+
+### Cost
+
+- One draw of this view at 512 x 512 pixels with the read of the result: 146 ms (radius 2) and 160 ms
+  (radius 32), one draw each. The reference orbit of 10 001 values: 6.4 ms (radius 2) and 5.4 ms (radius 32).
+- The time of a frame grows with the pixels and with the iterations of each pixel, and the page draws its
+  view for each frame. So a view with counts this high makes the page slow while it is on screen.
+- One check in a browser: a local WebGL build of commit 7ed98f9, Chromium without a window (ANGLE on Metal,
+  Apple M1 Max), a window of 1280 x 800 pixels with the Mandelbrot view and the Julia view side by side, while
+  other work loaded the computer. The page showed the 1e-30 view of point 2 with 5000 iterations at 7 frames
+  per second, and `valley_1e-30` with 10 000 iterations at 3 frames per second. The two pictures have detail
+  and no blocks, and the WebGL context was not lost. One reading of the frame rate of the page for each view:
+  this is not a benchmark. Not measured: a phone, a computer with a slower GPU, other browsers, the iOS app.
+- The page saves the iterations for the next start, and a link sets them, as before; before, the page limited
+  both to 1000. So a high value comes back at the next start, and the web page with its link in the address
+  shows the same slow view again after a reload.
+- The export draws in tiles. The tile of a deep view with more than 4000 iterations is 128 pixels (before:
+  256). In the cost model of the tile sizes (pixels x iterations, and an iteration of a deep view counts as 4),
+  one draw call then costs no more than the most costly draw call of before (`ExportGeometry.GpuTileSize`).
+  An export with these tiles was not timed.
+- The normal zoom: the shader files do not change, and the start value of the iterations (100) does not
+  change. The measurements of section 12 hold.

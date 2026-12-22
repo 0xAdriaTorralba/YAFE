@@ -73,6 +73,27 @@ namespace YAFE.Tests.UI {
             }
         }
 
+        // Nines in the digits: the text at the digits of the size rounds up to a power of ten, and the text with
+        // more digits does not. The number of digits comes from the number, so the second link is the same text.
+        [TestCase("0.00999999999999999946", 1e-12)]
+        [TestCase("0.00999999999999999995", 1e-12)]
+        [TestCase("-0.0000000000000000000099999999999999999460000000000000", 1e-30)]
+        [TestCase("0.099999999999999999499999", 1e-10)]
+        [TestCase("0.99999999999999999949", 1e-10)]
+        [TestCase("-0.000000999999999999999999999999999999999999", 1e-20)]
+        [TestCase("1.99999999999999999999999999999999999999999999", 1e-25)]
+        public void PartOfTheCentreWithNines_HasAStableText(string part, double size) {
+            var a = Deep(size);
+            a.myDeep = D(part);
+            a.my = a.myDeep.ToDouble();
+            string hash = ViewLink.Encode(a);
+            Assert.IsTrue(ViewLink.TryDecode(hash, out var b), hash);
+            Assert.IsNotNull(b.myDeep, "the text has more digits than a double: " + hash);
+            Assert.LessOrEqual(Math.Abs(Diff(b.myDeep, a.myDeep)), 1e-7 * size, hash);
+            Assert.AreEqual(hash, ViewLink.Encode(b), "the second link is the same text");
+            Assert.AreEqual(ViewLink.CentreText(b.myDeep, size), ViewLink.CentreText(D(ViewLink.CentreText(b.myDeep, size)), size));
+        }
+
         [Test]
         public void CentreText_HasTheDigitsOfTheSize_AndMoreForASmallValue() {
             // Not small: the digits of the size (width 1e-30: 37).
