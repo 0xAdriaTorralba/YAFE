@@ -315,8 +315,19 @@ so a later change cannot break it without a failed test.
 1. This document and the fixed-point numbers (with decimal text conversion).
 2. Reference orbit, shader path, export tiles, the reference program and the 22 images.
 3. Camera origin, gestures, links, bookmarks, zoom limit.
-4. Iteration limit of the GPU page.
-5. Julia sets, if step 1 to 3 are clean.
+4. Iteration limit of the GPU page (section 13).
+5. Julia sets: not done. The condition was "if it is clean", and it is not a small addition:
+   - The rebase of section 6 puts a pixel on the start of the reference orbit. For the Mandelbrot set that
+     start is the critical point 0, so a pixel that comes near 0 gets its full precision back. The reference
+     orbit of a Julia view starts at the view centre. A pixel that comes near 0 then needs a second reference
+     orbit (the orbit of 0 for the seed): two orbits in the texture and one more rule in the shader.
+   - The shader files change, so the bar of section 9 and the frame time of section 10 must run again.
+   - The reference program calculates only the Mandelbrot set. A Julia view needs its own points and its own
+     reference images before the work starts.
+   - The links have no digits for the centre of the Julia view (`jx`, `jy`). The camera code has them.
+   The other families need their own formulas for the deltas (Burning Ship and Celtic have an absolute
+   value, Tricorn a conjugate, Phoenix a term from the step before; Newton is another iteration). They are
+   not planned. These are notes for later work, not requirements.
 
 ## 12. Results
 
