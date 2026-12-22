@@ -156,13 +156,23 @@ and the delta loses its digits. The shader finds that condition and corrects it 
   for the offset of the view centre from it). The `float` and double-single paths get the centre rounded to
   a `double`, as before.
 - The smallest view width is 1e-32 where the perturbation path is available (section 7) and 1e-13 elsewhere.
-  The camera, the gestures and the link decoder use the same limit (`FractalShaderSetup.MinViewSize`). A
-  change of the fractal (family, degree, algorithm) at a depth that the new fractal cannot draw moves the
-  view back to 1e-13.
+  The camera and the gestures use the same limit (`FractalShaderSetup.MinViewSize`). The link decoder has
+  its own constant for the smallest `mz` of the GPU page (`ViewLink.MinGpuZoom`, 1e-32; a test compares it
+  with the limit of the page), and the page limits the value again for the fractal that it shows. A change
+  of the fractal (family, degree, algorithm) at a depth that the new fractal cannot draw moves the view back
+  to 1e-13.
 - A link writes `mx` and `my` of a deep Mandelbrot view of the GPU page as decimal numbers with the digits
   that the view needs: so many fraction digits that the rounding moves the view by 1e-7 of its size or less,
   and 18 at least (width 1e-30: 37 digits). The zeros at the end are written: the number of digits says that
   the text is a number with many digits. The key names and `v=1` do not change.
+- A part of the centre that is near zero (a view near an axis) has zeros at the start of its text, and those
+  are not digits of the number. The link then writes more fraction digits (56 at most), so that the text has
+  18 significant digits and the decoder reads all of them. With these rules the text of a link does not
+  change when it is read and written again. One exception: a part below 1e-39 cannot get 18 digits. The
+  decoder reads it as a `double` (the view moves by less than 1e-20 of its size), and the text of that part
+  can change one time.
+- A link that has only a part of the view (typed by hand: `mz` without `mx` and `my`) changes only that part.
+  The other parts of a deep view keep their digits.
 - A link of before has 17 significant digits at most in each number (the round-trip format of a `double`)
   and decodes to the same values as before. The decoder reads a number with all its digits only when the
   text has more than 17 significant digits, only for `mx` and `my`, and only for the GPU page.
@@ -171,13 +181,16 @@ and the delta loses its digits. The shader finds that condition and corrects it 
 - Bookmarks store the link text, so they keep the digits with no change of their file format.
 - The tiled export uses the same reference orbit for all tiles; each tile gets its offset from the reference
   point.
-- Not changed: the Julia view and the CPU page (a `double` centre and the smallest view of before), and the
-  iteration limit of the page (1000). Many deep places need more iterations than that to show their detail.
-  A higher limit changes the slider of the page; it is a separate pull request.
+- The CPU page is not changed. The Julia view and the fractals without the perturbation path have the same
+  camera code, so their camera also keeps an origin below a width of 1e-9. They draw the centre rounded to a
+  `double`, their link has that `double`, and their smallest view is the one of before (1e-13).
+- Not changed: the iteration limit of the page (1000). Many deep places need more iterations than that to
+  show their detail. A higher limit changes the slider of the page; it is a separate pull request.
 - Tests: `GestureMathOriginTests`, `ViewLinkDeepTests` (EditMode), and `DeepViewPlayModeTests`, which opens
   a link with 45 digits at 1e-30 on the page, reads the link of the page, moves the view with the gesture
-  code and checks the limits. The picture of the page at 1e-30 was read by eye; it is not compared pixel by
-  pixel (the bar of section 9 does that for the shader).
+  code and checks the limits. With smooth movement on, it also follows the drawn view frame by frame while
+  the origin changes, disappears and appears. The picture of the page at 1e-30 was read by eye; it is not
+  compared pixel by pixel (the bar of section 9 does that for the shader).
 
 ## 9. Acceptance bar (fixed before the results)
 

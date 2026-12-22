@@ -1,6 +1,8 @@
 using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace YAFE.GPU.Tests {
 
@@ -165,6 +167,45 @@ namespace YAFE.GPU.Tests {
                 Assert.IsFalse(FractalShaderSetup.PerturbationAvailable(s), name);
                 Assert.AreEqual(FractalShaderSetup.MinDoubleSingleSize, FractalShaderSetup.MinViewSize(s), name);
             }
+        }
+
+        // The page reads the centre of its view for each frame: a deep view that does not move calculates it one
+        // time and makes no new objects.
+        [Test]
+        public void Centre_OfADeepViewThatDoesNotMove_MakesNoObjects() {
+            Assert.IsTrue(YAFE.Numerics.DeepNumber.TryParse("-0.776610592599701856564039502552994749328170321", out var x));
+            Assert.IsTrue(YAFE.Numerics.DeepNumber.TryParse("0.134608961675028166056737270233057809541187496", out var y));
+            var s = Default();
+            s.originX = x;
+            s.originY = y;
+            s.zoom = 1e-30;
+            s.panX = 3e-31;
+            s.panY = -2e-31;
+            double cx = s.CentreX, cy = s.CentreY;
+            Assert.AreEqual(x.Add(-3e-31).ToDouble(), cx);
+            Assert.AreEqual(y.Add(2e-31).ToDouble(), cy);
+            double sum = 0.0;
+            Assert.That(() => { sum += s.CentreX + s.CentreY; }, Is.Not.AllocatingGCMemory());
+            Assert.AreEqual(cx + cy, sum);
+
+            // A new pan or a new origin gives the new centre.
+            s.panX = 0.25;
+            Assert.AreEqual(x.Add(-0.25).ToDouble(), s.CentreX);
+            s.originX = YAFE.Numerics.DeepNumber.FromDouble(1.5);
+            Assert.AreEqual(1.25, s.CentreX);
+            s.originX = null;
+            Assert.AreEqual(-0.25, s.CentreX, "without an origin the centre is -pan");
+            s.originX = x;
+            Assert.AreEqual(x.Add(-0.25).ToDouble(), s.CentreX);
+            s.panX = double.NaN;
+            Assert.IsTrue(double.IsNaN(s.CentreX), "a pan that is not a number: no error, and no kept value");
+            s.panX = 0.25;
+            Assert.AreEqual(x.Add(-0.25).ToDouble(), s.CentreX);
+            // A copy has its own view.
+            var copy = s.Clone();
+            copy.panY = 0.5;
+            Assert.AreEqual(y.Add(-0.5).ToDouble(), copy.CentreY);
+            Assert.AreEqual(cy, s.CentreY);
         }
 
         // A view with an origin (centre = origin - pan) on the float and the double-single paths: the same

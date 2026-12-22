@@ -54,6 +54,72 @@ namespace YAFE.Tests.UI {
             Assert.AreEqual(hash, ViewLink.Encode(b));
         }
 
+        // A part of the centre near zero (a view near an axis) has zeros at the start of its text. The link writes
+        // more digits then, so the decoder does not read the text as a double.
+        [Test]
+        public void SmallPartOfTheCentre_GetsMoreDigits_AndRoundTrips([Values(1e-10, 1e-20, 1e-30, 1e-32)] double size) {
+            for (int zeros = 0; zeros <= 38; zeros++) {
+                string text = ("0." + new string('0', zeros) + "12345678901234567890123456789012345678901234567890123456").Substring(0, 58);
+                foreach (string sign in new[] { "", "-" }) {
+                    var a = Deep(size);
+                    a.myDeep = D(sign + text);
+                    a.my = a.myDeep.ToDouble();
+                    string hash = ViewLink.Encode(a);
+                    Assert.IsTrue(ViewLink.TryDecode(hash, out var b), hash);
+                    Assert.IsNotNull(b.myDeep, "the text has more digits than a double: " + hash);
+                    Assert.LessOrEqual(Math.Abs(Diff(b.myDeep, a.myDeep)), 1e-7 * size, hash);
+                    Assert.AreEqual(hash, ViewLink.Encode(b), "the second link is the same text");
+                }
+            }
+        }
+
+        [Test]
+        public void CentreText_HasTheDigitsOfTheSize_AndMoreForASmallValue() {
+            // Not small: the digits of the size (width 1e-30: 37).
+            int digits = ViewLink.CentreDigits(1e-30);
+            Assert.AreEqual(ViewLink.DeepText(D(X), digits), ViewLink.CentreText(D(X), 1e-30));
+            Assert.AreEqual("0.75" + new string('0', digits - 2), ViewLink.CentreText(D("0.75"), 1e-30));
+            Assert.AreEqual("0." + new string('0', digits), ViewLink.CentreText(DeepNumber.Zero, 1e-30));
+            Assert.AreEqual("-2." + new string('0', 18), ViewLink.CentreText(D("-2"), 1e-9));
+            // 1.2e-21 at a width of 1e-30: 17 digits at 37 fraction digits, so one digit more.
+            string small = ViewLink.CentreText(D("0.0000000000000000000012345678901234567890123"), 1e-30);
+            Assert.AreEqual("0.00000000000000000000123456789012345679", small);
+            Assert.AreEqual(18, ViewLink.SignificantDigits(small));
+            // A value that 37 digits round to zero.
+            string tiny = ViewLink.CentreText(D("-0.000000000000000000000000000000000000004"), 1e-30);
+            Assert.AreEqual("-0." + new string('0', 38) + "4" + new string('0', 17), tiny);
+            Assert.AreEqual(DeepNumber.MaxFractionDigits, tiny.Length - 3);
+            // A value that rounds up to the next power of ten: the text of the rounded value is the same text.
+            string carry = ViewLink.CentreText(D("0.000999999999999999999999999999"), 1e-10);
+            Assert.AreEqual("0.001" + new string('0', 17), carry);
+            Assert.AreEqual(carry, ViewLink.CentreText(D(carry), 1e-10));
+            Assert.AreEqual(18, ViewLink.SignificantDigits(carry));
+        }
+
+        // Below 1e-39 the 56 digits of a number are not more than a double holds: the decoder reads the text as a
+        // double. The view moves by less than 1e-50, and the text of the link changes one time at most.
+        [Test]
+        public void PartOfTheCentreBelow1e39_IsReadAsADouble() {
+            foreach (string text in new[] { "0.00000000000000000000000000000000000000000012345678901234",
+                                            "-0.00000000000000000000000000000000000000012345678901234567",
+                                            "0.00000000000000000000000000000000000000000000000000000007" }) {
+                var a = Deep(1e-32);
+                a.myDeep = D(text);
+                a.my = a.myDeep.ToDouble();
+                string hash = ViewLink.Encode(a);
+                Assert.IsTrue(ViewLink.TryDecode(hash, out var b), hash);
+                Assert.IsNull(b.myDeep, hash);
+                Assert.IsNotNull(b.mxDeep, "the other part keeps its digits: " + hash);
+                Assert.AreEqual(a.myDeep.ToDouble(), b.my.Value, 1e-50, hash);
+                // The page gives the double to the camera as a number with many digits.
+                b.myDeep = DeepNumber.FromDouble(b.my.Value);
+                string second = ViewLink.Encode(b);
+                Assert.IsTrue(ViewLink.TryDecode(second, out var c), second);
+                c.myDeep = ReferenceEquals(c.myDeep, null) ? DeepNumber.FromDouble(c.my.Value) : c.myDeep;
+                Assert.AreEqual(second, ViewLink.Encode(c), "the third link is the same text as the second");
+            }
+        }
+
         [Test]
         public void DeepLink_AtTheSizeOf1e30_HasTheDigitsOfTheBarPoint() {
             string hash = ViewLink.Encode(Deep(1e-30));

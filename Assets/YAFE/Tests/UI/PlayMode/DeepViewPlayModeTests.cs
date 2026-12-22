@@ -170,6 +170,7 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.AreEqual(1e-30, (double)Call(camera, "GetZoom"), "the view is 1e-30 wide");
             Assert.AreEqual(1e-30, (double)Call(camera, "GetDisplayedZoom"), "a link shows its view at once");
             Assert.AreEqual(1e-32, Get<double>(camera, "MinZoomNow"));
+            Assert.AreEqual(ViewLink.MinGpuZoom, Get<double>(camera, "MinZoomNow"), "the limit of the link is the limit of the page");
             Assert.IsTrue(CentreX(camera) == D(X), "the centre has the 45 digits of the link: " + CentreX(camera));
             Assert.IsTrue(CentreY(camera) == D(Y), "the centre has the 45 digits of the link: " + CentreY(camera));
             Assert.IsNotNull(Get<DeepNumber>(camera, "OriginX"), "a deep view has an origin");
@@ -285,6 +286,125 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.AreEqual(1e-13, (double)Call(camera, "GetZoom"), 1e-25);
             Assert.IsFalse(Get<bool>(fractal, "PerturbationActive"));
             Assert.IsTrue(Get<bool>(fractal, "DeepZoomActive"), "double-single draws it");
+        }
+
+        // A link without a part of the centre (typed by hand: the page writes mx, my and mz together) keeps the
+        // digits of that part of a deep view.
+        [UnityTest]
+        public IEnumerator LinkWithoutAPartOfTheCentre_KeepsTheDigitsOfADeepView() {
+            GpuTestGuard.RequireGraphicsDevice();
+            Component controller = null;
+            yield return OpenWithLink(DeepLink, c => controller = c);
+            for (int i = 0; i < 5; i++) yield return null;
+            DeepPage(out Component fractal, out Component camera);
+
+            yield return ApplyLink(controller, "v=1&t=gpu2d&mz=1e-31");
+            Assert.AreEqual(1e-31, (double)Call(camera, "GetZoom"));
+            Assert.IsTrue(CentreX(camera) == D(X), "only the size changed: " + CentreX(camera));
+            Assert.IsTrue(CentreY(camera) == D(Y), "only the size changed: " + CentreY(camera));
+
+            // One part with the digits of a double, the other part not in the link.
+            yield return ApplyLink(controller, "v=1&t=gpu2d&mx=-0.101096363845622");
+            Assert.AreEqual(1e-31, (double)Call(camera, "GetZoom"));
+            Assert.IsTrue(CentreX(camera) == DeepNumber.FromDouble(-0.101096363845622),
+                          "a part with the digits of a double is that double: " + CentreX(camera));
+            Assert.IsTrue(CentreY(camera) == D(Y), "the part that is not in the link stays: " + CentreY(camera));
+
+            // A link that makes the view wide again: a view that a double holds, as before.
+            yield return ApplyLink(controller, "v=1&t=gpu2d&mz=0.5");
+            Assert.AreEqual(0.5, (double)Call(camera, "GetZoom"));
+            Assert.IsNull(Get<DeepNumber>(camera, "OriginX"));
+            Assert.AreEqual(0.101096363845622, (double)Call(camera, "GetPositionX"), 1e-15);
+            Assert.AreEqual(-D(Y).ToDouble(), (double)Call(camera, "GetPositionY"), 1e-15);
+        }
+
+        // The view that the page draws now: its centre with all the digits and its size.
+        static void Drawn(Component fractal, out DeepNumber x, out DeepNumber y, out double size) {
+            object s = Get<object>(fractal, "Settings");
+            DeepNumber ox = Get<DeepNumber>(s, "originX"), oy = Get<DeepNumber>(s, "originY");
+            x = (ReferenceEquals(ox, null) ? DeepNumber.Zero : ox).Add(-Get<double>(s, "panX"));
+            y = (ReferenceEquals(oy, null) ? DeepNumber.Zero : oy).Add(-Get<double>(s, "panY"));
+            size = Get<double>(s, "zoom");
+        }
+
+        // Smooth movement: the drawn view goes to the target view by 5 % of the rest in each frame. The origin of
+        // the camera changes, disappears and appears during that movement, and the drawn view does not jump.
+        [UnityTest]
+        public IEnumerator SmoothMovement_ADeepViewDoesNotJump_WhenTheOriginChanges() {
+            GpuTestGuard.RequireGraphicsDevice();
+            yield return OpenWithLink(DeepLink, c => { });
+            for (int i = 0; i < 5; i++) yield return null;
+            DeepPage(out Component fractal, out Component camera);
+            object target = GestureTarget(fractal, camera);
+            Assert.IsTrue(Get<bool>(camera, "smoothMovement"), "smooth movement is on at the start");
+
+            // 1. A pan of 1600 view widths: the target is more than 2048 half sizes from the origin, so the camera
+            //    takes a new origin.
+            var w = (ViewWindow)Call(target, "GetWindow");
+            DeepNumber originBefore = Get<DeepNumber>(camera, "OriginX");
+            Drawn(fractal, out DeepNumber x0, out DeepNumber y0, out double size0);
+            Assert.AreEqual(1e-30, size0);
+            Call(target, "SetWindow", (ViewWindow)Call(target, "ClampWindow", GestureMath.PanBy(w, 1600.0, 0.0)), true);
+            Assert.AreNotSame(originBefore, Get<DeepNumber>(camera, "OriginX"), "the camera has a new origin");
+            DeepNumber goalX = CentreX(camera);
+            double all = Math.Abs(Diff(goalX, x0));
+            Assert.AreEqual(1600e-30, all, 1e-36);
+            double rest = all;
+            for (int frame = 1; frame <= 760; frame++) {
+                yield return null;
+                Drawn(fractal, out DeepNumber x, out DeepNumber y, out double size);
+                double now = Math.Abs(Diff(goalX, x));
+                Assert.AreEqual(1e-30, size, "frame " + frame);
+                Assert.AreEqual(0.0, Diff(y, y0), 1e-42, "frame " + frame + ": the view moves along x only");
+                if (rest > 1e-40) {
+                    Assert.Less(now, rest, "frame " + frame + ": the view goes to the target");
+                    Assert.GreaterOrEqual(now, 0.949 * rest - 1e-42, "frame " + frame + ": 5 % of the rest, not a jump");
+                }
+                rest = now;
+            }
+            Assert.LessOrEqual(rest, 1e-12 * 1e-30, "the view is at the target");
+            Assert.IsTrue(Get<bool>(fractal, "PerturbationActive"));
+
+            // 2. A zoom out to a width of 1e-3: the origin goes away. The drawn centre stays at the deep centre,
+            //    to 1e-6 of the drawn size.
+            w = (ViewWindow)Call(target, "GetWindow");
+            Call(target, "SetWindow", (ViewWindow)Call(target, "ClampWindow", GestureMath.ZoomAbout(w, 1e-27, 0.5, 0.5)), true);
+            Assert.IsNull(Get<DeepNumber>(camera, "OriginX"), "a view of 1e-3 has no origin");
+            double last = 1e-30;
+            for (int frame = 1; frame <= 300; frame++) {
+                yield return null;
+                Drawn(fractal, out DeepNumber x, out DeepNumber y, out double size);
+                Assert.GreaterOrEqual(size, last, "frame " + frame + ": the view gets wider");
+                Assert.LessOrEqual(Math.Abs(Diff(x, goalX)), 1e-6 * size, "frame " + frame + ", size " + size);
+                Assert.LessOrEqual(Math.Abs(Diff(y, y0)), 1e-6 * size, "frame " + frame + ", size " + size);
+                last = size;
+            }
+            Assert.AreEqual(1e-3, last, 1e-9);
+            Assert.IsNull(Get<DeepNumber>(Get<object>(fractal, "Settings"), "originX"));
+            Assert.IsFalse(Get<bool>(fractal, "PerturbationActive"));
+
+            // 3. A zoom in to a width of 1e-12: the origin appears. The drawn centre does not move.
+            //    (The view is first put on its target: the last step of a smooth movement can stay one bit away.)
+            Call(camera, "SnapToTarget");
+            yield return null;
+            Drawn(fractal, out DeepNumber x1, out DeepNumber y1, out double size1);
+            w = (ViewWindow)Call(target, "GetWindow");
+            Call(target, "SetWindow", (ViewWindow)Call(target, "ClampWindow", GestureMath.ZoomAbout(w, 1e9, 0.5, 0.5)), true);
+            Assert.IsNotNull(Get<DeepNumber>(camera, "OriginX"), "a view of 1e-12 has an origin");
+            last = size1;
+            int frames = 0;
+            while (last > 1.0001e-12 && frames < 800) {
+                yield return null;
+                frames++;
+                Drawn(fractal, out DeepNumber x, out DeepNumber y, out double size);
+                Assert.LessOrEqual(size, last, "frame " + frames + ": the view gets smaller");
+                Assert.LessOrEqual(Math.Abs(Diff(x, x1)), 1e-6 * size, "frame " + frames + ", size " + size);
+                Assert.LessOrEqual(Math.Abs(Diff(y, y1)), 1e-6 * size, "frame " + frames + ", size " + size);
+                last = size;
+            }
+            Assert.LessOrEqual(last, 1.0001e-12, "the view did not get to its size in 800 frames");
+            Assert.Greater(frames, 100, "the movement was smooth, not one step");
+            Assert.IsTrue(Get<bool>(fractal, "PerturbationActive"));
         }
 
         // The page owns the texture of the reference orbit and destroys it with the view.

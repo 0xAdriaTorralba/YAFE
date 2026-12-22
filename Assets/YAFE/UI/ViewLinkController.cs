@@ -251,7 +251,11 @@ namespace YAFE.UI {
         static void SetGpuWindow(CameraMovementController cam, double? x, double? y, double? z, DeepNumber deepX, DeepNumber deepY) {
             if (cam == null || !(x.HasValue || y.HasValue || z.HasValue)) return;
             if (z.HasValue) cam.SetZoom(z.Value);
-            if (!ReferenceEquals(deepX, null) || !ReferenceEquals(deepY, null)) {
+            // A deep view (the camera has an origin after the zoom of the link) keeps the digits of a part of the
+            // centre that the link does not have ("mz" only, or "mx" without "my").
+            bool keepsDeepPart = (!x.HasValue || !y.HasValue)
+                                 && (!ReferenceEquals(cam.OriginX, null) || !ReferenceEquals(cam.OriginY, null));
+            if (!ReferenceEquals(deepX, null) || !ReferenceEquals(deepY, null) || keepsDeepPart) {
                 // A part without more digits than a double is that double; a part that is not in the link stays.
                 DeepNumber cx = !ReferenceEquals(deepX, null) ? deepX : x.HasValue ? DeepNumber.FromDouble(x.Value) : cam.GetCentreX();
                 DeepNumber cy = !ReferenceEquals(deepY, null) ? deepY : y.HasValue ? DeepNumber.FromDouble(y.Value) : cam.GetCentreY();

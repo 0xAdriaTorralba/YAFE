@@ -51,8 +51,25 @@ namespace YAFE.GPU {
         }
 
         /// The view centre as a double: origin - pan. Without an origin it is -pan.
-        public double CentreX { get { return PlaneX(-panX); } }
-        public double CentreY { get { return PlaneY(-panY); } }
+        /// The page draws its view each frame, so the value of the last (origin, pan) is kept: a view that does
+        /// not move makes no arithmetic with many digits and no new objects.
+        public double CentreX { get { return Centre(originX, panX, ref centreOriginX, ref centrePanX, ref centreX); } }
+        public double CentreY { get { return Centre(originY, panY, ref centreOriginY, ref centrePanY, ref centreY); } }
+
+        [NonSerialized] DeepNumber centreOriginX, centreOriginY;
+        [NonSerialized] double centrePanX = double.NaN, centrePanY = double.NaN, centreX, centreY;
+
+        static double Centre(DeepNumber origin, double pan, ref DeepNumber lastOrigin, ref double lastPan, ref double last) {
+            if (ReferenceEquals(origin, null)) return Plane(null, -pan);
+            // The numbers do not change, so the same object is the same origin. A pan that is not a number is
+            // never equal to the last one: it is calculated each time.
+            if (!ReferenceEquals(origin, lastOrigin) || pan != lastPan) {
+                last = Plane(origin, -pan);
+                lastOrigin = origin;
+                lastPan = pan;
+            }
+            return last;
+        }
 
         // The reference orbit of the perturbation path. This object owns it: see ReleaseOrbit.
         [NonSerialized] internal ReferenceOrbit orbit;

@@ -157,12 +157,37 @@ namespace YAFE.UI {
         // A part of the centre of the Mandelbrot view: the deep number when there is one, else the double.
         static void AddCentre(StringBuilder sb, string key, DeepNumber deep, double? value, double? size) {
             if (ReferenceEquals(deep, null)) Add(sb, key, value);
-            else Add(sb, key, DeepText(deep, CentreDigits(size)));
+            else Add(sb, key, CentreText(deep, size));
+        }
+
+        /// The text of a part of a deep centre: CentreDigits fraction digits, and more for a small value (the zeros
+        /// at the start are not digits of the number), until the text has more digits than a double holds. The
+        /// decoder then reads the text as a number with many digits, and the text of the link does not change
+        /// when it is read and written again. A value below 1e-39 cannot get that many digits; the decoder reads
+        /// it as a double, which holds it to 1e-55.
+        public static string CentreText(DeepNumber value, double? size) {
+            const int most = DeepNumber.MaxFractionDigits;
+            int least = CentreDigits(size);
+            string text = DeepText(value, least);
+            if (value.Sign == 0 || least >= most || SignificantDigits(text) > DoubleDigits) return text;
+            // Here the number is below 1 in size. The zeros at the start, from the text with all the digits.
+            int all = SignificantDigits(DeepText(value, most));
+            if (all == 0) return text;
+            int zeros = most - all;
+            for (int pass = 0; pass < 2; pass++) {
+                int digits = Math.Min(most, Math.Max(least, zeros + DoubleDigits + 1));
+                text = DeepText(value, digits);
+                // A value that rounds up to the next power of ten (0.000999... to 0.001) has one zero fewer: the
+                // digits follow the text that is written, so the text of the rounded value is the same text.
+                int now = digits - SignificantDigits(text);
+                if (now >= zeros) break;
+                zeros = now;
+            }
+            return text;
         }
 
         /// Fraction digits of a deep centre for a view of this size: the rounding moves the view by 1e-7 of its
-        /// size or less. Not fewer than 18: a nonzero text then has more digits than a double, or the value is so
-        /// small that a double holds it to 1e-6 of the view size or better.
+        /// size or less. Not fewer than 18. CentreText adds digits for a small value.
         public static int CentreDigits(double? size) {
             double z = size.HasValue && size.Value > 0.0 && IsFinite(size.Value) ? size.Value : 1.0;
             int digits = (int)Math.Ceiling(-Math.Log10(z)) + 7;
