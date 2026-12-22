@@ -184,8 +184,7 @@ and the delta loses its digits. The shader finds that condition and corrects it 
 - The CPU page is not changed. The Julia view and the fractals without the perturbation path have the same
   camera code, so their camera also keeps an origin below a width of 1e-9. They draw the centre rounded to a
   `double`, their link has that `double`, and their smallest view is the one of before (1e-13).
-- Not changed: the iteration limit of the page (1000). Many deep places need more iterations than that to
-  show their detail. A higher limit changes the slider of the page; it is a separate pull request.
+- The iteration limit of the page is in section 13.
 - Tests: `GestureMathOriginTests`, `ViewLinkDeepTests` (EditMode), and `DeepViewPlayModeTests`, which opens
   a link with 45 digits at 1e-30 on the page, reads the link of the page, moves the view with the gesture
   code and checks the limits. With smooth movement on, it also follows the drawn view frame by frame while
@@ -396,3 +395,37 @@ one more comparison for each pixel (the probe output of the tests), not for each
 - Reference orbit, calculation and upload: 0.5 ms for 1000 iterations, 4.8 ms for 10 000 (median of 7).
 - Not done: a method that skips iterations (series approximation, bilinear approximation). With it a deep
   frame would cost less; it is a separate piece of work.
+
+## 13. Iterations of the GPU page (pull request 4)
+
+### Why and what
+
+- The page limited the iterations to 1000. In the 1e-30 view of point 2, each pixel escapes between iteration
+  2980 and iteration 3670 (the reference of section 9). With 1000 iterations that view is one colour.
+- The GPU page now takes 10 to 10 000 iterations. The start value (100) does not change. The CPU page keeps
+  10 to 1000: its calculation time grows with the iterations, and it has no deep views.
+- 10 000 is the limit that the link key `it` had before this work (each page limits the value of a link to
+  its own range, as before), the largest N of the list of section 9, and the size for which the reference
+  orbit was measured (section 12).
+- The slider of the iterations on the GPU page has a logarithmic track: each factor of 10 has one third of
+  the track. On a linear track, the values 10 to 1000 are one tenth of the track. The value field of the row
+  takes a typed value, as before.
+
+### One more measurement, for high counts (fixed before its result)
+
+The bar of section 9 does not change. Its largest count is about 3900 (section 9, "What the bar does not
+cover"). A limit of 10 000 lets a view have counts above that, so one more view is measured. This text was
+written and committed before the GPU image of the view was made.
+
+- Point 4, `valley`: a Misiurewicz point in Seahorse Valley, nearer to the cusp at -0.75 than point 2
+  (preperiod 39, period 2). `Scripts/deepzoom/points.py` calculates it.
+  x = `-0.761845310962800517750111210526890637684447309`,
+  y = `0.087562212010009698615732278380133032325322002`.
+  It was selected with the reference arithmetic only: 60 random pixels of its 1e-30 view escape between
+  iteration 8270 and iteration 8694.
+- View `valley_1e-30`: width 1e-30, 512 x 512 pixels, N = 10 000, the radius 2 and the radius 32 (2 images).
+  The reference point is the view centre, and its orbit does not escape.
+- Reference, measures and limits: those of section 9 (1a >= 99.0 %, 1b >= 99.0 %, largest wrong group
+  <= 32 pixels, pairs with the same z <= 0.1 %).
+- If one of the 2 images fails and no correction is found, the limit of the page is 5000 (the largest N
+  that the bar measured), and the result is written here.
