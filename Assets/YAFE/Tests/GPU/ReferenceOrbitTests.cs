@@ -1,5 +1,7 @@
+using System.Collections;
 using NUnit.Framework;
 using UnityEngine;
+using YAFE.Export;
 using YAFE.Numerics;
 
 namespace YAFE.GPU.Tests {
@@ -147,6 +149,38 @@ namespace YAFE.GPU.Tests {
             Assert.AreEqual(s.iterations, copy.iterations);
             copy.ReleaseOrbit();        // nothing to release: no error
             Assert.IsNotNull(s.Orbit.Texture);
+        }
+
+        // The tiled export works on a copy of the settings, with its own orbit. It destroys that orbit when the
+        // image is complete, and when the export stops before that (the user closes the dialog).
+        [Test]
+        public void TiledExport_DestroysItsOrbit([Values(false, true)] bool stopEarly) {
+            var renderer = new GpuFractalTiles(s, 64, 64, 0f, 32);
+            renderer.FrameBudgetMs = 0f;        // one tile for each step
+            var rgb = new byte[ExportGeometry.RgbBytes(64, 64)];
+            IEnumerator steps = renderer.Render(rgb);
+            try {
+                Assert.AreEqual(4, renderer.Tiles.Count);
+                Assert.IsTrue(steps.MoveNext(), "the export stops after its first tile");
+                Assert.IsTrue(FractalShaderSetup.UsesPerturbation(renderer.Settings), "perturbation path");
+                ReferenceOrbit orbit = renderer.Settings.Orbit;
+                Assert.IsNotNull(orbit, "orbit of the export");
+                Assert.AreNotSame(s.Orbit, orbit, "not the orbit of the screen");
+                Texture2D texture = orbit.Texture;
+                Assert.IsTrue(texture != null, "texture of the export");
+
+                if (stopEarly) {
+                    renderer.Dispose();
+                } else {
+                    while (steps.MoveNext()) { }
+                    Assert.IsNull(renderer.Error, renderer.Error);
+                }
+                Assert.IsNull(renderer.Settings.Orbit);
+                Assert.IsTrue(texture == null, "the texture of the export is destroyed");
+                Assert.IsTrue(s.Orbit.Texture != null, "the orbit of the screen stays");
+            } finally {
+                renderer.Dispose();
+            }
         }
 
         [Test]

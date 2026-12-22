@@ -144,7 +144,9 @@ namespace YAFE.UI {
             var material = settings != null ? FractalShaderSetup.CreateMaterial(settings) : null;
             if (material == null) return null;
             try {
-                material.SetFloat("_Aspect", 1f); // a square picture of the square window
+                // A square picture of the square window. (The perturbation path does not read _Aspect: its
+                // extents are in _PerturbView, from settings.aspect, which is 1 on the page.)
+                material.SetFloat("_Aspect", 1f);
                 var big = Temporary(size * 2);
                 Graphics.Blit(null, big, material);
                 return Shrink(big, size);

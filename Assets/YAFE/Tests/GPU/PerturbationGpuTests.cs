@@ -47,8 +47,8 @@ namespace YAFE.GPU.Tests {
         }
 
         /// The screen has no pixel grid (FractalShaderSetup.Apply does not know the size of the target): a pixel
-        /// can be 1e-6 of the view away from its exact place. Where the set is not chaotic at that size, the
-        /// counts are the counts of the reference.
+        /// can be about 1e-6 of the view away from its exact place (FractalShaderSetup.ApplyPerturbation). Where
+        /// the set is not chaotic at that size, the counts are the counts of the reference.
         [Test]
         public void ImageOfTheScreen_HasTheCountsOfTheReference([Values("minibrot_1e-30", "spiral_1e-20")] string name) {
             DeepView view = System.Array.Find(DeepZoomViews.Bar, v => v.Name == name);
@@ -61,6 +61,66 @@ namespace YAFE.GPU.Tests {
             } finally {
                 s.ReleaseOrbit();
             }
+        }
+
+        /// After a pan the reference point is not the view centre: the orbit stays while the centre is less
+        /// than 2 view sizes from it (ReferenceOrbit.ReuseDistance). Here the orbit is that of a point 1.5 view
+        /// sizes to the right of the centre and 1.2 below it. The counts must be the counts of the reference
+        /// with the limits of the bar, also where the set is chaotic (the Seahorse point).
+        [Test]
+        public void Image_WithAReferencePointAwayFromTheCentre_HasTheCountsOfTheReference(
+                [Values("minibrot_1e-30", "seahorse_1e-30", "spiral_1e-30", "seahorse_1e-32")] string name,
+                [Values(2, 32)] int radius) {
+            DeepView view = System.Array.Find(DeepZoomViews.Bar, v => v.Name == name);
+            Assert.IsNotNull(view, name);
+            ReferenceCounts reference = DeepZoomViews.Fixture(view);
+            Fractal2DSettings s = DeepZoomViews.Settings(view, radius);
+            try {
+                OrbitOfAnotherPoint(s, 1.5, -1.2);
+                RawImage image = DeepZoomViews.Draw(s, Pixels, Pixels);
+                AssertOrbitOfAnotherPoint(s, 1.5, -1.2);
+                AssertLikeTheReference(DeepZoomViews.Measure(image, reference.For(radius), view.Iterations), name);
+            } finally {
+                s.ReleaseOrbit();
+            }
+        }
+
+        /// The same on the screen path (no pixel grid), for the two views of ImageOfTheScreen.
+        [Test]
+        public void ImageOfTheScreen_WithAReferencePointAwayFromTheCentre_HasTheCountsOfTheReference(
+                [Values("minibrot_1e-30", "spiral_1e-20")] string name) {
+            DeepView view = System.Array.Find(DeepZoomViews.Bar, v => v.Name == name);
+            Assert.IsNotNull(view, name);
+            ReferenceCounts reference = DeepZoomViews.Fixture(view);
+            Fractal2DSettings s = DeepZoomViews.Settings(view, 2);
+            try {
+                OrbitOfAnotherPoint(s, -1.7, 0.9);
+                RawImage image = DeepZoomViews.DrawAsOnScreen(s, Pixels, Pixels);
+                AssertOrbitOfAnotherPoint(s, -1.7, 0.9);
+                AssertLikeTheReference(DeepZoomViews.Measure(image, reference.Radius2, view.Iterations), name);
+            } finally {
+                s.ReleaseOrbit();
+            }
+        }
+
+        // Calculates the reference orbit of s at the point (x, y) view sizes from the view centre.
+        static void OrbitOfAnotherPoint(Fractal2DSettings s, double x, double y) {
+            double panX = s.panX, panY = s.panY;
+            s.panX = panX - x * s.zoom;         // the centre is origin - pan
+            s.panY = panY - y * s.zoom;
+            Material first = FractalShaderSetup.CreateMaterial(s);
+            Assert.IsNotNull(first, "material");
+            Object.DestroyImmediate(first);
+            s.panX = panX;
+            s.panY = panY;
+            Assert.AreEqual(1, s.Orbit.Builds);
+        }
+
+        // The image was drawn with that orbit: no new one, and its point is (x, y) view sizes from the centre.
+        static void AssertOrbitOfAnotherPoint(Fractal2DSettings s, double x, double y) {
+            Assert.AreEqual(1, s.Orbit.Builds, "the image uses the orbit that it found");
+            Assert.AreEqual(x * s.zoom, s.Orbit.X.Subtract(s.originX).ToDouble() + s.panX, 1e-6 * s.zoom);
+            Assert.AreEqual(y * s.zoom, s.Orbit.Y.Subtract(s.originY).ToDouble() + s.panY, 1e-6 * s.zoom);
         }
 
         /// The picture must not jump where the path changes (view size 1e-9): at a view size of 5e-10 the

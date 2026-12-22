@@ -259,7 +259,8 @@ namespace YAFE.GPU {
         /// for each tile. Calculates the reference orbit of s again when it does not cover this centre.
         /// pixelsX, pixelsY: the size of the render target that this part fills, when it is known. The shader
         /// then calculates each pixel from its index, with the precision of a double. With 0 it uses the
-        /// texture coordinate, which is a float: a pixel can be 6e-8 of the view away from its exact place.
+        /// texture coordinate, which is a float (its last bit is 6e-8 of the view; the GPU interpolates it):
+        /// a pixel can be about 1e-6 of the view away from its exact place.
         public static void ApplyPerturbation(Material m, Fractal2DSettings s, double centreX, double centreY,
                                              double extentX, double extentY, int pixelsX = 0, int pixelsY = 0) {
             if (m == null) return;

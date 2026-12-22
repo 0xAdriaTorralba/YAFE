@@ -119,6 +119,11 @@ and the delta loses its digits. The shader finds that condition and corrects it 
   Z(0). There the new delta (z) can be larger than the old one, but not by much: the last reference value has
   |Z| > 256, so its largest component is above 256 / sqrt(2) = 181. The pixel has |z| <= 150, so a component
   of the old delta was already larger than 31.
+- For an escape radius of 90 or less the first condition is always true at the last reference value (a
+  component of the delta is above 181 - 90, and no component of z is). So the second condition changes
+  nothing there: it is a safety net for the radii from 91 to 150, where a pixel can be at the end of the
+  orbit with a delta that is smaller than z. Without it the shader would read after the last value.
+- The escape test uses the high parts of Z and d only. Its error is 2^-24 of the larger of |Z| and |d|.
 - The test is done with z / U and d / U (scaled values), so a very small delta cannot go below the `float` range.
 - No second reference point and no second render pass are necessary.
 
@@ -187,7 +192,10 @@ they are the view centres, with all their digits:
 3. The branch point of the top spiral (a Misiurewicz point with preperiod 4 and period 1), moved by
    (0.31, 0.17) widths of the 1e-30 view. The reference orbit escapes in the middle of the iteration counts
    of the pixels (244 to 326): the first |Z| > 256 is Z(264), and the iteration count of the centre is 262
-   for the radius 32. This is the test for the end of the reference orbit.
+   for the radius 32. So most pixels need more iterations than the reference orbit has, and they go on from
+   Z(0). With the radii of the bar (2 and 32) the first condition of section 6 does that work at the last
+   reference value. The second condition ("the reference orbit has ended") never acts on its own in the 22
+   images: the bar does not measure it.
 
 The iteration limit N of a point is the smallest of 500, 1000, 2000, 3000, 5000, 10 000 for which at least
 99.5 % of the pixels that escape (radius 32) in 10 000 iterations at 1e-30 escape in N iterations. The
@@ -226,6 +234,17 @@ views.
 - The bar is measured in the Unity editor on the development Mac (Metal). WebGL and iOS compile the same
   shader source, but they are not measured. A deep view of a local WebGL build is checked by eye after pull
   request 3 if such a build is possible; the report says if it was not.
+  Two things that the source shows for these targets, not measured:
+  the orbit texture has a full precision sampler (`sampler2D_float`), because on GLSL ES and on Metal for
+  mobile devices a plain `sampler2D` is a low precision sampler, and the loop needs the 24 bits of each channel;
+  and the screen draws a deep view in one draw call (57 to 190 ms at 1e-30 on the development Mac, section
+  12), which can take much longer on a phone or in a browser. The export draws small tiles; the screen does not.
+- The second rebase condition (the end of the reference orbit) for escape radii from 91 to 150: see section
+  6 and point 3. The largest radius of the bar is 32.
+- A reference point that is not at the view centre (after a pan the page keeps the orbit while the centre is
+  less than 2 view sizes from it). In 20 of the 22 images the reference point is the centre. Unity tests draw
+  four views of the bar (64 x 64 pixels, the limits of the bar) with a reference point 1.5 and 1.2 view sizes
+  away, and two views with the screen path.
 - Views that need more than about 4000 iterations. The largest iteration count in the 22 images is about
   3700 (about 3900 at 1e-32). The error model of section 5 and the list of N go to 10 000; that range is not
   measured.
@@ -330,8 +349,9 @@ one more comparison for each pixel (the probe output of the tests), not for each
 | point 2, 1e-30 (no pixel escapes in 1000) | 1000 | perturbation | 57 to 58 |
 | point 2, 1e-30 | 5000 | perturbation | 182 to 190 |
 
-- For the same picture the perturbation path costs about 1.2 times the double-single path. The time of a
-  deep view comes from its iteration counts: the pixels of a deeper view need more iterations.
+- For the one picture that was drawn with the two paths (point 1 at 1e-10, N = 1000, two rounds) the
+  perturbation path cost about 1.2 times the double-single path. The time of a deep view comes from its
+  iteration counts: the pixels of a deeper view need more iterations.
 - Reference orbit, calculation and upload: 0.5 ms for 1000 iterations, 4.8 ms for 10 000 (median of 7).
 - Not done: a method that skips iterations (series approximation, bilinear approximation). With it a deep
   frame would cost less; it is a separate piece of work.

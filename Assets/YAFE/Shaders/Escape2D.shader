@@ -41,8 +41,9 @@ Shader "YAFE/Escape2D" {
 
             // Perturbation path: (c - C) / U of this pixel, its offset from the reference point in units of U, as two
             // double-single numbers.
-            // With a pixel grid (a render target of a known size) the offset is that of the exact pixel centre:
-            // the texture coordinate is a float, and its last bit is 6e-8 of the view.
+            // With a pixel grid (a render target of a known size) the offset is that of the exact pixel centre.
+            // Without one it comes from the texture coordinate, which is a float: its last bit is 6e-8 of the
+            // view, and the interpolation of the GPU adds to that (the design takes 1e-6 of the view as the limit).
             inline void ds_perturbOffset(float2 uv, out float2 dx, out float2 dy) {
                 if (_PerturbGrid.x > 0.5) {
                     // Pixel index + 0.5 - size / 2: a whole number or a half, exact in a float.

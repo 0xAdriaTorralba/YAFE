@@ -18,8 +18,10 @@ float _LogDegree;      // log(_Degree), for the smooth iteration count
 float4 _Seed;          // Julia constant / Newton relaxation / Phoenix c (xy)
 
 // Perturbation path (_PERTURB, the deep zoom of the Mandelbrot set): docs/deep-zoom/DESIGN.md.
-sampler2D _RefTex;     // reference orbit: texel m = Z(m) as (Re, Im, low part of Re, low part of Im),
-                       // 2048 texels in a row, point sampled
+// A full precision sampler: the loop needs the 24 bits of each channel. On the targets where the shader compiler
+// knows precisions (GLSL ES, Metal on mobile devices) a plain sampler2D is a low precision sampler.
+sampler2D_float _RefTex;   // reference orbit: texel m = Z(m) as (Re, Im, low part of Re, low part of Im),
+                           // 2048 texels in a row, point sampled
 float4 _RefInfo;       // x = 1 / 2048, y = 1 / rows, z = number of orbit values
 float4 _PerturbView;   // xy = view extents / U, zw = (view centre - reference point) / U
 float4 _PerturbGrid;   // xy = size of the render target in pixels (0 = not known), zw = low part of _PerturbView.zw
