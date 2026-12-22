@@ -168,12 +168,15 @@ namespace YAFE.UI {
         public static string CentreText(DeepNumber value, double? size) {
             const int most = DeepNumber.MaxFractionDigits;
             int least = CentreDigits(size);
-            string text = DeepText(value, least);
-            if (value.Sign == 0 || least >= most || SignificantDigits(text) > DoubleDigits) return text;
-            // Here the number is below 1 in size. The zeros at the start, from the text with all the digits.
+            if (value.Sign == 0 || least >= most) return DeepText(value, least);
+            // The zeros at the start of the fraction, from the text with all the digits (below 0 for a number of
+            // 1 or more: then the digits of the size are sufficient). The digits do not come from the short
+            // text: a short text that rounds up to a power of ten would give another number of digits to the
+            // number that the decoder reads, and the text of the link would change.
             int all = SignificantDigits(DeepText(value, most));
-            if (all == 0) return text;
+            if (all == 0) return DeepText(value, least);
             int zeros = most - all;
+            string text = null;
             for (int pass = 0; pass < 2; pass++) {
                 int digits = Math.Min(most, Math.Max(least, zeros + DoubleDigits + 1));
                 text = DeepText(value, digits);
