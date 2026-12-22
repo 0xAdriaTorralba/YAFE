@@ -28,7 +28,7 @@ namespace YAFE.Tests.UI.PlayMode {
         const string DeepLink = "v=1&t=gpu2d&mx=" + X + "&my=" + Y + "&mz=1e-30&it=500";
 
         // A point in the seahorse valley (point 2 of the deep zoom bar). In a view of 1e-30 each pixel leaves between
-        // iteration 2980 and iteration 3670 (the reference calculation of the bar).
+        // iteration 2980 and iteration 3698 (the reference calculation of the bar, radius 2).
         const string SeahorseX = "-0.776610592599701856564039502552994749328170321";
         const string SeahorseY = "0.134608961675028166056737270233057809541187496";
         const string ManyIterationsLink = "v=1&t=gpu2d&mx=" + SeahorseX + "&my=" + SeahorseY + "&mz=1e-30&it=5000";

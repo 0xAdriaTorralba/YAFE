@@ -47,7 +47,9 @@ namespace YAFE.GPU.Tests {
         }
 
         /// A view with more than 8000 iterations for each pixel (docs/deep-zoom/DESIGN.md, section 13): the page
-        /// accepts 10 000 iterations. The limits are those of the bar.
+        /// accepts 10 000 iterations. The limits are those of the other images of this class: the limits of the
+        /// bar, with the smaller group limit. This test sets the iterations of the image directly; the limit of
+        /// the page has its own tests (FractalOptionsTests, DeepViewPlayModeTests).
         [Test]
         public void Image_WithHighCounts_HasTheCountsOfTheReference(
                 [ValueSource(typeof(DeepZoomViews), nameof(DeepZoomViews.HighCounts))] DeepView view, [Values(2, 32)] int radius) {

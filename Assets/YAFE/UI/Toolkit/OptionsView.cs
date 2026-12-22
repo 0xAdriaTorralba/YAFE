@@ -79,7 +79,7 @@ namespace YAFE.UI.Toolkit {
                 var o = (SliderOption)d;
                 if (!slider.Dragging) {
                     float min = o.getMin != null ? o.getMin() : o.min, max = o.getMax != null ? o.getMax() : o.max;
-                    slider.SetRange(min, max, o.wholeNumbers, Format(o));
+                    slider.SetRange(min, max, o.wholeNumbers, Format(o), o.logarithmic);
                     if (o.get != null) slider.SetValue(o.get());
                 }
                 ToolkitIcons.SetIcon(icon, slider.Value > 0f ? "pause" : "play");

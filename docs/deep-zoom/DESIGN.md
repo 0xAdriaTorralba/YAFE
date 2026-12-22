@@ -412,7 +412,7 @@ one more comparison for each pixel (the probe output of the tests), not for each
 ### Why and what
 
 - The page limited the iterations to 1000. In the 1e-30 view of point 2, each pixel escapes between iteration
-  2980 and iteration 3670 (the reference of section 9). With 1000 iterations that view is one colour.
+  2980 and iteration 3698 (the reference of section 9, radius 2). With 1000 iterations that view is one colour.
 - The GPU page now takes 10 to 10 000 iterations. The start value (100) does not change. The CPU page keeps
   10 to 1000: its calculation time grows with the iterations, and it has no deep views.
 - 10 000 is the limit that the link key `it` had before this work (each page limits the value of a link to
@@ -426,7 +426,10 @@ one more comparison for each pixel (the probe output of the tests), not for each
 
 The bar of section 9 does not change. Its largest count is about 3900 (section 9, "What the bar does not
 cover"). A limit of 10 000 lets a view have counts above that, so one more view is measured. This text was
-written and committed before the GPU image of the view was made.
+written and committed before the GPU image of the view was made: its first commit has the time 23:09:33 of
+22 December 2026, and the files of the GPU image have the time 23:31:12. That first commit (28a4a7e) is not in
+the repository on GitHub, because the branch was made again on master at 23:37. The commit of this text in the
+pull request (5476c78) keeps 23:09:33 as its author date; its commit date is later than the image.
 
 - Point 4, `valley`: a Misiurewicz point in Seahorse Valley, nearer to the cusp at -0.75 than point 2
   (preperiod 39, period 2). `Scripts/deepzoom/points.py` calculates it.
@@ -450,11 +453,21 @@ The 2 images pass. Shader files: the same as for the bar (section 12).
 | valley_1e-30 | 2 | 262 142 | 2 | 99.444 | 100.000 | 3 | 0.000 | pass |
 | valley_1e-30 | 32 | 262 142 | 2 | 99.434 | 100.000 | 3 | 0.000 | pass |
 
-- The counts of the reference are 8248 to 9971 (radius 2) and 8250 to 9974 (radius 32); the median is 8382.
-  2 pixels do not escape in 10 000 iterations.
-- Measure 1a is nearer to its limit than in the bar (point 2 at 1e-30, with 2980 to 3670 iterations: 99.9 %).
+- The counts of the reference are 8248 to 9971 (radius 2) and 8250 to 9974 (radius 32); the median is 8382
+  (radius 2) and 8384 (radius 32). 2 pixels do not escape in 10 000 iterations.
+- Measure 1a is nearer to its limit than in the bar (point 2 at 1e-30, with 2980 to 3698 iterations: 99.9 %).
   About 0.56 % of the pixels have a count that is not the count of the reference. They are single pixels and
   groups of 3 pixels at most, not areas.
+- Measure 1a does not see how large a difference is. The differences of the wrong pixels, in iterations:
+
+  | Image | Wrong pixels | 1 | 2 to 10 | 11 to 100 | 101 to 500 | More than 500 | Largest | No escape on the GPU |
+  |---|---|---|---|---|---|---|---|---|
+  | valley_1e-30, radius 2 | 1458 | 405 | 277 | 475 | 285 | 15 | 832 | 1 |
+  | valley_1e-30, radius 32 | 1483 | 421 | 287 | 475 | 284 | 15 | 833 | 1 |
+  | seahorse_1e-30, radius 2 (the bar) | 180 | 64 | 46 | 59 | 11 | 0 | 279 | 0 |
+  | seahorse_1e-30, radius 32 (the bar) | 178 | 64 | 43 | 60 | 11 | 0 | 279 | 0 |
+
+  So a wrong pixel of this view can be wrong by hundreds of iterations, more than in the bar.
 - The check of the reference (1000 random pixels with Python integers and 320 bits): no difference.
 - The Unity tests keep a copy of this check at 64 x 64 pixels
   (`PerturbationGpuTests.Image_WithHighCounts_HasTheCountsOfTheReference`).
@@ -463,10 +476,22 @@ The 2 images pass. Shader files: the same as for the bar (section 12).
 
 ### Cost
 
-- One draw of this view at 512 x 512 pixels with the read of the result: 146 ms and 160 ms (one draw for each
-  radius). The reference orbit of 10 001 values: 5.4 ms and 6.4 ms.
+- One draw of this view at 512 x 512 pixels with the read of the result: 146 ms (radius 2) and 160 ms
+  (radius 32), one draw each. The reference orbit of 10 001 values: 6.4 ms (radius 2) and 5.4 ms (radius 32).
 - The time of a frame grows with the pixels and with the iterations of each pixel, and the page draws its
-  view for each frame. So a view with counts this high makes the page slow while it is on screen. This was
-  not measured on the screen, on a phone or in a browser.
+  view for each frame. So a view with counts this high makes the page slow while it is on screen.
+- One check in a browser: a local WebGL build of commit 7ed98f9, Chromium without a window (ANGLE on Metal,
+  Apple M1 Max), a window of 1280 x 800 pixels with the Mandelbrot view and the Julia view side by side, while
+  other work loaded the computer. The page showed the 1e-30 view of point 2 with 5000 iterations at 7 frames
+  per second, and `valley_1e-30` with 10 000 iterations at 3 frames per second. The two pictures have detail
+  and no blocks, and the WebGL context was not lost. One reading of the frame rate of the page for each view:
+  this is not a benchmark. Not measured: a phone, a computer with a slower GPU, other browsers, the iOS app.
+- The page saves the iterations for the next start, and a link sets them, as before; before, the page limited
+  both to 1000. So a high value comes back at the next start, and the web page with its link in the address
+  shows the same slow view again after a reload.
+- The export draws in tiles. The tile of a deep view with more than 4000 iterations is 128 pixels (before:
+  256). In the cost model of the tile sizes (pixels x iterations, and an iteration of a deep view counts as 4),
+  one draw call then costs no more than the most costly draw call of before (`ExportGeometry.GpuTileSize`).
+  An export with these tiles was not timed.
 - The normal zoom: the shader files do not change, and the start value of the iterations (100) does not
   change. The measurements of section 12 hold.
