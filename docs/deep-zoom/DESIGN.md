@@ -302,6 +302,8 @@ view 1024 x 1024 in 4 tiles). All 22 images pass.
 
 - "100.000" for the spiral views is a rounded number: one image (1e-20, radius 2) has 1 pixel of 262 144 with
   another count.
+- The table was measured two times with the same numbers. The last time was at commit 903edcc, with a clean
+  worktree (blobs: `Escape2D.shader` b0571a6, `YAFE2DCommon.cginc` f32447f, `YAFEDoubleSingle.cginc` 88f29ba).
 - The check of the reference (1000 random pixels of each view with Python integers and 320 bits): no difference.
 
 ### History of the bar
