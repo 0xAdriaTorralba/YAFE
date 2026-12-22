@@ -190,12 +190,13 @@ they are the view centres, with all their digits:
    too: the first |Z| > 256 is Z(4638). That is before N = 5000, but after the last pixel of the 1e-30 view
    (3700) and of the 1e-32 view (about 3920 by the growth rate). If the digits or N change, check this again.
 3. The branch point of the top spiral (a Misiurewicz point with preperiod 4 and period 1), moved by
-   (0.31, 0.17) widths of the 1e-30 view. The reference orbit escapes in the middle of the iteration counts
-   of the pixels (244 to 326): the first |Z| > 256 is Z(264), and the iteration count of the centre is 262
-   for the radius 32. So most pixels need more iterations than the reference orbit has, and they go on from
-   Z(0). With the radii of the bar (2 and 32) the first condition of section 6 does that work at the last
-   reference value. The second condition ("the reference orbit has ended") never acts on its own in the 22
-   images: the bar does not measure it.
+   (0.31, 0.17) widths of the 1e-30 view. The reference orbit escapes inside the range of the iteration
+   counts of the pixels (244 to 326): the first |Z| > 256 is Z(264), and the iteration count of the centre
+   is 262 for the radius 32. About 5 % of the pixels of the 1e-30 view (4.6 % with the radius 2, 6.3 % with
+   the radius 32) need more iterations than the reference orbit has, and they go on from Z(0). The 1e-15
+   and 1e-20 views have no such pixels. With the radii of the bar (2 and 32) the first condition of section
+   6 does that work at the last reference value. The second condition ("the reference orbit has ended")
+   never acts on its own in the 22 images: the bar does not measure it.
 
 The iteration limit N of a point is the smallest of 500, 1000, 2000, 3000, 5000, 10 000 for which at least
 99.5 % of the pixels that escape (radius 32) in 10 000 iterations at 1e-30 escape in N iterations. The
@@ -243,8 +244,8 @@ views.
   6 and point 3. The largest radius of the bar is 32.
 - A reference point that is not at the view centre (after a pan the page keeps the orbit while the centre is
   less than 2 view sizes from it). In 20 of the 22 images the reference point is the centre. Unity tests draw
-  four views of the bar (64 x 64 pixels, the limits of the bar) with a reference point 1.5 and 1.2 view sizes
-  away, and two views with the screen path.
+  four views of the bar (64 x 64 pixels, the percent limits of the bar and a group limit of 4 pixels) with a
+  reference point 1.5 and 1.2 view sizes away, and two views with the screen path.
 - Views that need more than about 4000 iterations. The largest iteration count in the 22 images is about
   3700 (about 3900 at 1e-32). The error model of section 5 and the list of N go to 10 000; that range is not
   measured.

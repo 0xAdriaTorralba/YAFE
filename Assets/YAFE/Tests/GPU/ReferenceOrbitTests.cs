@@ -152,7 +152,7 @@ namespace YAFE.GPU.Tests {
         }
 
         // The tiled export works on a copy of the settings, with its own orbit. It destroys that orbit when the
-        // image is complete, and when the export stops before that (the user closes the dialog).
+        // image is complete, and when the export stops before that (an error in a later tile).
         [Test]
         public void TiledExport_DestroysItsOrbit([Values(false, true)] bool stopEarly) {
             var renderer = new GpuFractalTiles(s, 64, 64, 0f, 32);
