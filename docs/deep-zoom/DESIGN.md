@@ -4,6 +4,10 @@ Design of local issue #6. It was written before the code. The acceptance bar in 
 GPU result was seen: the thresholds, the views (all digits of the three points) and the iteration limits.
 The reference orbit code and the shader path did not exist when section 9 was written.
 
+The first results changed the design one time: the deltas with one `float` failed the bar, so the deltas are
+double-single numbers now. Sections 4 to 6 describe the method as it is. Section 12 has the results and the
+history; the bar of section 9 is as it was written.
+
 ## 1. Goal
 
 - The 2D GPU page shows the Mandelbrot set at a view width of 1e-30 without large pixels.
@@ -26,7 +30,8 @@ calculated one time with many digits. The orbit of the pixel is z(n) = Z(n) + d(
 
     d(n+1) = 2 Z(n) d(n) + d(n)^2 + dc,    d(0) = 0.
 
-The deltas d are small numbers, so a `float` holds them. Only the reference orbit needs many digits.
+The deltas d are small numbers, so two `float` values hold each of them (section 5). Only the reference orbit
+needs many digits.
 
 ## 4. Reference orbit on the CPU
 
@@ -35,16 +40,20 @@ The deltas d are small numbers, so a `float` holds them. Only the reference orbi
 - Precision needed at a width of 1e-32: 107 bits for the position plus the bits of the pixel grid. 192 bits leave
   more than 60 guard bits.
 - The reference point is the view centre when the orbit is calculated. The orbit ends at the iteration limit N of
-  the page, or when |Z|^2 > 65536. The orbit goes to the GPU as `float` pairs in an RGBA float texture
-  (2048 texels for each row).
+  the page, or when |Z|^2 > 65536. The orbit goes to the GPU in an RGBA float texture (2048 texels for each
+  row). A texel holds one value: for each of Re Z and Im Z the nearest `float` and the rest after it (a second
+  `float`), about 48 bits together.
 - The end test looks at |Re Z| and |Im Z| first (256 or more is an end). Only then it forms the squares, so
   no square is above 65536 and the 32 integer bits are sufficient. The last value of the orbit (the escaped
   one, up to 65538) is stored and never squared.
-- The same orbit is used while the view centre is less than 2 view widths from the reference point and N is the
-  same. The shader gets the offset (centre - reference point); the offset is calculated with many digits and
-  then rounded.
+- The same orbit is used while the view centre is less than 2 view widths from the reference point and the
+  orbit is long enough: it ended with |Z| > 256, or it was calculated for N iterations or more. The shader gets
+  the offset (centre - reference point); the offset is calculated with many digits and then rounded to a
+  `double`.
+- The settings object of a view owns its orbit. A copy of the settings (an export) gets its own orbit, and the
+  owner destroys the texture when the view goes away.
 - Cost: 3 multiplications of 224 bits for each iteration. Estimate: 1 to 3 ms for 10 000 iterations. The orbit is
-  calculated in the same frame (no background work). The time is measured (section 10).
+  calculated in the same frame (no background work). The time is measured (section 12).
 
 ## 5. Deltas on the GPU and the exponent range
 
@@ -58,6 +67,10 @@ The shader therefore keeps the delta in a unit U that follows the view:
     s(n+1) = (2 Z(n) + d(n)) s(n) + dc / U,    d(n) = U s(n)
 
 - `dc / U` is about 2^-24 times the pixel position in the view: a normal `float`.
+- `s`, `Z` and `dc / U` are double-single numbers: two `float` values for each of the real and the imaginary
+  part, about 48 bits (see Precision below). The sums and products are those of `YAFEDoubleSingle.cginc`. The
+  loop splits each factor one time for its two products, and its sums have one error-free step: their error
+  is 2^-48 of the larger operand, which the products have already.
 - No square of a small number is formed, and no square of `s` (s^2 is above the `float` range when |d| > 2^-12
   at a width of 1e-30). The shader forms the delta d = U s first, then the sum 2 Z + d, then one product with s.
 - Order of operations. Metal changes the order of `float` operations (see `YAFEDoubleSingle.cginc`). From
@@ -68,29 +81,49 @@ The shader therefore keeps the delta in a unit U that follows the view:
 - At the smallest width of 1e-32, U = 2^-83: s stays below 2^101. The smallest pixel offset is half a pixel of
   the widest export (16 384 pixels): 1e-32 / 32 768 = 3.1e-37 = 2^-121.3. Both are inside the `float` range.
   The limit of this method is a width of about 1e-33.
+- The double-single product multiplies a `float` by 4097 (2^12 + 1) to split it: s * 4097 stays below 2^113.
+  The low part of d = U s is below the `float` range when |d| < 2^-102. That has no effect: the term (2 Z + d) s
+  is then below 2^-48 of dc / U, or 2 Z is so much larger than d that the lost part is below 2^-48 of the sum.
 - The smallest view width of the page is 1e-32 where the perturbation path is available, and 1e-13 elsewhere.
 - A deeper zoom needs an exponent that changes during the iteration (floating exponent). That is not part of
   this work.
 
-Precision. The deltas have 24 bits. A rounding error of a delta is the same as a move of the pixel by
-`error * view width`. With n iterations the move is between sqrt(n) * 6e-8 and n * 6e-8 view widths: 0.005 to
-0.5 pixels of an 800 pixel view at n = 10 000, and less for smaller n. So some pixels on the edge between two
-iteration counts get the count of the neighbour band. The bar in section 9 allows for that.
+Precision. A rounding error of a delta is the same as a move of the pixel by `error * view width`.
+
+- First design: one `float` for each part of a delta (24 bits). With n iterations the move is between
+  sqrt(n) * 6e-8 and n * 6e-8 view widths: 0.005 to 0.5 pixels of an 800 pixel view at n = 10 000. The bar of
+  section 9 was written with this model: it allows 1 % of the pixels to get the count of the neighbour band.
+  This design failed the bar at point 2 (section 12). There the set is chaotic far below the size of a
+  pixel: when the pixels move by 7e-8 of the view width or less, 2.25 % of them get another iteration count.
+- Design now: double-single deltas (about 48 bits, a rounding error of 4e-15). By the same model the move is
+  between sqrt(n) * 4e-15 and n * 4e-15 view widths: 4e-11 view widths or less at n = 10 000.
+- The position of a pixel has the same need. The texture coordinate of a pixel is a `float`: its last bit is
+  6e-8 of the view. When the size of the render target is known (the tiled export, the bar and the tests), the
+  shader calculates the pixel offset from the index of the pixel: (index + 0.5 - size / 2) * step + offset,
+  with a double-single step and offset. The screen does not give the shader its size in pixels, so it uses
+  the texture coordinate (see "What the bar does not cover").
 
 ## 6. Glitches and rebasing
 
 A glitch occurs when the orbit of the pixel comes much nearer to 0 than the reference orbit: z = Z + d cancels
-and the `float` delta loses its digits. The shader finds that condition and corrects it in the same pass
+and the delta loses its digits. The shader finds that condition and corrects it in the same pass
 (rebasing):
 
     after each iteration:  if max(|z.x|, |z.y|) < max(|d.x|, |d.y|)  or  the reference orbit has ended:
                                d = z  and the reference index goes back to 0     (Z(0) = 0, so z = Z(0) + d)
 
 - The test uses the largest component, not the sum of squares: the squares of small numbers are 0 in a `float`.
+  It uses the high parts only. The new delta z = Z + d is a double-single sum of all four parts.
 - After a rebase by the first condition the delta is smaller than before, so the precision does not get worse.
 - The reference orbit can end early (the centre escapes). A pixel that needs more iterations starts again at
   Z(0). There the new delta (z) can be larger than the old one, but not by much: the last reference value has
-  |Z| > 256 and the pixel has |z| <= 150 * sqrt(2), so the old delta was already larger than 31.
+  |Z| > 256, so its largest component is above 256 / sqrt(2) = 181. The pixel has |z| <= 150, so a component
+  of the old delta was already larger than 31.
+- For an escape radius of 90 or less the first condition is always true at the last reference value (a
+  component of the delta is above 181 - 90, and no component of z is). So the second condition changes
+  nothing there: it is a safety net for the radii from 91 to 150, where a pixel can be at the end of the
+  orbit with a delta that is smaller than z. Without it the shader would read after the last value.
+- The escape test uses the high parts of Z and d only. Its error is 2^-24 of the larger of |Z| and |d|.
 - The test is done with z / U and d / U (scaled values), so a very small delta cannot go below the `float` range.
 - No second reference point and no second render pass are necessary.
 
@@ -147,15 +180,23 @@ they are the view centres, with all their digits:
 
 1. A small copy of the set (period 42, 4.2e-31 wide) near the Misiurewicz point c = i. This is the classic
    place for glitches. The centre is not the nucleus of the copy: it is the point -0.75 + 0.45i in the
-   coordinates of the copy, which is outside the copy. So the reference orbit escapes (at iteration 532) and the
-   pixels in the copy do not: 5.3 % of the pixels of the 1e-30 view do not escape.
+   coordinates of the copy, which is outside the copy. So the reference orbit escapes (the first |Z| > 256
+   is Z(534); the iteration count of the centre is 532 for the radius 32) and the pixels in the copy do not:
+   5.3 % of the pixels of the 1e-30 view do not escape.
 2. A Misiurewicz point in Seahorse Valley (preperiod 23, period 2), found by Newton's method from
    -0.77568377 + 0.13646737i. The dynamics are slow (the distance to the reference orbit grows by 4.3 % in two
    iterations), so the pixels of the 1e-30 view need 2982 to 3700 iterations: the test for rounding errors
-   that add up.
+   that add up. The centre has 45 digits, so it is not exactly the Misiurewicz point, and its orbit escapes
+   too: the first |Z| > 256 is Z(4638). That is before N = 5000, but after the last pixel of the 1e-30 view
+   (3700) and of the 1e-32 view (about 3920 by the growth rate). If the digits or N change, check this again.
 3. The branch point of the top spiral (a Misiurewicz point with preperiod 4 and period 1), moved by
-   (0.31, 0.17) widths of the 1e-30 view. The reference orbit escapes at iteration 262, in the middle of
-   the iteration counts of the pixels (244 to 326): the test for the end of the reference orbit.
+   (0.31, 0.17) widths of the 1e-30 view. The reference orbit escapes inside the range of the iteration
+   counts of the pixels (244 to 326): the first |Z| > 256 is Z(264), and the iteration count of the centre
+   is 262 for the radius 32. About 5 % of the pixels of the 1e-30 view (4.6 % with the radius 2, 6.3 % with
+   the radius 32) need more iterations than the reference orbit has, and they go on from Z(0). The 1e-15
+   and 1e-20 views have no such pixels. With the radii of the bar (2 and 32) the first condition of section
+   6 does that work at the last reference value. The second condition ("the reference orbit has ended")
+   never acts on its own in the 22 images: the bar does not measure it.
 
 The iteration limit N of a point is the smallest of 500, 1000, 2000, 3000, 5000, 10 000 for which at least
 99.5 % of the pixels that escape (radius 32) in 10 000 iterations at 1e-30 escape in N iterations. The
@@ -194,10 +235,28 @@ views.
 - The bar is measured in the Unity editor on the development Mac (Metal). WebGL and iOS compile the same
   shader source, but they are not measured. A deep view of a local WebGL build is checked by eye after pull
   request 3 if such a build is possible; the report says if it was not.
-- Images wider than 1024 pixels. By the model of section 5 the move of a pixel grows with its distance from
-  the reference point: at the corner of a 16 384 pixel export with n = 5000 it is 0.05 pixels if the rounding
-  errors are random (sqrt(n) * 6e-8 * 11 585 pixels), and 3.5 pixels in the worst case (n * 6e-8).
-  This is reported, not tested.
+  Two things that the source shows for these targets, not measured:
+  the orbit texture has a full precision sampler (`sampler2D_float`), because on GLSL ES and on Metal for
+  mobile devices a plain `sampler2D` is a low precision sampler, and the loop needs the 24 bits of each channel;
+  and the screen draws a deep view in one draw call (57 to 190 ms at 1e-30 on the development Mac, section
+  12), which can take much longer on a phone or in a browser. The export draws small tiles; the screen does not.
+- The second rebase condition (the end of the reference orbit) for escape radii from 91 to 150: see section
+  6 and point 3. The largest radius of the bar is 32.
+- A reference point that is not at the view centre (after a pan the page keeps the orbit while the centre is
+  less than 2 view sizes from it). In 20 of the 22 images the reference point is the centre. Unity tests draw
+  four views of the bar (64 x 64 pixels, the percent limits of the bar and a group limit of 4 pixels) with a
+  reference point 1.5 and 1.2 view sizes away, and two views with the screen path.
+- Views that need more than about 4000 iterations. The largest iteration count in the 22 images is about
+  3700 (about 3900 at 1e-32). The error model of section 5 and the list of N go to 10 000; that range is not
+  measured.
+- Images wider than 1024 pixels. The pixels of a 16 384 pixel export are 16 times smaller than the pixels of
+  the tiled view of the bar. The error of the deltas (section 5) is far below that size, but no reference
+  was calculated for such an image. This is reported, not tested.
+- The screen. The page draws with the texture coordinate, not with the pixel index (section 5), so a pixel
+  can be about 1e-6 of the view (0.002 pixels of a 2000 pixel view) away from its exact place. The image has
+  no large pixels and no glitches from that, but where the set is chaotic below that size (point 2) the
+  count of a pixel is the count of a point that near, not of the exact centre. Two views of the bar have a
+  Unity test with the screen path (64 x 64 pixels). The bar itself uses the export path.
 
 The Unity tests keep a smaller copy of this check (64 x 64 pixels, reference counts stored in the repository),
 so a later change cannot break it without a failed test.
@@ -210,10 +269,92 @@ so a later change cannot break it without a failed test.
 - Bar: after <= before * 1.10 for each view (the Mac runs other builds; 10 % is the noise).
 - Reported, without a bar: frame time of the perturbation path at 1e-15, 1e-20 and 1e-30, and the time of the
   reference orbit for N = 1000 and 10 000.
+- How "before" and "after" are measured (decided after the first runs, before the comparison): two runs of the
+  editor gave medians that differ by a factor of 2 for the same shader, so the shaders of master and of this
+  work are measured in one run, in turn, 7 rounds. The number of a view is the median of its 7 medians.
+  `FrameTimeBench` does this when `YAFE_BENCH_SHADER_B` names a copy of the shader of master.
 
 ## 11. Pull requests
 
 1. This document and the fixed-point numbers (with decimal text conversion).
-2. Reference orbit, shader path, export tiles, the reference program and the 18 images.
+2. Reference orbit, shader path, export tiles, the reference program and the 22 images.
 3. Camera anchor, gestures, links, bookmarks, zoom limit, iteration limit of the GPU page.
 4. Julia sets, if step 1 to 3 are clean.
+
+## 12. Results
+
+Measured in the Unity editor 6000.7.0f1 in batch mode on the development Mac (Apple M1 Max, Metal).
+
+### The bar of section 9
+
+`Scripts/deepzoom/bar.py compare` on the images that `DeepZoomBarImages` writes (512 x 512 pixels; the tiled
+view 1024 x 1024 in 4 tiles). All 22 images pass.
+
+| View | Radius | 1a % | 1b % | 2 (pixels) | 3 % |
+|---|---|---|---|---|---|
+| minibrot 1e-15, 1e-20 | 2 and 32 | 100.000 | (no such pixels) | 0 | 0 |
+| minibrot 1e-30 | 2 and 32 | 100.000 | 100.000 | 0 | 0 |
+| minibrot 1e-30, tiled | 2 and 32 | 100.000 | 100.000 | 0 | 0 |
+| seahorse 1e-15 | 2 / 32 | 99.937 / 99.939 | (no such pixels) | 2 / 2 | 0 |
+| seahorse 1e-20 | 2 / 32 | 99.931 / 99.929 | (no such pixels) | 2 / 1 | 0 |
+| seahorse 1e-30 | 2 / 32 | 99.931 / 99.932 | (no such pixels) | 1 / 2 | 0 |
+| seahorse 1e-32 | 2 / 32 | 99.913 / 99.915 | (no such pixels) | 2 / 2 | 0 |
+| spiral 1e-15, 1e-20, 1e-30 | 2 and 32 | 100.000 | (no such pixels) | 0 or 1 | 0 |
+
+- "100.000" for the spiral views is a rounded number: one image (1e-20, radius 2) has 1 pixel of 262 144 with
+  another count.
+- The table was measured two times with the same numbers. The last time was at commit 903edcc, with a clean
+  worktree (blobs: `Escape2D.shader` b0571a6, `YAFE2DCommon.cginc` f32447f, `YAFEDoubleSingle.cginc` 88f29ba).
+- The check of the reference (1000 random pixels of each view with Python integers and 320 bits): no difference.
+
+### History of the bar
+
+1. First design, one `float` for each part of a delta and of a reference value: the 14 images of points 1
+   and 3 passed (measure 1a from 99.58 % to 99.996 %, largest group 7 pixels). The 8 images of point 2 failed:
+   measure 1a was 84.4 % to 88.0 %, and the largest group was 87 to 173 pixels.
+2. The reference values as two floats, the deltas as one: the 8 images failed (86.0 % to 90.9 %).
+3. Cause. A test with the reference program only: the view of point 2 at 1e-30 was calculated again with a
+   width larger by the factor 1 + e, which moves each pixel by e times its distance from the centre (0.7 e
+   view widths or less). With e = 1e-7, 2.25 % of the pixels get another count; with e = 1e-5, 8.70 %; with
+   e = 1e-3, 33 %. So a delta needs about 40 bits there, and a pixel must be drawn at its exact centre. The
+   thresholds and the views did not change. The method got more precise: double-single deltas, reference
+   values with two floats, and the pixel offset from the pixel index.
+4. With these changes the 22 images passed. A cheaper loop (shared splits, sums with one error-free step)
+   followed, and the bar was measured again: the table above.
+
+### Frame time of the normal zoom (section 10)
+
+1024 x 1024, median of 30 draws, 7 rounds with the shader of master ("before") and the shader of this work
+("after") in turn.
+
+| View | Before (ms) | After (ms) | After / before | Bar |
+|---|---|---|---|---|
+| whole set (`float`, 500 iterations) | 1.212 | 1.229 | 1.014 | <= 1.10 |
+| Seahorse Valley 1e-2 (`float`) | 1.950 | 1.926 | 0.988 | <= 1.10 |
+| Seahorse Valley 1e-6 (double-single) | 21.584 | 21.501 | 0.996 | <= 1.10 |
+
+The `float` and double-single variants have the same loop source as before. The shader has more uniforms and
+one more comparison for each pixel (the probe output of the tests), not for each iteration.
+
+### Frame time of the deep zoom (no bar)
+
+1024 x 1024, median of 30 draws, two rounds.
+
+| View | N | Path | Frame (ms) |
+|---|---|---|---|
+| point 1, 1e-10 | 1000 | perturbation | 2.5 to 2.8 |
+| point 1, 1e-10 (same picture) | 1000 | double-single | 2.0 to 2.4 |
+| point 1, 1e-15 | 1000 | perturbation | 3.3 to 3.5 |
+| point 1, 1e-20 | 1000 | perturbation | 4.9 to 5.1 |
+| point 1, 1e-30 | 1000 | perturbation | 24 to 25 |
+| point 1, 1e-30 | 2000 | perturbation | 33 |
+| point 3, 1e-30 | 500 | perturbation | 16 |
+| point 2, 1e-30 (no pixel escapes in 1000) | 1000 | perturbation | 57 to 58 |
+| point 2, 1e-30 | 5000 | perturbation | 182 to 190 |
+
+- For the one picture that was drawn with the two paths (point 1 at 1e-10, N = 1000, two rounds) the
+  perturbation path cost about 1.2 times the double-single path. The time of a deep view comes from its
+  iteration counts: the pixels of a deeper view need more iterations.
+- Reference orbit, calculation and upload: 0.5 ms for 1000 iterations, 4.8 ms for 10 000 (median of 7).
+- Not done: a method that skips iterations (series approximation, bilinear approximation). With it a deep
+  frame would cost less; it is a separate piece of work.

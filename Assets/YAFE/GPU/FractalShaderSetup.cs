@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using YAFE.Numerics;
 
 namespace YAFE.GPU {
 
@@ -31,8 +32,30 @@ namespace YAFE.GPU {
         public float trapScale = 1.5f;
         public Vector2 phoenixP = new Vector2(-0.5f, 0f);
 
+        /// Origin of the view coordinates, with many digits (deep zoom): the view centre is origin - pan.
+        /// Null is 0, so a view without an origin is the view of before. Only the perturbation path reads it.
+        [NonSerialized] public DeepNumber originX, originY;
+
+        // The reference orbit of the perturbation path. This object owns it: see ReleaseOrbit.
+        [NonSerialized] internal ReferenceOrbit orbit;
+
+        /// The reference orbit that the last FractalShaderSetup.Apply used for this view, or null.
+        public ReferenceOrbit Orbit { get { return orbit; } }
+
+        /// A copy with the same values. The copy has no reference orbit: it gets its own when it is drawn.
         public Fractal2DSettings Clone() {
-            return (Fractal2DSettings)MemberwiseClone();
+            var copy = (Fractal2DSettings)MemberwiseClone();
+            copy.orbit = null;
+            return copy;
+        }
+
+        /// Destroys the texture of the reference orbit. The owner of the settings calls this when the view goes
+        /// away (FractalGPU.OnDestroy, the end of an export). It does nothing for a view without an orbit.
+        public void ReleaseOrbit() {
+            if (orbit != null) {
+                orbit.Release();
+                orbit = null;
+            }
         }
     }
 
@@ -41,6 +64,25 @@ namespace YAFE.GPU {
 
         /// Smooth and orbit-trap colouring need a large escape radius to be accurate.
         public const float SmoothBailout = 32f;
+
+        /// Below this view size the perturbation path draws the Mandelbrot set (docs/deep-zoom/DESIGN.md,
+        /// section 7). Double-single shows large pixels below about 1e-11.
+        public const double PerturbationThreshold = 1e-9;
+
+        /// The view centre must be inside this range for the perturbation path (the numbers hold |v| < 2^32).
+        const double PerturbationMaxCentre = 1e9;
+
+        static int perturbationSupport;     // 0 = not asked yet, 1 = yes, -1 = no
+
+        /// True when the device can sample a float texture: the reference orbit is one.
+        public static bool PerturbationSupported {
+            get {
+                if (perturbationSupport == 0) {
+                    perturbationSupport = SystemInfo.SupportsTextureFormat(TextureFormat.RGBAFloat) ? 1 : -1;
+                }
+                return perturbationSupport > 0;
+            }
+        }
 
         static readonly Dictionary<string, Shader> shaderCache = new Dictionary<string, Shader>();
         static readonly HashSet<string> reportedMissing = new HashSet<string>();
@@ -62,6 +104,19 @@ namespace YAFE.GPU {
                 case DeepZoomMode.Off: return false;
                 default: return Math.Abs(s.zoom) < FractalCatalog.DeepZoomThreshold;
             }
+        }
+
+        /// True when the perturbation path draws this view: the Mandelbrot set (family Polynomial, degree 2,
+        /// escape algorithm, parameter plane) at a view size below PerturbationThreshold, with deep zoom not Off.
+        /// UsesDeepZoom is also true for such a view (a deep path is active).
+        public static bool UsesPerturbation(Fractal2DSettings s) {
+            if (s.deepZoom == DeepZoomMode.Off || s.julia) return false;
+            double size = Math.Abs(s.zoom);
+            if (!(size < PerturbationThreshold) || size == 0.0) return false;
+            if (!(Math.Abs(s.panX) < PerturbationMaxCentre) || !(Math.Abs(s.panY) < PerturbationMaxCentre)) return false;
+            var fam = FractalCatalog.FindFamily(s.family);
+            if (fam.Formula != Formula2D.Polynomial || UsesHenriksen(s) || EffectiveDegree(s) != 2) return false;
+            return PerturbationSupported;
         }
 
         /// Orbit-trap colouring only where the shader computes a trap: not for Henriksen
@@ -104,7 +159,8 @@ namespace YAFE.GPU {
                     break;
                 default:
                     keywords.Add(fam.FormulaKeyword);
-                    if (UsesDeepZoom(s)) keywords.Add("_DEEP_ZOOM");
+                    if (UsesPerturbation(s)) keywords.Add("_PERTURB");
+                    else if (UsesDeepZoom(s)) keywords.Add("_DEEP_ZOOM");
                     else if (EffectiveDegree(s) != 2) keywords.Add("_GENERAL_DEGREE");
                     if (UsesOrbitTrap(s)) keywords.Add("_ORBIT_TRAP");
                     break;
@@ -185,6 +241,53 @@ namespace YAFE.GPU {
             m.SetFloat("_InsideMode", (float)s.inside);
             m.SetColor("_InsideColor", s.insideColor);
             m.SetVector("_TrapParams", new Vector4(s.trapPoint.x, s.trapPoint.y, s.trapAngleDegrees * Mathf.Deg2Rad, s.trapScale));
+
+            if (UsesPerturbation(s)) ApplyPerturbation(m, s, -s.panX, -s.panY, s.zoom, s.zoom * s.aspect);
         }
+
+        /// Unit U of the deltas of the perturbation path for a view of this size: 2^(floor(log2(size)) + 24),
+        /// not below 2^-100 (docs/deep-zoom/DESIGN.md, section 5). An exact power of two.
+        public static double PerturbationUnit(double size) {
+            long bits = BitConverter.DoubleToInt64Bits(Math.Abs(size));
+            int exponent = (int)((bits >> 52) & 0x7FF) - 1023;      // floor(log2(size)) of a normal double
+            exponent = Math.Max(-100, Math.Min(0, exponent + 24));
+            return BitConverter.Int64BitsToDouble((long)(exponent + 1023) << 52);
+        }
+
+        /// Writes the uniforms of the perturbation path for a part of the view of s: its centre (in view
+        /// coordinates, as -pan is) and its extents. Apply calls it for the whole view; the tiled export calls it
+        /// for each tile. Calculates the reference orbit of s again when it does not cover this centre.
+        /// pixelsX, pixelsY: the size of the render target that this part fills, when it is known. The shader
+        /// then calculates each pixel from its index, with the precision of a double. With 0 it uses the
+        /// texture coordinate, which is a float (its last bit is 6e-8 of the view; the GPU interpolates it):
+        /// a pixel can be about 1e-6 of the view away from its exact place.
+        public static void ApplyPerturbation(Material m, Fractal2DSettings s, double centreX, double centreY,
+                                             double extentX, double extentY, int pixelsX = 0, int pixelsY = 0) {
+            if (m == null) return;
+            DeepNumber cx = (s.originX ?? DeepNumber.Zero).Add(centreX);
+            DeepNumber cy = (s.originY ?? DeepNumber.Zero).Add(centreY);
+            double size = Math.Abs(s.zoom);
+            int iterations = Mathf.Max(1, s.iterations);
+            if (s.orbit == null) s.orbit = new ReferenceOrbit();
+            if (!s.orbit.Covers(cx, cy, size, iterations)) s.orbit.Build(cx, cy, iterations);
+
+            double unit = PerturbationUnit(size);
+            double offsetX = cx.Subtract(s.orbit.X).ToDouble(), offsetY = cy.Subtract(s.orbit.Y).ToDouble();
+            m.SetTexture("_RefTex", s.orbit.Texture);
+            m.SetVector("_RefInfo", new Vector4(1f / ReferenceOrbit.RowWidth, 1f / s.orbit.Rows, s.orbit.Count, 0f));
+            bool grid = pixelsX > 0 && pixelsY > 0;
+            double stepX = grid ? extentX / unit / pixelsX : 0.0, stepY = grid ? extentY / unit / pixelsY : 0.0;
+            offsetX /= unit;
+            offsetY /= unit;
+            m.SetVector("_PerturbView", new Vector4((float)(extentX / unit), (float)(extentY / unit), High(offsetX), High(offsetY)));
+            m.SetVector("_PerturbGrid", new Vector4(grid ? pixelsX : 0f, grid ? pixelsY : 0f, Low(offsetX), Low(offsetY)));
+            m.SetVector("_PerturbStep", new Vector4(High(stepX), High(stepY), Low(stepX), Low(stepY)));
+            m.SetVector("_PerturbUnit", new Vector4((float)unit, (float)(1.0 / unit), 0f, 0f));
+            m.SetFloat("_DSOne", 1f);
+        }
+
+        // A double as two floats: the nearest float, and the rest.
+        static float High(double v) { return (float)v; }
+        static float Low(double v) { return (float)(v - (float)v); }
     }
 }

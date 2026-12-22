@@ -56,6 +56,104 @@ namespace YAFE.GPU.Tests {
         }
 
         [Test]
+        public void Perturbation_BelowItsThreshold() {
+            if (!FractalShaderSetup.PerturbationSupported) Assert.Ignore("needs float textures");
+            var s = Default();
+            s.zoom = FractalShaderSetup.PerturbationThreshold;
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "at the threshold: double-single");
+            s.zoom = 9.9e-10;
+            Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s));
+            Assert.IsTrue(FractalShaderSetup.UsesDeepZoom(s), "a deep path is active");
+            CollectionAssert.AreEquivalent(new[] { "_FORMULA_MANDEL", "_PERTURB" }, FractalShaderSetup.Keywords(s));
+            s.zoom = 1e-30;
+            CollectionAssert.AreEquivalent(new[] { "_FORMULA_MANDEL", "_PERTURB" }, FractalShaderSetup.Keywords(s));
+            s.zoom = -1e-30;
+            Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s), "the size of the view is |zoom|");
+            s.colorMode = "Orbit Trap (point)";
+            CollectionAssert.AreEquivalent(new[] { "_FORMULA_MANDEL", "_PERTURB", "_ORBIT_TRAP" }, FractalShaderSetup.Keywords(s));
+        }
+
+        [Test]
+        public void Perturbation_OnlyForTheMandelbrotSet() {
+            if (!FractalShaderSetup.PerturbationSupported) Assert.Ignore("needs float textures");
+            var s = Default();
+            s.zoom = 1e-20;
+            Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s));
+
+            s.julia = true;
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "Julia");
+            CollectionAssert.AreEquivalent(new[] { "_JULIA", "_FORMULA_MANDEL", "_DEEP_ZOOM" }, FractalShaderSetup.Keywords(s));
+            s.julia = false;
+
+            s.degree = 3;
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "degree 3");
+            CollectionAssert.AreEquivalent(new[] { "_FORMULA_MANDEL", "_GENERAL_DEGREE" }, FractalShaderSetup.Keywords(s));
+            s.degree = 2;
+
+            s.henriksen = true;
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "Henriksen");
+            Assert.IsEmpty(FractalShaderSetup.Keywords(s));
+            s.henriksen = false;
+
+            foreach (var name in new[] { "Burning Ship", "Tricorn (Mandelbar)", "Celtic" }) {
+                s.family = name;
+                Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), name);
+                CollectionAssert.Contains(FractalShaderSetup.Keywords(s), "_DEEP_ZOOM", name);
+                CollectionAssert.DoesNotContain(FractalShaderSetup.Keywords(s), "_PERTURB", name);
+            }
+            foreach (var name in new[] { "Phoenix", "Newton" }) {
+                s.family = name;
+                Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), name);
+                CollectionAssert.DoesNotContain(FractalShaderSetup.Keywords(s), "_PERTURB", name);
+            }
+        }
+
+        [Test]
+        public void Perturbation_ModesAndRange() {
+            if (!FractalShaderSetup.PerturbationSupported) Assert.Ignore("needs float textures");
+            var s = Default();
+            s.zoom = 1e-20;
+            s.deepZoom = DeepZoomMode.Off;
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "Off");
+            CollectionAssert.AreEquivalent(new[] { "_FORMULA_MANDEL" }, FractalShaderSetup.Keywords(s));
+            s.deepZoom = DeepZoomMode.On;
+            Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s), "On, below the threshold");
+            s.zoom = 2.0;
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "On, above the threshold: double-single");
+            CollectionAssert.AreEquivalent(new[] { "_FORMULA_MANDEL", "_DEEP_ZOOM" }, FractalShaderSetup.Keywords(s));
+
+            s.deepZoom = DeepZoomMode.Auto;
+            s.zoom = 0.0;
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "a view of size 0");
+            s.zoom = double.NaN;
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "NaN");
+            s.zoom = 1e-20;
+            s.panX = 1e9;
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "a centre outside the range of the numbers");
+            s.panX = 0.0;
+            s.panY = double.NaN;
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "NaN in the centre");
+        }
+
+        [Test]
+        public void PerturbationUnit_IsAPowerOfTwoNearTheViewSizeTimes2To24() {
+            Assert.AreEqual(System.Math.Pow(2.0, -6), FractalShaderSetup.PerturbationUnit(1e-9));       // 2^-30 <= 1e-9 < 2^-29
+            Assert.AreEqual(System.Math.Pow(2.0, -76), FractalShaderSetup.PerturbationUnit(1e-30));     // 2^-100 <= 1e-30 < 2^-99
+            Assert.AreEqual(System.Math.Pow(2.0, -76), FractalShaderSetup.PerturbationUnit(-1e-30));
+            Assert.AreEqual(System.Math.Pow(2.0, -16), FractalShaderSetup.PerturbationUnit(System.Math.Pow(2.0, -40)));
+            Assert.AreEqual(System.Math.Pow(2.0, -83), FractalShaderSetup.PerturbationUnit(1e-32));     // 2^-107 <= 1e-32 < 2^-106
+            Assert.AreEqual(System.Math.Pow(2.0, -100), FractalShaderSetup.PerturbationUnit(1e-40), "not below 2^-100");
+            Assert.AreEqual(1.0, FractalShaderSetup.PerturbationUnit(0.5), "not above 1");
+            // The unit and 1 / unit are exact floats for every view size.
+            foreach (double size in new[] { 9.9e-10, 1e-15, 1e-20, 1e-30, 1e-32, 1e-38 }) {
+                double unit = FractalShaderSetup.PerturbationUnit(size);
+                Assert.AreEqual(unit, (double)(float)unit, "unit of " + size);
+                Assert.AreEqual(1.0 / unit, (double)(float)(1.0 / unit), "1 / unit of " + size);
+                Assert.That(size / unit, Is.InRange(System.Math.Pow(2.0, -24), System.Math.Pow(2.0, -23)).Or.LessThan(System.Math.Pow(2.0, -24)), "size / unit of " + size);
+            }
+        }
+
+        [Test]
         public void DeepZoom_ModesOnOff() {
             var s = Default();
             s.deepZoom = DeepZoomMode.On;

@@ -182,11 +182,17 @@ namespace YAFE.Export {
 
         /// Writes the view uniforms of one tile; the other uniforms come from FractalShaderSetup.Apply with the
         /// export settings. _Zoom carries both extents, so _Aspect is 1.
-        public static void ApplyGpuTileView(Material m, PlaneView tile) {
+        /// s: the export settings. When they use the perturbation path, the tile gets its offset from the
+        /// reference point of s (one reference orbit for all tiles).
+        /// pixelsX, pixelsY: the size of the render target of the tile.
+        public static void ApplyGpuTileView(Material m, PlaneView tile, Fractal2DSettings s, int pixelsX, int pixelsY) {
             m.SetVector("_Zoom", new Vector4((float)tile.ExtentX, (float)tile.ExtentY, 0f, 0f));
             m.SetFloat("_Aspect", 1f);
             m.SetVector("_Pan", new Vector4((float)(-tile.CenterX), (float)(-tile.CenterY), 0f, 0f));
             m.SetVector("_CenterDS", DoubleSingle.SplitPair(tile.CenterX, tile.CenterY));
+            if (s != null && FractalShaderSetup.UsesPerturbation(s)) {
+                FractalShaderSetup.ApplyPerturbation(m, s, tile.CenterX, tile.CenterY, tile.ExtentX, tile.ExtentY, pixelsX, pixelsY);
+            }
         }
 
         /// GPU tile size: smaller tiles for costly views, so no single draw call runs long (a long draw call can

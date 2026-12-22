@@ -434,6 +434,10 @@ namespace YAFE.Numerics.Tests {
             Assert.AreEqual("0." + new string('0', 55) + "1", text);
             Assert.IsTrue(DeepNumber.TryParse(text, out var back));
             Assert.AreEqual(new BigInteger(63), ToBig(back), "1e-56 is 62.8 units");
+            // The largest number is written as 2^32, which is outside the range.
+            var largest = DeepNumber.FromWords(WordsOf(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu), false);
+            Assert.AreEqual("4294967296", largest.ToString());
+            Assert.IsFalse(DeepNumber.TryParse(largest.ToString(), out _));
             // The number that comes back is never more than 0.5e-56 away.
             var rng = new Random(33);
             BigInteger limit = One / BigInteger.Pow(10, 56) / 2 + 1;
