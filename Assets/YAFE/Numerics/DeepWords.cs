@@ -46,9 +46,11 @@ namespace YAFE.Numerics {
         }
 
         /// r = a + b for numbers with a sign (true = negative). r can be a or b. Returns the sign of r.
-        public static bool AddSigned(uint[] a, bool aNegative, uint[] b, bool bNegative, uint[] r) {
+        /// overflow: |a + b| is 2^32 or more; r is then the sum without its top bit.
+        public static bool AddSigned(uint[] a, bool aNegative, uint[] b, bool bNegative, uint[] r, out bool overflow) {
+            overflow = false;
             if (aNegative == bNegative) {
-                Add(a, b, r);
+                overflow = Add(a, b, r) != 0;
                 return aNegative && !IsZero(r);
             }
             int c = Compare(a, b);
@@ -65,8 +67,9 @@ namespace YAFE.Numerics {
         }
 
         /// r = a * b. The part of the product below the last fraction bit is cut off. r can be a or b.
-        /// wide: work space of 2 * Words words. The product must be less than 2^32.
-        public static void Multiply(uint[] a, uint[] b, uint[] r, uint[] wide) {
+        /// wide: work space of 2 * Words words. Returns the part of the product at 2^32 and above, in units of
+        /// 2^32: it is 0 when the product fits. When it is not 0, r is the product without that part.
+        public static uint Multiply(uint[] a, uint[] b, uint[] r, uint[] wide) {
             for (int i = 0; i < 2 * Words; i++) wide[i] = 0;
             for (int i = 0; i < Words; i++) {
                 ulong ai = a[i];
@@ -81,6 +84,7 @@ namespace YAFE.Numerics {
                 wide[i + Words] = (uint)carry;
             }
             for (int i = 0; i < Words; i++) r[i] = wide[i + FractionWords];
+            return wide[2 * Words - 1];
         }
 
         /// The value as a double (the nearest one, within one unit of its last bit).
@@ -100,8 +104,10 @@ namespace YAFE.Numerics {
         static readonly double[] WordValue = MakeWordValues();
 
         static double[] MakeWordValues() {
+            // Divisions by 2^32 are exact on every platform (a library power function does not have to be).
             var values = new double[Words];
-            for (int i = 0; i < Words; i++) values[i] = System.Math.Pow(2.0, 32.0 * (i - FractionWords));
+            values[FractionWords] = 1.0;
+            for (int i = FractionWords - 1; i >= 0; i--) values[i] = values[i + 1] / 4294967296.0;
             return values;
         }
 
