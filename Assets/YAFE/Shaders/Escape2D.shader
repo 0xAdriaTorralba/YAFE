@@ -56,6 +56,26 @@ Shader "YAFE/Escape2D" {
                 }
             }
 
+            // Sum of two double-single numbers with one error-free step. Its error is 2^-48 of the larger
+            // operand (ds_add: of the result). That is sufficient in the loop below: each operand is a product
+            // or a sum with that error already.
+            inline float2 ds_addFast(float2 a, float2 b) {
+                float2 s = ds_twoSum(a.x, b.x);
+                s.y = ds_opaque(s.y + (a.y + b.y));
+                return ds_quickTwoSum(s.x, s.y);
+            }
+
+            // ds_mul with the Dekker splits of a.x and b.x as parameters (ah = ds_split(a.x), bh = ds_split(b.x)).
+            // The loop below uses each factor in two products, so it splits each factor one time.
+            inline float2 ds_mulSplit(float2 a, float2 ah, float2 b, float2 bh) {
+                float p = ds_opaque(a.x * b.x);
+                float e1 = ds_opaque(ah.x * bh.x - p);
+                float e2 = ds_opaque(e1 + ah.x * bh.y);
+                float e3 = ds_opaque(e2 + ah.y * bh.x);
+                float lo = ds_opaque(e3 + ah.y * bh.y + (a.x * b.y + a.y * b.x));
+                return ds_quickTwoSum(p, lo);
+            }
+
             float4 frag (yafe_v2f i) : SV_Target {
                 float2 off = yafe_pixelOffset(i.uv);
                 int iters = yafe_iterations();
@@ -122,12 +142,14 @@ Shader "YAFE/Escape2D" {
                 float unit = _PerturbUnit.x, perUnit = _PerturbUnit.y;
                 for (int k = 0; k < iters; k++) {
                     // W = 2 Z + d. U is a power of two, so d = U s is exact in both parts. The sums go
-                    // through the bit-cast barrier of ds_add, so the compiler cannot join U s with the
+                    // through the bit-cast barrier of ds_twoSum, so the compiler cannot join U s with the
                     // products below (s * s is above the float range).
-                    float2 wx = ds_add(float2(2.0 * Z.x, 2.0 * Z.z), sx * unit);
-                    float2 wy = ds_add(float2(2.0 * Z.y, 2.0 * Z.w), sy * unit);
-                    float2 nx = ds_add(ds_sub(ds_mul(wx, sx), ds_mul(wy, sy)), dcx);
-                    float2 ny = ds_add(ds_add(ds_mul(wx, sy), ds_mul(wy, sx)), dcy);
+                    float2 wx = ds_addFast(float2(2.0 * Z.x, 2.0 * Z.z), sx * unit);
+                    float2 wy = ds_addFast(float2(2.0 * Z.y, 2.0 * Z.w), sy * unit);
+                    float2 wxh = ds_split(wx.x), wyh = ds_split(wy.x);
+                    float2 sxh = ds_split(sx.x), syh = ds_split(sy.x);
+                    float2 nx = ds_addFast(ds_addFast(ds_mulSplit(wx, wxh, sx, sxh), -ds_mulSplit(wy, wyh, sy, syh)), dcx);
+                    float2 ny = ds_addFast(ds_addFast(ds_mulSplit(wx, wxh, sy, syh), ds_mulSplit(wy, wyh, sx, sxh)), dcy);
                     sx = nx;
                     sy = ny;
                     m += 1.0;

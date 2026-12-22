@@ -127,6 +127,21 @@ namespace YAFE.GPU.Tests {
             return image;
         }
 
+        /// Draws the view of s as the screen does: with FractalShaderSetup.Apply only. The shader then has no
+        /// pixel grid and calculates each pixel from the texture coordinate.
+        public static RawImage DrawAsOnScreen(Fractal2DSettings s, int width, int height) {
+            var image = new RawImage { Width = width, Height = height, Values = new float[4 * width * height] };
+            Material material = FractalShaderSetup.CreateMaterial(s);
+            Assert.IsNotNull(material, "material");
+            try {
+                material.SetFloat("_ColorMode", -1f);
+                DrawPart(material, new PixelRect(0, 0, width, height), image);
+            } finally {
+                UnityEngine.Object.DestroyImmediate(material);
+            }
+            return image;
+        }
+
         static void DrawPart(Material material, PixelRect rect, RawImage image) {
             var target = new RenderTexture(rect.Width, rect.Height, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
             target.filterMode = FilterMode.Point;
@@ -150,6 +165,11 @@ namespace YAFE.GPU.Tests {
         }
 
         // ---------------------------------------------------------------- files
+
+        /// The reference counts of a view at 64 x 64 pixels (the tiled view: 128 x 128), from the fixture folder.
+        public static ReferenceCounts Fixture(DeepView view) {
+            return ReadReference(Path.Combine(FixtureFolder, view.Name + ".bytes"));
+        }
 
         /// Reads a reference file: int32 width, height, N, then the counts for the radius 2 and for the radius 32.
         public static ReferenceCounts ReadReference(string path) {
