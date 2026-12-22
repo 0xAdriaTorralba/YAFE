@@ -78,7 +78,10 @@ namespace YAFE.UI {
             list.Add(Choice("Rendering Algorithm Dropdown", "Algorithm", o.Algorithm));
             list.Add(Choice("Colormap Dropdown", "Colormap", o.Colormap));
             list.Add(Choice("Family Dropdown", "Family", o.Family));
-            list.Add(Number("Max Iterations Slider", "Max iterations", o.Iterations));
+            var iterations = Number("Max Iterations Slider", "Max iterations", o.Iterations);
+            // The range of the GPU page has three factors of 10: on a linear track, 10 to 1000 are one tenth of it.
+            iterations.logarithmic = o.Iterations.Max > IterationLimits.MaxCpu;
+            list.Add(iterations);
             list.Add(Number("Threshold Slider", "Escape threshold", o.Threshold, notHenriksen));
             list.Add(Number("Detail Slider", "Detail", o.Detail, henriksen));
             // The GPU page has the Henriksen algorithm for degree 2 only.

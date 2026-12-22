@@ -27,6 +27,12 @@ namespace YAFE.Tests.UI.PlayMode {
         const string Y = "0.956286510809141500771096057730147435809833337";
         const string DeepLink = "v=1&t=gpu2d&mx=" + X + "&my=" + Y + "&mz=1e-30&it=500";
 
+        // A point in the seahorse valley (point 2 of the deep zoom bar). In a view of 1e-30 each pixel leaves between
+        // iteration 2980 and iteration 3670 (the reference calculation of the bar).
+        const string SeahorseX = "-0.776610592599701856564039502552994749328170321";
+        const string SeahorseY = "0.134608961675028166056737270233057809541187496";
+        const string ManyIterationsLink = "v=1&t=gpu2d&mx=" + SeahorseX + "&my=" + SeahorseY + "&mz=1e-30&it=5000";
+
         [SetUp]
         public void SetUp() {
             YafePrefs.DeleteAll();
@@ -405,6 +411,42 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.LessOrEqual(last, 1.0001e-12, "the view did not get to its size in 800 frames");
             Assert.Greater(frames, 100, "the movement was smooth, not one step");
             Assert.IsTrue(Get<bool>(fractal, "PerturbationActive"));
+        }
+
+        // The GPU page accepts 10000 iterations (docs/deep-zoom/DESIGN.md, section 13). With the 1000 of before, this
+        // view is one colour: no pixel leaves before iteration 2980.
+        [UnityTest]
+        public IEnumerator DeepLink_WithManyIterations_KeepsThem_AndTheViewShowsItsDetails() {
+            GpuTestGuard.RequireGraphicsDevice();
+            Component controller = null;
+            yield return OpenWithLink(ManyIterationsLink, c => controller = c);
+            for (int i = 0; i < 5; i++) yield return null;
+            DeepPage(out Component fractal, out Component camera);
+            object iterations = Get<object>(Get<object>(Find("FractalParametersListenerGPU"), "Options"), "Iterations");
+
+            Assert.AreEqual(10000, Get<int>(iterations, "Max"));
+            Assert.AreEqual(5000, Get<int>(iterations, "Value"), "the page keeps the iterations of the link");
+            Assert.AreEqual(5000, Get<int>(Get<object>(fractal, "Settings"), "iterations"));
+            Assert.IsTrue(Get<bool>(fractal, "PerturbationActive"));
+            Assert.IsTrue(CentreX(camera) == D(SeahorseX));
+            yield return WaitForHash(h => h.Contains("mz=1E-30"), 5f);
+            StringAssert.Contains("&it=5000", ViewLinkBridge.GetHash(), "the link of the page has the iterations");
+
+            Texture2D picture = Picture(fractal, 512, out int colours);
+            Save(picture, "page_seahorse_1e-30_it5000.png");
+            Assert.Greater(colours, 40, "5000 iterations show the details of the view");
+
+            // The limit of before.
+            Call(iterations, "Set", 1000);
+            yield return null;
+            Assert.AreEqual(1000, Get<int>(Get<object>(fractal, "Settings"), "iterations"));
+            Picture(fractal, 512, out colours);
+            Assert.LessOrEqual(colours, 2, "with 1000 iterations no pixel of this view leaves");
+
+            // A link cannot ask for more than the page has.
+            yield return ApplyLink(controller, "v=1&t=gpu2d&mx=" + SeahorseX + "&my=" + SeahorseY + "&mz=1e-30&it=99999");
+            Assert.AreEqual(10000, Get<int>(iterations, "Value"));
+            Assert.AreEqual(10000, Get<int>(Get<object>(fractal, "Settings"), "iterations"));
         }
 
         // The page owns the texture of the reference orbit and destroys it with the view.

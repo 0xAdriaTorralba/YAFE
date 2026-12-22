@@ -139,7 +139,7 @@ namespace YAFE.UI.Toolkit {
         readonly VisualElement track, fill, knob;
         readonly TkValueField field, pfield;
         float min, max, value;
-        bool whole;
+        bool whole, logarithmic;
         string format;
         public bool Dragging { get; private set; }
         public Action<float> OnChange;
@@ -180,8 +180,10 @@ namespace YAFE.UI.Toolkit {
             track.RegisterCallback<GeometryChangedEvent>(_ => Draw());
         }
 
-        public void SetRange(float min, float max, bool whole, string format) {
+        // logarithmic: the scale of the track (SliderScale); the value, the field and the limits do not change.
+        public void SetRange(float min, float max, bool whole, string format, bool logarithmic = false) {
             this.min = min; this.max = max; this.whole = whole; this.format = format ?? "0";
+            this.logarithmic = logarithmic;
         }
 
         public float Value { get { return value; } }
@@ -214,7 +216,7 @@ namespace YAFE.UI.Toolkit {
         }
 
         void Draw() {
-            float t = max > min ? Mathf.Clamp01((value - min) / (max - min)) : 0f;
+            float t = SliderScale.Position(value, min, max, logarithmic);
             // The knob stays inside the rail: its left edge moves from 0 to (track - knob).
             fill.style.width = Length.Percent(t * 100f);
             knob.style.left = Length.Percent(t * 100f);
@@ -228,7 +230,7 @@ namespace YAFE.UI.Toolkit {
             float w = track.resolvedStyle.width, k = knob.resolvedStyle.width;
             if (float.IsNaN(k)) k = 0f;
             if (w - k <= 0f) return;
-            float v = Mathf.Lerp(min, max, Mathf.Clamp01((localX - k * 0.5f) / (w - k)));
+            float v = SliderScale.Value((localX - k * 0.5f) / (w - k), min, max, logarithmic);
             if (whole) v = Mathf.Round(v);
             if (Mathf.Approximately(v, value)) return;
             value = v;

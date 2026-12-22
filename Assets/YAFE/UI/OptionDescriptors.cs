@@ -64,6 +64,9 @@ namespace YAFE.UI {
         // Optional live range (a family change can change the degree range); null keeps min/max.
         public Func<float> getMin, getMax;
         public bool wholeNumbers = true;
+        // The track has a logarithmic scale: each factor of 10 of the value has the same length (10 to 10000 iterations).
+        // The shown value and the typed value do not change. Only for a range above zero.
+        public bool logarithmic;
         public Func<float> get;
         public Action<float> set;
         public Action commit;      // called when the user releases the slider or submits the value field

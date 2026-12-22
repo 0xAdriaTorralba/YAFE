@@ -93,7 +93,8 @@ namespace YAFE.Tests.UI.PlayMode {
                     float min = getMin != null ? getMin() : AppScene.RowField<float>(row, "min");
                     float max = getMax != null ? getMax() : AppScene.RowField<float>(row, "max");
                     return text + " | " + Number(Field<Func<float>>(row, "get")()) + " | " + Number(min) + ".." + Number(max)
-                           + (AppScene.RowField<bool>(row, "wholeNumbers") ? " whole" : "") + " '" + Field<string>(row, "format") + "'";
+                           + (AppScene.RowField<bool>(row, "wholeNumbers") ? " whole" : "")
+                           + (AppScene.RowField<bool>(row, "logarithmic") ? " log" : "") + " '" + Field<string>(row, "format") + "'";
                 }
                 case "DropdownOption": {
                     var choices = Field<Func<IList<string>>>(row, "options")();
@@ -147,7 +148,7 @@ namespace YAFE.Tests.UI.PlayMode {
                 "dropdown:Family Dropdown | Family | shown | Polynomial | Polynomial, Burning Ship, Tricorn (Mandelbar), Celtic, Phoenix, Newton",
                 "dropdown:Colormap Dropdown | Colormap | shown | Colormap 1 (Sin) | Colormap 1 (Sin), Colormap 2 (Cos), Colormap 3 (Tan), Smooth Rainbow, Smooth Fire, Smooth Ocean, Smooth Ultra (gradient), Smooth Grayscale (gradient), Orbit Trap (point), Orbit Trap (line)",
                 "dropdown:Rendering Algorithm Dropdown | Algorithm | shown | Escape Algorithm | Escape Algorithm, Henriksen Algorithm",
-                "slider:Max Iterations Slider | Max iterations | shown | 100 | 10..1000 whole '0'",
+                "slider:Max Iterations Slider | Max iterations | shown | 100 | 10..10000 whole log '0'",
                 "slider:Degree Slider | Polynomial degree | shown | 2 | 2..8 whole '0'",
                 "slider:Threshold Slider | Escape threshold | shown | 2 | 2..150 whole '0'",
                 "toggle:Smooth Toggle | Smooth movement | shown | on",
