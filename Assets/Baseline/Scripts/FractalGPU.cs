@@ -22,8 +22,11 @@ public abstract class FractalGPU : Fractal
 
     public Fractal2DSettings Settings { get { return settings; } }
 
-    /// True when the double-single (deep zoom) path renders the current view.
+    /// True when a deep zoom path (double-single or perturbation) renders the current view.
     public bool DeepZoomActive { get { return FractalShaderSetup.UsesDeepZoom(settings); } }
+
+    /// True when the perturbation path renders the current view.
+    public bool PerturbationActive { get { return FractalShaderSetup.UsesPerturbation(settings); } }
 
     protected abstract bool IsJulia { get; }
 
@@ -83,6 +86,7 @@ public abstract class FractalGPU : Fractal
             if (Application.isPlaying) Destroy(material); else DestroyImmediate(material);
             material = null;
         }
+        settings.ReleaseOrbit();
     }
 
     void Update(){

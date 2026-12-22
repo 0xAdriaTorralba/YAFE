@@ -8,6 +8,7 @@
 //   4 = smooth iteration count -> palette texture (_PaletteTex, 256x1, repeat)
 //   5 = orbit trap (point)  -> palette texture (needs keyword _ORBIT_TRAP)
 //   6 = orbit trap (line)   -> palette texture (needs keyword _ORBIT_TRAP)
+//  -1 = no colour: the result of the loop (iterations, escaped, last z) for the tests, on a float target
 // The mode branch runs once per pixel after the iteration loop, on a uniform,
 // so it costs almost nothing compared with the loop.
 //
@@ -71,6 +72,8 @@ inline float4 yafe_inside(float2 z) {
 
 // escaped: the orbit left the bailout radius at iteration n.
 inline float4 yafe_shade(bool escaped, float n, float2 z, float logDegree, float trap) {
+    // Probe output (the tests compare iteration counts with a reference calculation).
+    if (_ColorMode < -0.5) return float4(n, escaped ? 1.0 : 0.0, z.x, z.y);
     if (_ColorMode < 2.5) {
         // Legacy colormaps: exact formula of the master shaders.
         if (!escaped) return float4(0.0, 0.0, 0.0, 1.0);

@@ -14,7 +14,8 @@ namespace YAFE.Numerics {
         /// Text to number to text is exact: a text that ToString can write (no '+', no exponent, no zeros that are
         /// not necessary, at most this many fraction digits) comes back the same from TryParse and ToString.
         /// Number to text to number is not exact: one step of the last decimal digit (1e-56) holds about 63
-        /// numbers, so the number that comes back can be up to 0.5e-56 away.
+        /// numbers, so the number that comes back can be up to 0.5e-56 away. One case has no way back: a number
+        /// less than 0.5e-56 below 2^32 is written as "4294967296", and TryParse refuses that text.
         public const int MaxFractionDigits = 56;
 
         /// TryParse reads at most this many fraction digits; the digits after them are below the last bit.

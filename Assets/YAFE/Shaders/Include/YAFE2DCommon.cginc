@@ -17,6 +17,12 @@ float _Degree;
 float _LogDegree;      // log(_Degree), for the smooth iteration count
 float4 _Seed;          // Julia constant / Newton relaxation / Phoenix c (xy)
 
+// Perturbation path (_PERTURB, the deep zoom of the Mandelbrot set): docs/deep-zoom/DESIGN.md.
+sampler2D _RefTex;     // reference orbit: texel m = (Re Z(m), Im Z(m)), 2048 texels in a row, point sampled
+float4 _RefInfo;       // x = 1 / 2048, y = 1 / rows, z = number of orbit values
+float4 _PerturbView;   // xy = view extents / U, zw = (view centre - reference point) / U
+float4 _PerturbUnit;   // x = U, the unit of the deltas (a power of two), y = 1 / U
+
 struct yafe_appdata {
     float4 vertex : POSITION;
     float2 texcoord : TEXCOORD0;
@@ -45,6 +51,18 @@ inline int yafe_iterations() {
 
 inline int yafe_degree() {
     return (int)(_Degree + 0.5);
+}
+
+// (c - C) / U of this pixel: its offset from the reference point, in units of U.
+inline float2 yafe_perturbOffset(float2 uv) {
+    return (uv - 0.5) * _PerturbView.xy + _PerturbView.zw;
+}
+
+// Z(m) of the reference orbit. m is a whole number below 2^24, so the row and the column are exact.
+inline float2 yafe_refOrbit(float m) {
+    float row = floor(m * _RefInfo.x);
+    float col = m - row * 2048.0;
+    return tex2Dlod(_RefTex, float4((col + 0.5) * _RefInfo.x, (row + 0.5) * _RefInfo.y, 0.0, 0.0)).xy;
 }
 
 #endif

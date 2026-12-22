@@ -90,7 +90,8 @@ and the `float` delta loses its digits. The shader finds that condition and corr
 - After a rebase by the first condition the delta is smaller than before, so the precision does not get worse.
 - The reference orbit can end early (the centre escapes). A pixel that needs more iterations starts again at
   Z(0). There the new delta (z) can be larger than the old one, but not by much: the last reference value has
-  |Z| > 256 and the pixel has |z| <= 150 * sqrt(2), so the old delta was already larger than 31.
+  |Z| > 256, so its largest component is above 256 / sqrt(2) = 181. The pixel has |z| <= 150, so a component
+  of the old delta was already larger than 31.
 - The test is done with z / U and d / U (scaled values), so a very small delta cannot go below the `float` range.
 - No second reference point and no second render pass are necessary.
 
@@ -147,15 +148,19 @@ they are the view centres, with all their digits:
 
 1. A small copy of the set (period 42, 4.2e-31 wide) near the Misiurewicz point c = i. This is the classic
    place for glitches. The centre is not the nucleus of the copy: it is the point -0.75 + 0.45i in the
-   coordinates of the copy, which is outside the copy. So the reference orbit escapes (at iteration 532) and the
-   pixels in the copy do not: 5.3 % of the pixels of the 1e-30 view do not escape.
+   coordinates of the copy, which is outside the copy. So the reference orbit escapes (the first |Z| > 256
+   is Z(534); the iteration count of the centre is 532 for the radius 32) and the pixels in the copy do not:
+   5.3 % of the pixels of the 1e-30 view do not escape.
 2. A Misiurewicz point in Seahorse Valley (preperiod 23, period 2), found by Newton's method from
    -0.77568377 + 0.13646737i. The dynamics are slow (the distance to the reference orbit grows by 4.3 % in two
    iterations), so the pixels of the 1e-30 view need 2982 to 3700 iterations: the test for rounding errors
-   that add up.
+   that add up. The centre has 45 digits, so it is not exactly the Misiurewicz point, and its orbit escapes
+   too: the first |Z| > 256 is Z(4638). That is before N = 5000, but after the last pixel of the 1e-30 view
+   (3700) and of the 1e-32 view (about 3920 by the growth rate). If the digits or N change, check this again.
 3. The branch point of the top spiral (a Misiurewicz point with preperiod 4 and period 1), moved by
-   (0.31, 0.17) widths of the 1e-30 view. The reference orbit escapes at iteration 262, in the middle of
-   the iteration counts of the pixels (244 to 326): the test for the end of the reference orbit.
+   (0.31, 0.17) widths of the 1e-30 view. The reference orbit escapes in the middle of the iteration counts
+   of the pixels (244 to 326): the first |Z| > 256 is Z(264), and the iteration count of the centre is 262
+   for the radius 32. This is the test for the end of the reference orbit.
 
 The iteration limit N of a point is the smallest of 500, 1000, 2000, 3000, 5000, 10 000 for which at least
 99.5 % of the pixels that escape (radius 32) in 10 000 iterations at 1e-30 escape in N iterations. The
@@ -194,6 +199,9 @@ views.
 - The bar is measured in the Unity editor on the development Mac (Metal). WebGL and iOS compile the same
   shader source, but they are not measured. A deep view of a local WebGL build is checked by eye after pull
   request 3 if such a build is possible; the report says if it was not.
+- Views that need more than about 4000 iterations. The largest iteration count in the 22 images is about
+  3700 (about 3900 at 1e-32). The error model of section 5 and the list of N go to 10 000; that range is not
+  measured.
 - Images wider than 1024 pixels. By the model of section 5 the move of a pixel grows with its distance from
   the reference point: at the corner of a 16 384 pixel export with n = 5000 it is 0.05 pixels if the rounding
   errors are random (sqrt(n) * 6e-8 * 11 585 pixels), and 3.5 pixels in the worst case (n * 6e-8).

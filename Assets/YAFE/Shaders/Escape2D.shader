@@ -7,8 +7,10 @@
 //   precision : (none) = float, degree 2 fast path
 //               _GENERAL_DEGREE = float, integer degree 2..8 (_Degree) by repeated multiplication
 //               _DEEP_ZOOM = emulated double precision (double-single), degree 2 only
+//               _PERTURB = perturbation of a reference orbit (docs/deep-zoom/DESIGN.md): Mandelbrot plane,
+//                          degree 2, view sizes below 1e-9. With another formula or _JULIA it is the float path.
 //   colouring : _ORBIT_TRAP adds the orbit-trap distance to the loop
-// 4 * 2 * 3 * 2 = 48 variants, each one a tight loop without per-iteration branches.
+// 4 * 2 * 4 * 2 = 64 variants, each one a tight loop (the perturbation loop has one branch: the rebase).
 Shader "YAFE/Escape2D" {
     Properties {
         _MainTex ("Texture (unused, RawImage needs it)", 2D) = "white" {}
@@ -29,7 +31,7 @@ Shader "YAFE/Escape2D" {
             #pragma target 3.0
             #pragma multi_compile_local _FORMULA_MANDEL _FORMULA_BURNINGSHIP _FORMULA_TRICORN _FORMULA_CELTIC
             #pragma multi_compile_local __ _JULIA
-            #pragma multi_compile_local __ _GENERAL_DEGREE _DEEP_ZOOM
+            #pragma multi_compile_local __ _GENERAL_DEGREE _DEEP_ZOOM _PERTURB
             #pragma multi_compile_local __ _ORBIT_TRAP
 
             #include "Include/YAFE2DCommon.cginc"
@@ -84,6 +86,39 @@ Shader "YAFE/Escape2D" {
                     #endif
                     if (dot(zf, zf) > _BailoutSq) { escaped = true; break; }
                     n += 1.0;
+                }
+                float logDeg = 0.69314718;
+            #elif defined(_PERTURB) && defined(_FORMULA_MANDEL) && !defined(_JULIA)
+                // The pixel is c = C + dc and its orbit is z(n) = Z(m) + d, where Z is the orbit of the
+                // reference point C (a texture). The delta is kept as s = d / U, so that a float holds it
+                // at a view size of 1e-30:   s' = (2 Z + d) s + dc / U,   d = U s.
+                float2 dcs = yafe_perturbOffset(i.uv);
+                float2 s = float2(0.0, 0.0);
+                float2 Z = float2(0.0, 0.0);      // Z(m)
+                float m = 0.0;
+                float last = _RefInfo.z - 1.0;    // index of the last orbit value
+                for (int k = 0; k < iters; k++) {
+                    // The barrier keeps the compiler from joining U s with the product below: s * s is
+                    // above the float range.
+                    float2 d = float2(ds_opaque(s.x * _PerturbUnit.x), ds_opaque(s.y * _PerturbUnit.x));
+                    s = cmul(2.0 * Z + d, s) + dcs;
+                    m += 1.0;
+                    Z = yafe_refOrbit(m);
+                    zf = Z + s * _PerturbUnit.x;
+                    #if defined(_ORBIT_TRAP)
+                        trap = min(trap, yafe_trapDistance(zf));
+                    #endif
+                    if (dot(zf, zf) > _BailoutSq) { escaped = true; break; }
+                    n += 1.0;
+                    // Rebase: when z is smaller than the delta (the sum Z + d cancels: a glitch), or at
+                    // the end of the reference orbit, z becomes the delta and the orbit starts again at
+                    // Z(0) = 0. The test uses z / U and the largest components: no small number is squared.
+                    float2 zs = Z * _PerturbUnit.y + s;
+                    if (max(abs(zs.x), abs(zs.y)) < max(abs(s.x), abs(s.y)) || m >= last) {
+                        s = zs;
+                        Z = float2(0.0, 0.0);
+                        m = 0.0;
+                    }
                 }
                 float logDeg = 0.69314718;
             #else
