@@ -480,18 +480,55 @@ The 2 images pass. Shader files: the same as for the bar (section 12).
   (radius 32), one draw each. The reference orbit of 10 001 values: 6.4 ms (radius 2) and 5.4 ms (radius 32).
 - The time of a frame grows with the pixels and with the iterations of each pixel, and the page draws its
   view for each frame. So a view with counts this high makes the page slow while it is on screen.
-- One check in a browser: a local WebGL build of commit 7ed98f9, Chromium without a window (ANGLE on Metal,
-  Apple M1 Max), a window of 1280 x 800 pixels with the Mandelbrot view and the Julia view side by side, while
-  other work loaded the computer. The page showed the 1e-30 view of point 2 with 5000 iterations at 7 frames
-  per second, and `valley_1e-30` with 10 000 iterations at 3 frames per second. The two pictures have detail
-  and no blocks, and the WebGL context was not lost. One reading of the frame rate of the page for each view:
-  this is not a benchmark. Not measured: a phone, a computer with a slower GPU, other browsers, the iOS app.
+- A check in a browser: a local WebGL build of commit 7ed98f9 (no deploy), Chromium without a window (ANGLE
+  on Metal, Apple M1 Max), a window of 1280 x 800 pixels, while other work loaded the computer. `uptime` gave a
+  load average of 90.9 before and 88.8 after the frame measurement (read in the terminal, not kept in a file);
+  the load of the other browser checks was not recorded. These numbers are not a benchmark.
+  - The frame rate in the status line of the page, 4 s, 8 s and 12 s after the start, with the Mandelbrot view
+    and the Julia view side by side: 13, 8 and 7 frames per second for the 1e-30 view of point 2 with 5000
+    iterations; 8, 3 and 3 for `valley_1e-30` with 10 000 iterations. The Julia view (c = 0, a full disc) is
+    drawn too, so these are the rates of the two views together. The readings at 4 s are from the start of the
+    page: in the two pictures of 4 s the Julia view does not show its final view yet. The pictures of 12 s have
+    detail and no blocks, and the page still drew at 12 s.
+  - Frames of `valley_1e-30`, measured in the page for 10 s (`requestAnimationFrame`):
+
+    | Iterations | Views | Frames per second | Median frame (ms) | Longest frame (ms) |
+    |---|---|---|---|---|
+    | 10 000 | Mandelbrot and Julia | 3.1 | 333 | 417 |
+    | 10 000 | Mandelbrot only | 2.2 | 517 | 550 |
+    | 1000 (the limit of before) | Mandelbrot and Julia | 20.2 | 50 | 117 |
+    | 1000 (the limit of before) | Mandelbrot only | 12.3 | 83 | 167 |
+
+    The Mandelbrot view alone fills the window, about 2 times the pixels of the half window, so its rows are
+    slower. With 1000 iterations no pixel of this view escapes and the picture is one colour: those rows give
+    the cost of 1000 iterations for each pixel, not the cost of a picture with detail.
+    The start page (the start value of the iterations is 100; no deep view): 60 frames per second, each frame
+    17 ms. 60 is the frame limit of the browser.
+  - The interface with `valley_1e-30` on screen: after a click on a layout button or on the button of the side
+    panel, the page showed the change within 2.8 s to 4.8 s with 10 000 iterations and within 0.6 s with 1000
+    iterations. One screenshot took 2.3 s and 0.4 s there, so the true times are shorter and not known more
+    exactly. The page still answers; it is slow.
+  - The first run of the start page ended with a closed browser, before the measurement. The cause is not
+    known. The second run gave the frame numbers (two views, with the welcome card on screen). Its 2 clicks
+    on the layout buttons changed nothing, so the start page has no click time for the layout, and it has
+    no number for one view.
+  - Nine pictures of the page were read (points 1, 2 and 3 at 1e-15, 1e-20 and 1e-30): detail, no blocks.
+- A check of the iOS app in the simulator: the app of master e27cd74 builds for the simulator (Unity and
+  `xcodebuild`) and runs on a new iPhone 16 simulator with iOS 27.3. It drew point 2 at 1e-15, 1e-20 and 1e-30
+  with 5000 iterations, and `valley_1e-30` with 10 000 iterations: detail, no blocks, no crash report. The
+  simulator draws with the GPU of the computer, so this check says nothing about the GPU of a phone. The load
+  average of the computer was 60 to 790 during this check. With `valley_1e-30` and 10 000 iterations on screen
+  (1179 x 2556 pixels), a drag of 1 s changed nothing in 17 s. After a drag of 5 s only the small Julia view
+  changed (another seed); the Mandelbrot view did not move. With a view of 200 iterations the drag of 1 s
+  moved the view. So a pan of the view with 10 000 iterations was not seen in the app. The frame time of the
+  app was not measured.
+- Not measured: a phone, a computer with a slower GPU, other browsers.
 - The page saves the iterations for the next start, and a link sets them, as before; before, the page limited
   both to 1000. So a high value comes back at the next start, and the web page with its link in the address
   shows the same slow view again after a reload.
 - The export draws in tiles. The tile of a deep view with more than 4000 iterations is 128 pixels (before:
   256). In the cost model of the tile sizes (pixels x iterations, and an iteration of a deep view counts as 4),
   one draw call then costs no more than the most costly draw call of before (`ExportGeometry.GpuTileSize`).
-  An export with these tiles was not timed.
+  An export with these tiles was not timed and not compared with a reference.
 - The normal zoom: the shader files do not change, and the start value of the iterations (100) does not
   change. The measurements of section 12 hold.
