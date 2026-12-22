@@ -283,8 +283,8 @@ views.
   four views of the bar (64 x 64 pixels, the percent limits of the bar and a group limit of 4 pixels) with a
   reference point 1.5 and 1.2 view sizes away, and two views with the screen path.
 - Views that need more than about 4000 iterations. The largest iteration count in the 22 images is about
-  3700 (about 3900 at 1e-32). The error model of section 5 and the list of N go to 10 000; that range is not
-  measured.
+  3700 (about 3900 at 1e-32). The error model of section 5 and the list of N go to 10 000; the bar does not
+  measure that range. Section 13 has one more view, with counts from 8248 to 9974.
 - Images wider than 1024 pixels. The pixels of a 16 384 pixel export are 16 times smaller than the pixels of
   the tiled view of the bar. The error of the deltas (section 5) is far below that size, but no reference
   was calculated for such an image. This is reported, not tested.
@@ -429,3 +429,33 @@ written and committed before the GPU image of the view was made.
   <= 32 pixels, pairs with the same z <= 0.1 %).
 - If one of the 2 images fails and no correction is found, the limit of the page is 5000 (the largest N
   that the bar measured), and the result is written here.
+
+### Result of that measurement
+
+The 2 images pass. Shader files: the same as for the bar (section 12).
+
+| View | Radius | Escaped | Not escaped | 1a (%) | 1b (%) | 2 (pixels) | 3 (%) | Result |
+|---|---|---|---|---|---|---|---|---|
+| valley_1e-30 | 2 | 262 142 | 2 | 99.444 | 100.000 | 3 | 0.000 | pass |
+| valley_1e-30 | 32 | 262 142 | 2 | 99.434 | 100.000 | 3 | 0.000 | pass |
+
+- The counts of the reference are 8248 to 9971 (radius 2) and 8250 to 9974 (radius 32); the median is 8382.
+  2 pixels do not escape in 10 000 iterations.
+- Measure 1a is nearer to its limit than in the bar (point 2 at 1e-30, with 2980 to 3670 iterations: 99.9 %).
+  About 0.56 % of the pixels have a count that is not the count of the reference. They are single pixels and
+  groups of 3 pixels at most, not areas.
+- The check of the reference (1000 random pixels with Python integers and 320 bits): no difference.
+- The Unity tests keep a copy of this check at 64 x 64 pixels
+  (`PerturbationGpuTests.Image_WithHighCounts_HasTheCountsOfTheReference`).
+- Not measured: a view where most pixels need 10 000 iterations and still escape, a reference orbit that
+  escapes with counts this high, and other radii.
+
+### Cost
+
+- One draw of this view at 512 x 512 pixels with the read of the result: 146 ms and 160 ms (one draw for each
+  radius). The reference orbit of 10 001 values: 5.4 ms and 6.4 ms.
+- The time of a frame grows with the pixels and with the iterations of each pixel, and the page draws its
+  view for each frame. So a view with counts this high makes the page slow while it is on screen. This was
+  not measured on the screen, on a phone or in a browser.
+- The normal zoom: the shader files do not change, and the start value of the iterations (100) does not
+  change. The measurements of section 12 hold.
