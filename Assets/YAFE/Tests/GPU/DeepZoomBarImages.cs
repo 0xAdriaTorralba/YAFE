@@ -15,12 +15,22 @@ namespace YAFE.GPU.Tests {
 
         [Test, Explicit("Writes the images of the acceptance bar: set YAFE_DEEPZOOM_OUT and select the test by name.")]
         public void WriteTheImagesOfTheBar() {
+            Write(DeepZoomViews.Bar, "draws.txt");
+        }
+
+        /// The 2 images of the measurement for high iteration counts (section 13), for bar.py compare ... high.
+        [Test, Explicit("Writes the images of the measurement for high counts: set YAFE_DEEPZOOM_OUT and select the test by name.")]
+        public void WriteTheImagesWithHighCounts() {
+            Write(DeepZoomViews.HighCounts, "draws-high.txt");
+        }
+
+        static void Write(DeepView[] views, string report) {
             string folder = Environment.GetEnvironmentVariable("YAFE_DEEPZOOM_OUT");
             if (string.IsNullOrEmpty(folder)) Assert.Ignore("YAFE_DEEPZOOM_OUT is not set");
             if (!DeepZoomViews.CanRun) Assert.Ignore("needs float textures");
             Directory.CreateDirectory(folder);
             var lines = new List<string>();
-            foreach (DeepView view in DeepZoomViews.Bar) {
+            foreach (DeepView view in views) {
                 foreach (int radius in DeepZoomViews.Radii) {
                     Fractal2DSettings s = DeepZoomViews.Settings(view, radius);
                     Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s), view.Name);
@@ -33,7 +43,7 @@ namespace YAFE.GPU.Tests {
                     s.ReleaseOrbit();
                 }
             }
-            File.WriteAllLines(Path.Combine(folder, "draws.txt"), lines);
+            File.WriteAllLines(Path.Combine(folder, report), lines);
         }
     }
 }

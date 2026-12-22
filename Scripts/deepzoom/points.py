@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Find the three test points of the deep zoom acceptance bar (docs/deep-zoom/DESIGN.md, section 9).
+"""Find the three test points of the deep zoom acceptance bar (docs/deep-zoom/DESIGN.md, section 9), and the
+point of the measurement for high iteration counts (section 13).
 
 The script uses only decimal arithmetic of the Python standard library. It does not use the app or the GPU.
 
@@ -9,6 +10,9 @@ The script uses only decimal arithmetic of the Python standard library. It does 
   2. seahorse   A Misiurewicz point in Seahorse Valley (the reference orbit never escapes).
   3. spiral     The branch point of the top spiral (a Misiurewicz point), with the view centre moved by
                 (0.31, 0.17) view widths of the 1e-30 view, so the reference orbit escapes.
+  4. valley     Not a point of the bar (section 13). A Misiurewicz point in Seahorse Valley nearer to the cusp
+                at -0.75 than point 2: its cycle pushes the orbit away more slowly, so the pixels of a 1e-30
+                view need more than 8000 iterations.
 
 Use:  points.py            prints the points as JSON
 """
@@ -161,6 +165,23 @@ def main():
         "name": "spiral",
         "x": text(centre[0]), "y": text(centre[1]),
         "note": "Misiurewicz point %s %s (preperiod %d, period 1) + (0.31e-30, 0.17e-30)" % (text(c[0]), text(c[1]), k),
+    })
+
+    # 4. Seahorse Valley, nearer to the cusp: preperiod 39 and period 2 (Newton's method from the seed).
+    #    The point must reach the cycle of period 2 (multiplier 4 (c + 1), a little above 1 in size), not the
+    #    fixed point.
+    seed = (D("-0.761845310963"), D("0.087562212010"))
+    c = misiurewicz(seed, 39, 2)
+    k = strict_preperiod(c, 2)
+    z = ZERO
+    for _ in range(k):
+        z = add(mul(z, z), c)
+    if norm(sub(c, seed)) > D("1e-9") or k < 1 or norm(sub(add(mul(z, z), c), z)) < D("1e-3"):
+        raise SystemExit("the second Seahorse Valley point did not converge (preperiod %d)" % k)
+    points.append({
+        "name": "valley",
+        "x": text(c[0]), "y": text(c[1]),
+        "note": "not in the bar (section 13): Misiurewicz point, preperiod %d, period 2" % k,
     })
 
     json.dump(points, sys.stdout, indent=2)

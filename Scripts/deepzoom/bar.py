@@ -8,6 +8,9 @@
   bar.py fixtures <reference> <dir>    writes the 64 x 64 reference counts that the Unity tests use
                                        (<dir>/<view>.bytes; Assets/YAFE/Tests/GPU/Fixtures/DeepZoom)
 
+With "high" as the last argument, a command uses the view of the measurement for high iteration counts
+(section 13) and not the views of the bar: bar.py compare <dir> <gpu dir> high.
+
 File formats (little endian).
   .ref  int32 width, int32 height, int32 N, then width * height int32 counts for the radius 2 (bottom row
         first), then the same for the radius 32. A count of N means: not escaped.
@@ -25,6 +28,10 @@ POINTS = {
     "seahorse": ("-0.776610592599701856564039502552994749328170321", "0.134608961675028166056737270233057809541187496", 5000),
     "spiral": ("-0.101096363845622161025785445738312565463805443", "0.956286510809141500771096057730147435809833337", 500),
 }
+# Not a point of the bar: the measurement for high iteration counts (section 13).
+HIGH_POINTS = {
+    "valley": ("-0.761845310962800517750111210526890637684447309", "0.087562212010009698615732278380133032325322002", 10000),
+}
 RADII = (2, 32)
 
 
@@ -40,6 +47,12 @@ def views(pixels=512):
     x, y, n = POINTS["minibrot"]
     result.append(("minibrot_1e-30_tiled", "minibrot", x, y, "1e-30", 2 * pixels, n))
     return result
+
+
+def high_views(pixels=512):
+    """The view of section 13, in the form of views()."""
+    x, y, n = HIGH_POINTS["valley"]
+    return [("valley_1e-30", "valley", x, y, "1e-30", pixels, n)]
 
 
 def read_ref(path):
@@ -103,9 +116,9 @@ def python_counts(cx, cy, width, pixels, n, px, py, bits):
     return (n if count2 < 0 else count2, n)
 
 
-def crosscheck(directory, samples=1000, bits=320):
+def crosscheck(directory, samples=1000, bits=320, view_list=None):
     bad = 0
-    for name, _, x, y, width, pixels, n in views():
+    for name, _, x, y, width, pixels, n in (view_list or views()):
         w, h, n_file, counts = read_ref(os.path.join(directory, name + ".ref"))
         assert (w, h, n_file) == (pixels, pixels, n), name
         rng = random.Random(name)
@@ -185,10 +198,11 @@ def measure(ref_counts, n, gpu_values, gpu_raw, w, h):
     }
 
 
-def compare(ref_dir, gpu_dir):
+def compare(ref_dir, gpu_dir, view_list=None):
     failed = 0
+    view_list = view_list or views()
     print("%-24s %6s %9s %9s %8s %8s %6s %7s  %s" % ("view", "radius", "escaped", "inside", "1a %", "1b %", "2 px", "3 %", "result"))
-    for name, _, _, _, _, pixels, n in views():
+    for name, _, _, _, _, pixels, n in view_list:
         w, h, n_ref, counts = read_ref(os.path.join(ref_dir, name + ".ref"))
         for radius in RADII:
             path = os.path.join(gpu_dir, "%s.r%d.gpu" % (name, radius))
@@ -205,15 +219,15 @@ def compare(ref_dir, gpu_dir):
             print("%-24s %6d %9d %9d %8.3f %8.3f %6d %7.3f  %s" % (
                 name, radius, m["escaped"], m["inside"], m["m1a"], m["m1b"], m["m2"], m["m3"], "pass" if m["pass"] else "FAIL"))
             failed += 0 if m["pass"] else 1
-    print("RESULT %s (%d of %d images failed)" % ("PASS" if failed == 0 else "FAIL", failed, 2 * len(views())))
+    print("RESULT %s (%d of %d images failed)" % ("PASS" if failed == 0 else "FAIL", failed, 2 * len(view_list)))
     return failed
 
 
 # ---------------------------------------------------------------- main
 
-def run_references(reference, directory, pixels, extension=".ref", threads="4"):
+def run_references(reference, directory, pixels, extension=".ref", threads="4", high=False):
     os.makedirs(directory, exist_ok=True)
-    for name, _, x, y, width, size, n in views(pixels):
+    for name, _, x, y, width, size, n in (high_views(pixels) if high else views(pixels)):
         out = os.path.join(directory, name + extension)
         if os.path.exists(out):
             continue
@@ -223,20 +237,23 @@ def run_references(reference, directory, pixels, extension=".ref", threads="4"):
 
 
 def main(argv):
+    high = len(argv) >= 3 and argv[-1] == "high"
+    if high:
+        argv = argv[:-1]
     if len(argv) >= 2 and argv[1] == "views":
-        for v in views():
+        for v in (high_views() if high else views()):
             print(" ".join(str(part) for part in (v[0], v[2], v[3], v[4], v[5], v[6])))
         return 0
     if len(argv) == 4 and argv[1] == "references":
-        run_references(argv[2], argv[3], 512)
+        run_references(argv[2], argv[3], 512, high=high)
         return 0
     if len(argv) == 4 and argv[1] == "fixtures":
-        run_references(argv[2], argv[3], 64, ".bytes")
+        run_references(argv[2], argv[3], 64, ".bytes", high=high)
         return 0
     if len(argv) == 3 and argv[1] == "crosscheck":
-        return 1 if crosscheck(argv[2]) else 0
+        return 1 if crosscheck(argv[2], view_list=high_views() if high else None) else 0
     if len(argv) == 4 and argv[1] == "compare":
-        return 1 if compare(argv[2], argv[3]) else 0
+        return 1 if compare(argv[2], argv[3], high_views() if high else None) else 0
     sys.stderr.write(__doc__)
     return 2
 
