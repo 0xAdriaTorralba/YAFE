@@ -184,13 +184,14 @@ namespace YAFE.Export {
         /// export settings. _Zoom carries both extents, so _Aspect is 1.
         /// s: the export settings. When they use the perturbation path, the tile gets its offset from the
         /// reference point of s (one reference orbit for all tiles).
-        public static void ApplyGpuTileView(Material m, PlaneView tile, Fractal2DSettings s) {
+        /// pixelsX, pixelsY: the size of the render target of the tile.
+        public static void ApplyGpuTileView(Material m, PlaneView tile, Fractal2DSettings s, int pixelsX, int pixelsY) {
             m.SetVector("_Zoom", new Vector4((float)tile.ExtentX, (float)tile.ExtentY, 0f, 0f));
             m.SetFloat("_Aspect", 1f);
             m.SetVector("_Pan", new Vector4((float)(-tile.CenterX), (float)(-tile.CenterY), 0f, 0f));
             m.SetVector("_CenterDS", DoubleSingle.SplitPair(tile.CenterX, tile.CenterY));
             if (s != null && FractalShaderSetup.UsesPerturbation(s)) {
-                FractalShaderSetup.ApplyPerturbation(m, s, tile.CenterX, tile.CenterY, tile.ExtentX, tile.ExtentY);
+                FractalShaderSetup.ApplyPerturbation(m, s, tile.CenterX, tile.CenterY, tile.ExtentX, tile.ExtentY, pixelsX, pixelsY);
             }
         }
 

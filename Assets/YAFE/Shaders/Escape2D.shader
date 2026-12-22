@@ -39,6 +39,23 @@ Shader "YAFE/Escape2D" {
             #include "Include/YAFEDoubleSingle.cginc"
             #include "Include/YAFEPalette.cginc"
 
+            // Perturbation path: (c - C) / U of this pixel, its offset from the reference point in units of U, as two
+            // double-single numbers.
+            // With a pixel grid (a render target of a known size) the offset is that of the exact pixel centre:
+            // the texture coordinate is a float, and its last bit is 6e-8 of the view.
+            inline void ds_perturbOffset(float2 uv, out float2 dx, out float2 dy) {
+                if (_PerturbGrid.x > 0.5) {
+                    // Pixel index + 0.5 - size / 2: a whole number or a half, exact in a float.
+                    float2 k = floor(uv * _PerturbGrid.xy) + 0.5 - 0.5 * _PerturbGrid.xy;
+                    dx = ds_add(ds_mul(float2(k.x, 0.0), float2(_PerturbStep.x, _PerturbStep.z)), float2(_PerturbView.z, _PerturbGrid.z));
+                    dy = ds_add(ds_mul(float2(k.y, 0.0), float2(_PerturbStep.y, _PerturbStep.w)), float2(_PerturbView.w, _PerturbGrid.w));
+                } else {
+                    float2 f = (uv - 0.5) * _PerturbView.xy;
+                    dx = ds_add(float2(f.x, 0.0), float2(_PerturbView.z, _PerturbGrid.z));
+                    dy = ds_add(float2(f.y, 0.0), float2(_PerturbView.w, _PerturbGrid.w));
+                }
+            }
+
             float4 frag (yafe_v2f i) : SV_Target {
                 float2 off = yafe_pixelOffset(i.uv);
                 int iters = yafe_iterations();
@@ -92,19 +109,30 @@ Shader "YAFE/Escape2D" {
                 // The pixel is c = C + dc and its orbit is z(n) = Z(m) + d, where Z is the orbit of the
                 // reference point C (a texture). The delta is kept as s = d / U, so that a float holds it
                 // at a view size of 1e-30:   s' = (2 Z + d) s + dc / U,   d = U s.
-                float2 dcs = yafe_perturbOffset(i.uv);
-                float2 s = float2(0.0, 0.0);
-                float2 Z = float2(0.0, 0.0);      // Z(m)
+                // s, Z and dc / U are double-single numbers (float2(high, low) for each of Re and Im).
+                // One float is not sufficient: a rounding error of 6e-8 in each of 3000 iterations moves
+                // the pixel by more than 1e-5 of the view, and that changes the iteration count of every
+                // tenth pixel where the set is chaotic at the size of a pixel.
+                float2 dcx, dcy;
+                ds_perturbOffset(i.uv, dcx, dcy);
+                float2 sx = float2(0.0, 0.0), sy = float2(0.0, 0.0);
+                float4 Z = float4(0.0, 0.0, 0.0, 0.0);    // Z(m): xy = high parts, zw = low parts
                 float m = 0.0;
-                float last = _RefInfo.z - 1.0;    // index of the last orbit value
+                float last = _RefInfo.z - 1.0;            // index of the last orbit value
+                float unit = _PerturbUnit.x, perUnit = _PerturbUnit.y;
                 for (int k = 0; k < iters; k++) {
-                    // The barrier keeps the compiler from joining U s with the product below: s * s is
-                    // above the float range.
-                    float2 d = float2(ds_opaque(s.x * _PerturbUnit.x), ds_opaque(s.y * _PerturbUnit.x));
-                    s = cmul(2.0 * Z + d, s) + dcs;
+                    // W = 2 Z + d. U is a power of two, so d = U s is exact in both parts. The sums go
+                    // through the bit-cast barrier of ds_add, so the compiler cannot join U s with the
+                    // products below (s * s is above the float range).
+                    float2 wx = ds_add(float2(2.0 * Z.x, 2.0 * Z.z), sx * unit);
+                    float2 wy = ds_add(float2(2.0 * Z.y, 2.0 * Z.w), sy * unit);
+                    float2 nx = ds_add(ds_sub(ds_mul(wx, sx), ds_mul(wy, sy)), dcx);
+                    float2 ny = ds_add(ds_add(ds_mul(wx, sy), ds_mul(wy, sx)), dcy);
+                    sx = nx;
+                    sy = ny;
                     m += 1.0;
                     Z = yafe_refOrbit(m);
-                    zf = Z + s * _PerturbUnit.x;
+                    zf = Z.xy + float2(sx.x, sy.x) * unit;
                     #if defined(_ORBIT_TRAP)
                         trap = min(trap, yafe_trapDistance(zf));
                     #endif
@@ -113,10 +141,11 @@ Shader "YAFE/Escape2D" {
                     // Rebase: when z is smaller than the delta (the sum Z + d cancels: a glitch), or at
                     // the end of the reference orbit, z becomes the delta and the orbit starts again at
                     // Z(0) = 0. The test uses z / U and the largest components: no small number is squared.
-                    float2 zs = Z * _PerturbUnit.y + s;
-                    if (max(abs(zs.x), abs(zs.y)) < max(abs(s.x), abs(s.y)) || m >= last) {
-                        s = zs;
-                        Z = float2(0.0, 0.0);
+                    float2 zs = Z.xy * perUnit + float2(sx.x, sy.x);
+                    if (max(abs(zs.x), abs(zs.y)) < max(abs(sx.x), abs(sy.x)) || m >= last) {
+                        sx = ds_add(float2(Z.x, Z.z) * perUnit, sx);
+                        sy = ds_add(float2(Z.y, Z.w) * perUnit, sy);
+                        Z = float4(0.0, 0.0, 0.0, 0.0);
                         m = 0.0;
                     }
                 }

@@ -5,7 +5,9 @@
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "YAFE.GPU",
-        "YAFE.GPU.TestShared"
+        "YAFE.GPU.TestShared",
+        "YAFE.Numerics",
+        "YAFE.Export"
     ],
     "includePlatforms": [
         "Editor"

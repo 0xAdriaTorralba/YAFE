@@ -257,8 +257,11 @@ namespace YAFE.GPU {
         /// Writes the uniforms of the perturbation path for a part of the view of s: its centre (in view
         /// coordinates, as -pan is) and its extents. Apply calls it for the whole view; the tiled export calls it
         /// for each tile. Calculates the reference orbit of s again when it does not cover this centre.
+        /// pixelsX, pixelsY: the size of the render target that this part fills, when it is known. The shader
+        /// then calculates each pixel from its index, with the precision of a double. With 0 it uses the
+        /// texture coordinate, which is a float: a pixel can be 6e-8 of the view away from its exact place.
         public static void ApplyPerturbation(Material m, Fractal2DSettings s, double centreX, double centreY,
-                                             double extentX, double extentY) {
+                                             double extentX, double extentY, int pixelsX = 0, int pixelsY = 0) {
             if (m == null) return;
             DeepNumber cx = (s.originX ?? DeepNumber.Zero).Add(centreX);
             DeepNumber cy = (s.originY ?? DeepNumber.Zero).Add(centreY);
@@ -271,9 +274,19 @@ namespace YAFE.GPU {
             double offsetX = cx.Subtract(s.orbit.X).ToDouble(), offsetY = cy.Subtract(s.orbit.Y).ToDouble();
             m.SetTexture("_RefTex", s.orbit.Texture);
             m.SetVector("_RefInfo", new Vector4(1f / ReferenceOrbit.RowWidth, 1f / s.orbit.Rows, s.orbit.Count, 0f));
-            m.SetVector("_PerturbView", new Vector4((float)(extentX / unit), (float)(extentY / unit),
-                                                    (float)(offsetX / unit), (float)(offsetY / unit)));
+            bool grid = pixelsX > 0 && pixelsY > 0;
+            double stepX = grid ? extentX / unit / pixelsX : 0.0, stepY = grid ? extentY / unit / pixelsY : 0.0;
+            offsetX /= unit;
+            offsetY /= unit;
+            m.SetVector("_PerturbView", new Vector4((float)(extentX / unit), (float)(extentY / unit), High(offsetX), High(offsetY)));
+            m.SetVector("_PerturbGrid", new Vector4(grid ? pixelsX : 0f, grid ? pixelsY : 0f, Low(offsetX), Low(offsetY)));
+            m.SetVector("_PerturbStep", new Vector4(High(stepX), High(stepY), Low(stepX), Low(stepY)));
             m.SetVector("_PerturbUnit", new Vector4((float)unit, (float)(1.0 / unit), 0f, 0f));
+            m.SetFloat("_DSOne", 1f);
         }
+
+        // A double as two floats: the nearest float, and the rest.
+        static float High(double v) { return (float)v; }
+        static float Low(double v) { return (float)(v - (float)v); }
     }
 }

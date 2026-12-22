@@ -6,7 +6,8 @@ using YAFE.Numerics;
 namespace YAFE.GPU {
 
     /// The reference orbit of a deep view, on the GPU (docs/deep-zoom/DESIGN.md, sections 4 to 6): the orbit of one
-    /// point C of the Mandelbrot plane as a float texture. Texel m is (Re Z(m), Im Z(m)), RowWidth texels in a row.
+    /// point C of the Mandelbrot plane as a float texture. Texel m is Z(m): (Re, Im) in the red and green
+    /// channels, and the low parts of Re and Im (the digits below a float) in blue and alpha. RowWidth texels in a row.
     /// A Fractal2DSettings object owns one and keeps it while the view stays near C.
     public sealed class ReferenceOrbit {
 
@@ -56,7 +57,7 @@ namespace YAFE.GPU {
             int length = RowWidth * rows * 4;
             if (texels == null || texels.Length != length) texels = new float[length];
             else Array.Clear(texels, 0, length);
-            Count = DeepOrbit.Mandelbrot(cx, cy, iterations, texels, 4);
+            Count = DeepOrbit.Mandelbrot(cx, cy, iterations, texels);
             X = cx;
             Y = cy;
             Iterations = iterations;

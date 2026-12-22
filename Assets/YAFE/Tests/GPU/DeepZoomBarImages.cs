@@ -1,0 +1,39 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using NUnit.Framework;
+
+namespace YAFE.GPU.Tests {
+
+    /// Writes the 22 GPU images of the acceptance bar (docs/deep-zoom/DESIGN.md, section 9) for
+    /// Scripts/deepzoom/bar.py compare. This is not a test: it runs only when it is selected by name, and it writes
+    /// to the folder that the environment variable YAFE_DEEPZOOM_OUT names.
+    public class DeepZoomBarImages {
+
+        const int Pixels = 512;
+
+        [Test, Explicit("Writes the images of the acceptance bar: set YAFE_DEEPZOOM_OUT and select the test by name.")]
+        public void WriteTheImagesOfTheBar() {
+            string folder = Environment.GetEnvironmentVariable("YAFE_DEEPZOOM_OUT");
+            if (string.IsNullOrEmpty(folder)) Assert.Ignore("YAFE_DEEPZOOM_OUT is not set");
+            if (!DeepZoomViews.CanRun) Assert.Ignore("needs float textures");
+            Directory.CreateDirectory(folder);
+            var lines = new List<string>();
+            foreach (DeepView view in DeepZoomViews.Bar) {
+                foreach (int radius in DeepZoomViews.Radii) {
+                    Fractal2DSettings s = DeepZoomViews.Settings(view, radius);
+                    Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s), view.Name);
+                    int size = view.Tiled ? 2 * Pixels : Pixels;
+                    RawImage image = DeepZoomViews.Draw(s, size, size, view.Tiled ? Pixels : 0);
+                    DeepZoomViews.WriteImage(Path.Combine(folder, view.Name + ".r" + radius + ".gpu"), image, view.Iterations);
+                    lines.Add(string.Format(CultureInfo.InvariantCulture,
+                        "{0,-24} radius {1,2}  {2}x{2}  draw {3,8:F1} ms  orbit {4} values in {5:F2} ms, calculated {6} time(s)",
+                        view.Name, radius, size, image.DrawMilliseconds, s.Orbit.Count, s.Orbit.LastBuildMilliseconds, s.Orbit.Builds));
+                    s.ReleaseOrbit();
+                }
+            }
+            File.WriteAllLines(Path.Combine(folder, "draws.txt"), lines);
+        }
+    }
+}

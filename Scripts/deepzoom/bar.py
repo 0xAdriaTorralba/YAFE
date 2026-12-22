@@ -6,6 +6,7 @@
   bar.py crosscheck <dir>              checks 1000 random pixels of each .ref file with Python integers
   bar.py compare <dir> <gpu dir>       compares <gpu dir>/<view>.r<radius>.gpu with the references: the measures
   bar.py fixtures <reference> <dir>    writes the 64 x 64 reference counts that the Unity tests use
+                                       (<dir>/<view>.bytes; Assets/YAFE/Tests/GPU/Fixtures/DeepZoom)
 
 File formats (little endian).
   .ref  int32 width, int32 height, int32 N, then width * height int32 counts for the radius 2 (bottom row
@@ -210,10 +211,10 @@ def compare(ref_dir, gpu_dir):
 
 # ---------------------------------------------------------------- main
 
-def run_references(reference, directory, pixels, threads="4"):
+def run_references(reference, directory, pixels, extension=".ref", threads="4"):
     os.makedirs(directory, exist_ok=True)
     for name, _, x, y, width, size, n in views(pixels):
-        out = os.path.join(directory, name + ".ref")
+        out = os.path.join(directory, name + extension)
         if os.path.exists(out):
             continue
         subprocess.run([reference, x, y, width, str(size), str(n), out + ".tmp", threads], check=True)
@@ -230,7 +231,7 @@ def main(argv):
         run_references(argv[2], argv[3], 512)
         return 0
     if len(argv) == 4 and argv[1] == "fixtures":
-        run_references(argv[2], argv[3], 64)
+        run_references(argv[2], argv[3], 64, ".bytes")
         return 0
     if len(argv) == 3 and argv[1] == "crosscheck":
         return 1 if crosscheck(argv[2]) else 0
