@@ -41,7 +41,8 @@ class Repo(unittest.TestCase):
         self.git("init", "-q")
         self.git("symbolic-ref", "HEAD", "refs/heads/master")
         for name in ("release-webgl.sh", "check_repo.py"):
-            self.write("Scripts/" + name, open(os.path.join(SCRIPTS, name), "rb").read())
+            with open(os.path.join(SCRIPTS, name), "rb") as handle:
+                self.write("Scripts/" + name, handle.read())
         self.write("ProjectSettings/ProjectVersion.txt", b"m_EditorVersion: 0.0.0f0\n")
         self.write("Packages/manifest.json", b"{}\n")
         self.write(".gitignore", b"*.user\n")
