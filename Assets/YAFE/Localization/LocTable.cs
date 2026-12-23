@@ -221,6 +221,7 @@ namespace YAFE.Localization {
             "Julia set", "Conjunt de Julia", "Conjunto de Julia",
             "3D fractal view", "Vista d'un fractal 3D", "Vista de un fractal 3D",
             "{0} view", "Vista: {0}", "Vista: {0}",
+            "{0} view|subtitle", "vista de {0}", "vista de {0}",
             "{0} Julia", "Julia de {0}", "Julia de {0}",
             "Link to this view copied to the clipboard.", "S'ha copiat l'enllaç a aquesta vista.", "Se ha copiado el enlace a esta vista.",
             "Link to this view shared.", "S'ha compartit l'enllaç a aquesta vista.", "Se ha compartido el enlace a esta vista.",
@@ -392,7 +393,6 @@ namespace YAFE.Localization {
             "Mandelbox scale", "Escala del Mandelbox", "Escala del Mandelbox",
             "KIFS angle", "Angle del KIFS", "Ángulo del KIFS",
             "Julia constant c (x)", "Constant c de Julia (x)", "Constante c de Julia (x)",
-            "Julia constant c", "Constant c de Julia", "Constante c de Julia",
 
             // ---- welcome ----
             "Welcome to YAFE", "Et donem la benvinguda a YAFE", "Te damos la bienvenida a YAFE",

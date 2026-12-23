@@ -93,7 +93,7 @@ namespace YAFE.UI {
             if (!s.Is2D) return PageName(s.page) + (string.IsNullOrEmpty(s.type3D) ? "" : ", " + Loc.T(s.type3D));
             var sb = new StringBuilder(PageName(s.page));
             if (!string.IsNullOrEmpty(s.family) && s.family != PolynomialFamily) sb.Append(", ").Append(Loc.T(s.family));
-            sb.Append(", ").Append(Loc.T("{0} view", s.juliaView ? "Julia" : "Mandelbrot"));
+            sb.Append(", ").Append(Loc.T("{0} view|subtitle", s.juliaView ? "Julia" : "Mandelbrot"));
             double? zoom = s.juliaView ? s.jz : s.mz;
             if (zoom.HasValue) sb.Append(", ").Append(Loc.T("zoom")).Append(' ').Append(Magnification(zoom.Value));
             return sb.ToString();
