@@ -7,8 +7,9 @@
 //   precision : (none) = float, degree 2 fast path
 //               _GENERAL_DEGREE = float, integer degree 2..8 (_Degree) by repeated multiplication
 //               _DEEP_ZOOM = emulated double precision (double-single), degree 2 only
-//               _PERTURB = perturbation of a reference orbit (docs/deep-zoom/DESIGN.md): Mandelbrot plane,
-//                          degree 2, view sizes below 1e-9. With another formula or _JULIA it is the float path.
+//               _PERTURB = perturbation of a reference orbit (docs/deep-zoom/DESIGN.md): Mandelbrot plane
+//                          and Julia sets, degree 2, view sizes below 1e-9. With another formula it is the
+//                          float path.
 //   colouring : _ORBIT_TRAP adds the orbit-trap distance to the loop
 // 4 * 2 * 4 * 2 = 64 variants, each one a tight loop (the perturbation loop has one branch: the rebase).
 Shader "YAFE/Escape2D" {
@@ -170,6 +171,50 @@ Shader "YAFE/Escape2D" {
                         sy = ds_add(float2(Z.y, Z.w) * perUnit, sy);
                         Z = float4(0.0, 0.0, 0.0, 0.0);
                         m = 0.0;
+                    }
+                }
+                float logDeg = 0.69314718;
+            #elif defined(_PERTURB) && defined(_FORMULA_MANDEL) && defined(_JULIA)
+                // A Julia set (docs/deep-zoom/DESIGN.md, section 15): all pixels have the same c, and a pixel
+                // is a start value. Its orbit is z(n) = Z(m) + d with   s' = (2 Z + d) s,   d = U s:
+                // the loop above without dc / U. The delta starts as the offset of the pixel from the
+                // reference point.
+                // The texture has two orbits: the orbit of 0 for the seed from texel 0, and after it the orbit
+                // of the reference point. A pixel starts on the second one. A rebase puts it on the orbit of
+                // 0 (it needs Z(0) = 0), and there it stays.
+                float2 sx, sy;
+                ds_perturbOffset(i.uv, sx, sy);
+                float m = _RefStart.x;
+                float last = _RefStart.y;                 // index of the last value of the orbit of the pixel
+                float4 Z = yafe_refOrbit(m);              // Z(m): xy = high parts, zw = low parts
+                float unit = _PerturbUnit.x, perUnit = _PerturbUnit.y;
+                for (int k = 0; k < iters; k++) {
+                    // W = 2 Z + d, as in the loop above (the same barrier against s * s).
+                    float2 wx = ds_addFast(float2(2.0 * Z.x, 2.0 * Z.z), sx * unit);
+                    float2 wy = ds_addFast(float2(2.0 * Z.y, 2.0 * Z.w), sy * unit);
+                    float2 wxh = ds_split(wx.x), wyh = ds_split(wy.x);
+                    float2 sxh = ds_split(sx.x), syh = ds_split(sy.x);
+                    float2 nx = ds_addFast(ds_mulSplit(wx, wxh, sx, sxh), -ds_mulSplit(wy, wyh, sy, syh));
+                    float2 ny = ds_addFast(ds_mulSplit(wx, wxh, sy, syh), ds_mulSplit(wy, wyh, sx, sxh));
+                    sx = nx;
+                    sy = ny;
+                    m += 1.0;
+                    Z = yafe_refOrbit(m);
+                    zf = Z.xy + float2(sx.x, sy.x) * unit;
+                    #if defined(_ORBIT_TRAP)
+                        trap = min(trap, yafe_trapDistance(zf));
+                    #endif
+                    if (dot(zf, zf) > _BailoutSq) { escaped = true; break; }
+                    n += 1.0;
+                    // Rebase: when z is smaller than the delta, or at the end of the orbit of the pixel, z
+                    // becomes the delta and the pixel goes to the start of the orbit of 0.
+                    float2 zs = Z.xy * perUnit + float2(sx.x, sy.x);
+                    if (max(abs(zs.x), abs(zs.y)) < max(abs(sx.x), abs(sy.x)) || m >= last) {
+                        sx = ds_add(float2(Z.x, Z.z) * perUnit, sx);
+                        sy = ds_add(float2(Z.y, Z.w) * perUnit, sy);
+                        Z = float4(0.0, 0.0, 0.0, 0.0);
+                        m = 0.0;
+                        last = _RefInfo.z - 1.0;
                     }
                 }
                 float logDeg = 0.69314718;

@@ -64,7 +64,17 @@ namespace YAFE.GPU.Tests {
                 new KeyValuePair<string, Fractal2DSettings>("whole set (float)", View(-0.5, 0.0, 3.0, 500)),
                 new KeyValuePair<string, Fractal2DSettings>("seahorse 1e-2 (float)", View(-0.745, 0.11, 1e-2, 500)),
                 new KeyValuePair<string, Fractal2DSettings>("seahorse 1e-6 (double-single)", View(-0.743643887037151, 0.131825904205330, 1e-6, 500)),
+                // A view of a Julia set (docs/deep-zoom/DESIGN.md, section 15): the dust seed at its bar point.
+                new KeyValuePair<string, Fractal2DSettings>("julia dust 1e-6 (double-single)", JuliaView(-0.52750312452805108, 0.075912179483787049, 1e-6, 500)),
             };
+        }
+
+        static Fractal2DSettings JuliaView(double centreX, double centreY, double width, int iterations) {
+            Fractal2DSettings s = View(centreX, centreY, width, iterations);
+            s.julia = true;
+            s.seedX = -0.8f;
+            s.seedY = 0.156f;
+            return s;
         }
 
         /// The views of the normal zoom. With YAFE_BENCH_SHADER_B (the name of a second shader, for example a
@@ -144,6 +154,11 @@ namespace YAFE.GPU.Tests {
             views.Add(new KeyValuePair<string, Fractal2DSettings>("spiral 1e-30 N=500", BarPoint("spiral", "1e-30", 500)));
             views.Add(new KeyValuePair<string, Fractal2DSettings>("seahorse 1e-30 N=1000", BarPoint("seahorse", "1e-30", 1000)));
             views.Add(new KeyValuePair<string, Fractal2DSettings>("seahorse 1e-30 N=5000", BarPoint("seahorse", "1e-30", 5000)));
+            // Julia sets (section 15): the views of their bar.
+            foreach (string name in new[] { "rabbit_1e-30", "dendrite_1e-30", "dust_1e-15", "dust_1e-30" }) {
+                DeepView view = DeepZoomViews.Find(DeepZoomViews.JuliaBar, name);
+                views.Add(new KeyValuePair<string, Fractal2DSettings>("julia " + name + " N=" + view.Iterations, DeepZoomViews.Settings(view, 2)));
+            }
             // The double-single path for the same picture as the first view: the cost of the path that drew
             // this depth before. The centre is a double here, because that path does not read the origin.
             Fractal2DSettings doubleSingle = View(5.6548912000782928e-16, 1.0000000000000004663, 1e-10, 1000);

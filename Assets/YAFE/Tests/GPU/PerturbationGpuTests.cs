@@ -9,8 +9,8 @@ namespace YAFE.GPU.Tests {
     /// here are the limits of the bar, and the group limit is smaller because the image is smaller.
     public class PerturbationGpuTests {
 
-        const int Pixels = 64;
-        const int LargestGroup = 4;
+        internal const int Pixels = 64;
+        internal const int LargestGroup = 4;
 
         [OneTimeSetUp]
         public void NeedsFloatTextures() {
@@ -19,7 +19,7 @@ namespace YAFE.GPU.Tests {
             }
         }
 
-        static void AssertLikeTheReference(BarMeasures m, string what) {
+        internal static void AssertLikeTheReference(BarMeasures m, string what) {
             Assert.GreaterOrEqual(m.SameCount, 99.0, what + ": escaped pixels with the count of the reference. " + m);
             Assert.GreaterOrEqual(m.SameInside, 99.0, what + ": pixels that do not escape, as in the reference. " + m);
             Assert.LessOrEqual(m.LargestGroup, LargestGroup, what + ": largest group of wrong pixels. " + m);
@@ -130,7 +130,7 @@ namespace YAFE.GPU.Tests {
         }
 
         // Calculates the reference orbit of s at the point (x, y) view sizes from the view centre.
-        static void OrbitOfAnotherPoint(Fractal2DSettings s, double x, double y) {
+        internal static void OrbitOfAnotherPoint(Fractal2DSettings s, double x, double y) {
             double panX = s.panX, panY = s.panY;
             s.panX = panX - x * s.zoom;         // the centre is origin - pan
             s.panY = panY - y * s.zoom;
@@ -143,7 +143,7 @@ namespace YAFE.GPU.Tests {
         }
 
         // The image was drawn with that orbit: no new one, and its point is (x, y) view sizes from the centre.
-        static void AssertOrbitOfAnotherPoint(Fractal2DSettings s, double x, double y) {
+        internal static void AssertOrbitOfAnotherPoint(Fractal2DSettings s, double x, double y) {
             Assert.AreEqual(1, s.Orbit.Builds, "the image uses the orbit that it found");
             Assert.AreEqual(x * s.zoom, s.Orbit.X.Subtract(s.originX).ToDouble() + s.panX, 1e-6 * s.zoom);
             Assert.AreEqual(y * s.zoom, s.Orbit.Y.Subtract(s.originY).ToDouble() + s.panY, 1e-6 * s.zoom);

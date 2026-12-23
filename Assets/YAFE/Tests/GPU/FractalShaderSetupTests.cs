@@ -76,15 +76,28 @@ namespace YAFE.GPU.Tests {
         }
 
         [Test]
-        public void Perturbation_OnlyForTheMandelbrotSet() {
+        public void Perturbation_OnlyForTheMandelbrotSetAndItsJuliaSets() {
             if (!FractalShaderSetup.PerturbationSupported) Assert.Ignore("needs float textures");
             var s = Default();
             s.zoom = 1e-20;
             Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s));
 
             s.julia = true;
-            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "Julia");
+            Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s), "Julia");
+            CollectionAssert.AreEquivalent(new[] { "_JULIA", "_FORMULA_MANDEL", "_PERTURB" }, FractalShaderSetup.Keywords(s));
+            s.colorMode = "Orbit Trap (point)";
+            CollectionAssert.AreEquivalent(new[] { "_JULIA", "_FORMULA_MANDEL", "_PERTURB", "_ORBIT_TRAP" }, FractalShaderSetup.Keywords(s));
+            s.colorMode = Default().colorMode;
+            s.zoom = FractalShaderSetup.PerturbationThreshold;
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "Julia at the threshold: double-single");
             CollectionAssert.AreEquivalent(new[] { "_JULIA", "_FORMULA_MANDEL", "_DEEP_ZOOM" }, FractalShaderSetup.Keywords(s));
+            s.zoom = 1e-20;
+            foreach (var name in new[] { "Burning Ship", "Tricorn (Mandelbar)", "Celtic" }) {
+                s.family = name;
+                Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), name + " Julia");
+                CollectionAssert.DoesNotContain(FractalShaderSetup.Keywords(s), "_PERTURB", name + " Julia");
+            }
+            s.family = Default().family;
             s.julia = false;
 
             s.degree = 3;
@@ -151,10 +164,17 @@ namespace YAFE.GPU.Tests {
             s.panX = 1e12;
             Assert.IsTrue(FractalShaderSetup.PerturbationAvailable(s), "the centre is not a condition");
 
-            // Every fractal that the perturbation path does not draw stops at the limit of double-single.
+            // The Julia sets of the Mandelbrot set have the path too (docs/deep-zoom/DESIGN.md, section 15).
             s = Default(); s.julia = true;
-            Assert.IsFalse(FractalShaderSetup.PerturbationAvailable(s), "Julia");
+            Assert.IsTrue(FractalShaderSetup.PerturbationAvailable(s), "Julia");
+            Assert.AreEqual(FractalShaderSetup.MinPerturbationSize, FractalShaderSetup.MinViewSize(s));
+            s.seedX = 1e12f;
+            Assert.IsTrue(FractalShaderSetup.PerturbationAvailable(s), "the seed is not a condition");
+            s.deepZoom = DeepZoomMode.Off;
+            Assert.IsFalse(FractalShaderSetup.PerturbationAvailable(s), "Julia, deep zoom Off");
             Assert.AreEqual(FractalShaderSetup.MinDoubleSingleSize, FractalShaderSetup.MinViewSize(s));
+
+            // Every fractal that the perturbation path does not draw stops at the limit of double-single.
             s = Default(); s.deepZoom = DeepZoomMode.Off;
             Assert.IsFalse(FractalShaderSetup.PerturbationAvailable(s), "deep zoom Off");
             Assert.AreEqual(FractalShaderSetup.MinDoubleSingleSize, FractalShaderSetup.MinViewSize(s));
@@ -167,6 +187,71 @@ namespace YAFE.GPU.Tests {
                 Assert.IsFalse(FractalShaderSetup.PerturbationAvailable(s), name);
                 Assert.AreEqual(FractalShaderSetup.MinDoubleSingleSize, FractalShaderSetup.MinViewSize(s), name);
             }
+        }
+
+        // A Julia view has two more conditions (docs/deep-zoom/DESIGN.md, section 15): the seed is in the range of
+        // the numbers, and each part of the centre is below 128 (the orbit of the reference point needs its
+        // second value). Outside them the view has the double-single path, as before.
+        [Test]
+        public void Perturbation_OfAJuliaView_HasLimitsForTheSeedAndTheCentre() {
+            if (!FractalShaderSetup.PerturbationSupported) Assert.Ignore("needs float textures");
+            var s = Default();
+            s.julia = true;
+            s.seedX = -0.8f;
+            s.seedY = 0.156f;
+            s.zoom = 1e-20;
+            Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s));
+
+            foreach (float seed in new[] { 1e9f, -1e9f, float.NaN, float.PositiveInfinity }) {
+                s.seedX = seed;
+                Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "seed x " + seed);
+                CollectionAssert.AreEquivalent(new[] { "_JULIA", "_FORMULA_MANDEL", "_DEEP_ZOOM" }, FractalShaderSetup.Keywords(s));
+                s.seedX = -0.8f;
+                s.seedY = seed;
+                Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "seed y " + seed);
+                s.seedY = 0.156f;
+            }
+            s.seedX = 9.9e8f;
+            Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s), "a seed inside the range");
+            s.seedX = -0.8f;
+
+            Assert.AreEqual(128.0, FractalShaderSetup.PerturbationMaxJuliaCentre);
+            s.panX = -127.9;
+            Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s), "centre 127.9");
+            s.panX = -128.0;
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "centre 128");
+            s.panX = 0.0;
+            s.panY = 300.0;
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "centre -300 i");
+            // The centre is origin - pan.
+            s.panY = 0.0;
+            s.originX = YAFE.Numerics.DeepNumber.FromDouble(200.0);
+            Assert.IsFalse(FractalShaderSetup.UsesPerturbation(s), "an origin of 200");
+            s.panX = 100.0;
+            Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s), "origin 200 - pan 100");
+
+            // The Mandelbrot plane does not have these limits.
+            s.julia = false;
+            s.originX = null;
+            s.panX = -300.0;
+            s.seedX = float.NaN;
+            Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s), "Mandelbrot plane");
+        }
+
+        // The unit of the deltas: that of section 5 for the Mandelbrot plane, and 2^-83 at all sizes for a Julia view.
+        [Test]
+        public void PerturbationUnit_OfAJuliaView_IsTheSameAtAllSizes() {
+            var s = Default();
+            foreach (double zoom in new[] { 9.9e-10, 1e-15, -1e-20, 1e-30, 1e-32 }) {
+                s.zoom = zoom;
+                s.julia = false;
+                Assert.AreEqual(FractalShaderSetup.PerturbationUnit(System.Math.Abs(zoom)), FractalShaderSetup.PerturbationUnit(s), "Mandelbrot plane, " + zoom);
+                s.julia = true;
+                Assert.AreEqual(System.Math.Pow(2.0, -83), FractalShaderSetup.PerturbationUnit(s), "Julia, " + zoom);
+            }
+            Assert.AreEqual(System.Math.Pow(2.0, -83), FractalShaderSetup.JuliaPerturbationUnit);
+            Assert.AreEqual(FractalShaderSetup.JuliaPerturbationUnit, FractalShaderSetup.PerturbationUnit(FractalShaderSetup.MinPerturbationSize),
+                            "the unit of the Mandelbrot plane at its smallest view");
         }
 
         // The page reads the centre of its view for each frame: a deep view that does not move calculates it one

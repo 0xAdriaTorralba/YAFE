@@ -2,8 +2,8 @@ using System;
 
 namespace YAFE.Numerics {
 
-    /// The reference orbit of the deep zoom (docs/deep-zoom/DESIGN.md, section 4): the Mandelbrot iteration of one
-    /// point, calculated with all the digits of DeepNumber and written as floats for the GPU.
+    /// The reference orbits of the deep zoom (docs/deep-zoom/DESIGN.md, sections 4 and 15): the iteration
+    /// Z = Z^2 + C of one point, calculated with all the digits of DeepNumber and written as floats for the GPU.
     public static class DeepOrbit {
 
         /// The orbit ends when |Z| is above this. It is larger than every escape radius of the 2D page.
@@ -21,14 +21,38 @@ namespace YAFE.Numerics {
         /// The orbit ends at Z(iterations), or earlier at the first Z with |Z| > EndRadius: that value is the
         /// last one in the orbit. orbit must have 4 * (iterations + 1) values or more.
         public static int Mandelbrot(DeepNumber cx, DeepNumber cy, int iterations, float[] orbit) {
+            return Iterate(null, null, cx, cy, iterations, orbit, 0);
+        }
+
+        /// The orbit of a point of a Julia set: Z(0) = (zx, zy), Z(n + 1) = Z(n)^2 + C for the seed C = (cx, cy).
+        /// The values, the end and the return value are those of Mandelbrot; a start value with |Re| or |Im| of
+        /// EndRadius or more gives count 1. Z(n) is written at orbit[offset + 4n]: an orbit can come after
+        /// another one in the same array. orbit must have offset + 4 * (iterations + 1) values or more.
+        public static int Julia(DeepNumber zx, DeepNumber zy, DeepNumber cx, DeepNumber cy, int iterations, float[] orbit, int offset) {
+            if (ReferenceEquals(zx, null)) throw new ArgumentNullException(nameof(zx));
+            if (ReferenceEquals(zy, null)) throw new ArgumentNullException(nameof(zy));
+            if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
+            return Iterate(zx, zy, cx, cy, iterations, orbit, offset);
+        }
+
+        // The loop of the two orbits. A start value of null is 0.
+        static int Iterate(DeepNumber zx, DeepNumber zy, DeepNumber cx, DeepNumber cy, int iterations, float[] orbit, int offset) {
             if (ReferenceEquals(cx, null)) throw new ArgumentNullException(nameof(cx));
             if (ReferenceEquals(cy, null)) throw new ArgumentNullException(nameof(cy));
             if (iterations < 1) throw new ArgumentOutOfRangeException(nameof(iterations));
-            if (orbit == null || orbit.LongLength < (long)Stride * (iterations + 1)) throw new ArgumentException("The orbit array is too small.", nameof(orbit));
+            if (orbit == null || orbit.LongLength < offset + (long)Stride * (iterations + 1)) throw new ArgumentException("The orbit array is too small.", nameof(orbit));
 
             const int n = DeepWords.Words;
             uint[] x = new uint[n], y = new uint[n];            // magnitudes of Re Z and Im Z
             bool xNeg = false, yNeg = false;
+            if (!ReferenceEquals(zx, null)) {
+                Array.Copy(zx.Words, x, n);
+                xNeg = zx.IsNegative;
+            }
+            if (!ReferenceEquals(zy, null)) {
+                Array.Copy(zy.Words, y, n);
+                yNeg = zy.IsNegative;
+            }
             uint[] x2 = new uint[n], y2 = new uint[n], xy = new uint[n], t = new uint[n], wide = new uint[2 * n];
             uint[] cxWords = cx.Words, cyWords = cy.Words;      // read only
             bool cxNeg = cx.IsNegative, cyNeg = cy.IsNegative;
@@ -36,10 +60,11 @@ namespace YAFE.Numerics {
             for (int k = 0; ; k++) {
                 double re = DeepWords.ToDouble(x, xNeg), im = DeepWords.ToDouble(y, yNeg);
                 float reHigh = (float)re, imHigh = (float)im;
-                orbit[Stride * k] = reHigh;
-                orbit[Stride * k + 1] = imHigh;
-                orbit[Stride * k + 2] = (float)(re - reHigh);       // the difference is exact in a double
-                orbit[Stride * k + 3] = (float)(im - imHigh);
+                int at = offset + Stride * k;
+                orbit[at] = reHigh;
+                orbit[at + 1] = imHigh;
+                orbit[at + 2] = (float)(re - reHigh);       // the difference is exact in a double
+                orbit[at + 3] = (float)(im - imHigh);
                 if (k == iterations) return k + 1;
                 // The end test looks at the integer parts first, so the squares below are at most 65536 each
                 // and nothing goes above the 32 integer bits.

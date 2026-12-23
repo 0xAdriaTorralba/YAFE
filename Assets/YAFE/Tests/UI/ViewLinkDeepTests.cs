@@ -8,7 +8,8 @@ using YAFE.UI;
 namespace YAFE.Tests.UI {
 
     // Links and bookmarks of a deep view (docs/deep-zoom/DESIGN.md, section 8): the centre of the Mandelbrot view
-    // of the GPU page keeps all its digits, and a link of before decodes exactly as before.
+    // of the GPU page keeps all its digits, and a link of before decodes exactly as before. The centre of the
+    // Julia view has the same rules (section 15).
     public class ViewLinkDeepTests {
 
         // The Seahorse point of the deep zoom bar: 45 digits.
@@ -235,10 +236,131 @@ namespace YAFE.Tests.UI {
             Assert.IsNull(s.myDeep);
             Assert.AreEqual(D(X).ToDouble(), s.mx.Value, 1e-16);
             Assert.AreEqual(D(Y).ToDouble(), s.my.Value, 1e-16);
-            // The Julia view of the GPU page has no deep centre.
-            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&jx=" + X + "&jy=" + Y + "&jz=1e-30", out s));
-            Assert.IsNull(s.mxDeep);
+            // The Julia view of the CPU page too.
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=cpu2d&jx=" + X + "&jy=" + Y + "&jz=1e-30", out s));
+            Assert.IsNull(s.jxDeep);
+            Assert.IsNull(s.jyDeep);
             Assert.AreEqual(D(X).ToDouble(), s.jx.Value, 1e-16);
+            Assert.AreEqual(D(Y).ToDouble(), s.jy.Value, 1e-16);
+            Assert.AreEqual(ViewLink.MinHalfSize, s.jz);
+        }
+
+        // ---- the Julia view of the GPU page (docs/deep-zoom/DESIGN.md, section 15) ----
+
+        // The dust point of the bar of the Julia sets: 45 digits.
+        const string JX = "-0.527503124528051084621402242574265630187838625";
+        const string JY = "0.075912179483787049024250523609901044905564183";
+
+        static ViewLinkState DeepJulia(double size) {
+            return new ViewLinkState {
+                page = ViewLinkState.PageGpu2D, juliaView = true,
+                mx = -0.75, my = 0.1, mz = 0.5,
+                jx = D(JX).ToDouble(), jy = D(JY).ToDouble(), jz = size, jxDeep = D(JX), jyDeep = D(JY),
+                cr = (double)-0.8f, ci = (double)0.156f,
+                family = "Polynomial", algorithm = "Escape Algorithm", colormap = "Colormap 1 (Sin)",
+                iterations = 5000, threshold = 4, degree = 2
+            };
+        }
+
+        [TestCase(1e-10)]
+        [TestCase(1e-15)]
+        [TestCase(1e-20)]
+        [TestCase(1e-30)]
+        [TestCase(1e-32)]
+        public void DeepCentreOfTheJuliaView_RoundTrips_ToASmallFractionOfTheView(double size) {
+            var a = DeepJulia(size);
+            string hash = ViewLink.Encode(a);
+            Assert.IsTrue(ViewLink.TryDecode(hash, out var b), hash);
+            Assert.IsNotNull(b.jxDeep, hash);
+            Assert.IsNotNull(b.jyDeep, hash);
+            Assert.LessOrEqual(Math.Abs(Diff(b.jxDeep, D(JX))), 1e-7 * size, hash);
+            Assert.LessOrEqual(Math.Abs(Diff(b.jyDeep, D(JY))), 1e-7 * size, hash);
+            Assert.AreEqual(a.jx.Value, b.jx.Value, 5e-16, "the double is the same number, rounded");
+            Assert.AreEqual(a.jy.Value, b.jy.Value, 5e-16);
+            Assert.AreEqual(size, b.jz);
+            Assert.IsTrue(b.juliaView);
+            // The Mandelbrot view of the same link has the doubles of before.
+            Assert.IsNull(b.mxDeep, hash);
+            Assert.AreEqual(-0.75, b.mx);
+            Assert.AreEqual(0.5, b.mz);
+            // The seed is a pair of floats: its text gives the same floats.
+            Assert.AreEqual(-0.8f, (float)b.cr.Value);
+            Assert.AreEqual(0.156f, (float)b.ci.Value);
+            // The second link is the same text: a bookmark does not change when it is read and written again.
+            Assert.AreEqual(hash, ViewLink.Encode(b));
+        }
+
+        [Test]
+        public void JuliaViewOfTheGpuPage_ReadsEachPartOfTheCentreOnItsOwn() {
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&jx=" + JX + "&jy=0.0759&jz=1e-20", out var s));
+            Assert.IsTrue(s.jxDeep == D(JX));
+            Assert.IsNull(s.jyDeep, "0.0759 is a double");
+            Assert.AreEqual(0.0759, s.jy);
+            Assert.AreEqual(1e-20, s.jz);
+            Assert.IsNull(s.mxDeep);
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&jy=" + JY, out s));
+            Assert.IsNull(s.jx);
+            Assert.IsNull(s.jxDeep);
+            Assert.IsTrue(s.jyDeep == D(JY));
+            // Outside the limits or unreadable: not deep, and the double has the limit of before.
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&jx=9.000000000000000000000001&jy=0.1234567890123456789abc", out s));
+            Assert.AreEqual(ViewLink.MaxCentre, s.jx);
+            Assert.IsNull(s.jxDeep);
+            Assert.IsNull(s.jy);
+            Assert.IsNull(s.jyDeep);
+        }
+
+        // A link that the page wrote before the deep zoom of the Julia sets: 17 significant digits at most in jx
+        // and jy, and a jz of 1e-13 or more. With a jz of 4e-13 or more it decodes to the same values as before
+        // (for a smaller jz see the next test). sameText: the numbers of the link are in the form that the page
+        // writes, so the page writes the same text for the view.
+        [TestCase("v=1&t=gpu2d&w=j&mx=-0.743644&my=0.131826&mz=0.0035&cr=-0.8&ci=0.156&jx=0&jy=0&jz=1.6&it=800", true)]
+        [TestCase("v=1&t=gpu2d&w=j&mx=0.3&my=-0.2&mz=0.01&cr=0.285&ci=0.01&jx=-0.527503124528&jy=0.0759121794838&jz=1E-12&it=300", true)]
+        [TestCase("v=1&t=gpu2d&w=m&mx=-0.5&my=0&mz=2&cr=-0.123&ci=0.745&jx=0.25&jy=-1.5&jz=4E-13&it=100", true)]
+        [TestCase("v=1&t=gpu2d&w=j&cr=-0.12300000339746475&ci=0.74500000476837158&jx=-0.52750312452805108&jy=0.075912179483787049&jz=5E-13", false)]
+        public void LinkOfBefore_WithAJuliaView_DecodesAsBefore(string hash, bool sameText) {
+            Assert.IsTrue(ViewLink.TryDecode(hash, out var s), hash);
+            Assert.IsNull(s.jxDeep, "17 digits or fewer: a double");
+            Assert.IsNull(s.jyDeep);
+            Assert.IsNull(s.mxDeep);
+            var parts = new System.Collections.Generic.Dictionary<string, string>();
+            foreach (string pair in hash.Split('&')) parts[pair.Split('=')[0]] = pair.Split('=')[1];
+            foreach (var value in new[] { ("jx", s.jx), ("jy", s.jy), ("jz", s.jz), ("cr", s.cr), ("ci", s.ci), ("mz", s.mz) }) {
+                if (!parts.ContainsKey(value.Item1)) continue;
+                Assert.AreEqual(double.Parse(parts[value.Item1], CultureInfo.InvariantCulture), value.Item2, value.Item1);
+            }
+            string again = ViewLink.Encode(s);
+            if (sameText) Assert.AreEqual(hash, again, "the page writes the same text for the same view");
+            Assert.IsTrue(ViewLink.TryDecode(again, out var b), again);
+            Assert.IsNull(b.jxDeep);
+            Assert.AreEqual(s.jx, b.jx);
+            Assert.AreEqual(s.jy, b.jy);
+            Assert.AreEqual(s.jz, b.jz);
+        }
+
+        // The one difference for a link of before: the Julia view of the GPU page went to a width of 1e-13, and
+        // the decoder made a jz below 4e-13 (the limit of the CPU page) into 4e-13. Now such a link opens the
+        // view that it was made from. The decoder did the same for mz until the deep zoom of the Mandelbrot set.
+        [Test]
+        public void LinkOfBefore_WithAJuliaViewBelowTheLimitOfTheCpuPage_OpensItsOwnSize() {
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&w=j&cr=-0.8&ci=0.156&jx=0.25&jy=-0.5&jz=2.5E-13", out var s));
+            Assert.AreEqual(2.5e-13, s.jz);
+            Assert.IsNull(s.jxDeep);
+            Assert.AreEqual(0.25, s.jx);
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&jz=1E-13", out s));
+            Assert.AreEqual(1e-13, s.jz);
+        }
+
+        [Test]
+        public void SizeLimits_OfTheJuliaViewOfTheGpuPage_GoToTheDepthOfThePerturbationPath() {
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&jz=1e-30", out var s));
+            Assert.AreEqual(1e-30, s.jz);
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&jz=1e-40", out s));
+            Assert.AreEqual(ViewLink.MinGpuZoom, s.jz);
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=gpu2d&jz=50", out s));
+            Assert.AreEqual(ViewLink.MaxZoom, s.jz);
+            // The CPU page has the limit of before.
+            Assert.IsTrue(ViewLink.TryDecode("v=1&t=cpu2d&jz=1e-30", out s));
             Assert.AreEqual(ViewLink.MinHalfSize, s.jz);
         }
 

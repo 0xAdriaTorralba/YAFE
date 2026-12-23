@@ -21,6 +21,8 @@ namespace YAFE.UI {
         // are the centre, as before. When they are set, mx and my hold the same numbers rounded to a double.
         public DeepNumber mxDeep, myDeep;
         public double? jx, jy, jz;        // Julia view
+        // The same for the centre of the Julia view (jx, jy).
+        public DeepNumber jxDeep, jyDeep;
         public double? cr, ci;            // Julia constant c
 
         // Options (2D and 3D). The names are the option texts of the page dropdowns.
@@ -46,6 +48,7 @@ namespace YAFE.UI {
     // Decoding clamps every value to the ranges the pages accept and ignores unknown keys.
     // A deep view of the GPU page (docs/deep-zoom/DESIGN.md, section 8) writes mx and my as decimal numbers with
     // more digits than a double holds, for example mx=-0.7766105925997018565640395025529947493&mz=1e-30.
+    // A deep Julia view writes jx and jy in the same way (section 15).
     // The keys and the version are the same: a link with 17 digits or fewer decodes as before.
     public static class ViewLink {
         public const int Version = 1;
@@ -54,10 +57,10 @@ namespace YAFE.UI {
         // (the CPU page limits it to 2) or the width of the square GPU view (4.5, or more when the UI Toolkit shell
         // crops the square: CameraMovementController.MaxZoomNow). Each page limits the value again when it opens it.
         public const double MinHalfSize = 4e-13, MaxZoom = 16.0, MaxCentre = 2.0, MaxSeed = 4.0;
-        // The smallest width of the Mandelbrot view of the GPU page (YAFE.GPU.FractalShaderSetup.MinPerturbationSize).
+        // The smallest width of a view of the GPU page, mz and jz (YAFE.GPU.FractalShaderSetup.MinPerturbationSize).
         // The page limits the value again: a fractal without the perturbation path stops at 1e-13.
         public const double MinGpuZoom = 1e-32;
-        // A number text with more significant digits than this is read with all its digits (GPU page, mx and my).
+        // A number text with more significant digits than this is read with all its digits (GPU page: mx, my, jx, jy).
         public const int DoubleDigits = 17;
         public const int MinIterations = 10, MaxIterations = 10000, MinThreshold = 2, MaxThreshold = 100,
                          MinDegree = 1, MaxDegree = 16;
@@ -79,7 +82,7 @@ namespace YAFE.UI {
                 Add(sb, "w", s.juliaView ? "j" : "m");
                 AddCentre(sb, "mx", s.mxDeep, s.mx, s.mz); AddCentre(sb, "my", s.myDeep, s.my, s.mz); Add(sb, "mz", s.mz);
                 Add(sb, "cr", s.cr); Add(sb, "ci", s.ci);
-                Add(sb, "jx", s.jx); Add(sb, "jy", s.jy); Add(sb, "jz", s.jz);
+                AddCentre(sb, "jx", s.jxDeep, s.jx, s.jz); AddCentre(sb, "jy", s.jyDeep, s.jy, s.jz); Add(sb, "jz", s.jz);
                 Add(sb, "fam", s.family);
                 Add(sb, "alg", s.algorithm);
                 Add(sb, "cm", s.colormap);
@@ -119,7 +122,11 @@ namespace YAFE.UI {
                 }
                 s.jx = Num(map, "jx", -MaxCentre, MaxCentre);
                 s.jy = Num(map, "jy", -MaxCentre, MaxCentre);
-                s.jz = Num(map, "jz", MinHalfSize, MaxZoom);
+                s.jz = Num(map, "jz", page == ViewLinkState.PageGpu2D ? MinGpuZoom : MinHalfSize, MaxZoom);
+                if (page == ViewLinkState.PageGpu2D) {
+                    if (s.jx.HasValue) s.jxDeep = Deep(map, "jx", MaxCentre);
+                    if (s.jy.HasValue) s.jyDeep = Deep(map, "jy", MaxCentre);
+                }
                 s.cr = Num(map, "cr", -MaxSeed, MaxSeed);
                 s.ci = Num(map, "ci", -MaxSeed, MaxSeed);
                 s.family = Text(map, "fam");
@@ -154,7 +161,7 @@ namespace YAFE.UI {
             if (value.HasValue) Add(sb, key, value.Value.ToString(CultureInfo.InvariantCulture));
         }
 
-        // A part of the centre of the Mandelbrot view: the deep number when there is one, else the double.
+        // A part of the centre of a view: the deep number when there is one, else the double.
         static void AddCentre(StringBuilder sb, string key, DeepNumber deep, double? value, double? size) {
             if (ReferenceEquals(deep, null)) Add(sb, key, value);
             else Add(sb, key, CentreText(deep, size));
