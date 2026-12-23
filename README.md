@@ -82,7 +82,10 @@ The old `YAFE.unitypackage` export from 2023 is no longer in the repository. It 
 - no tracked file is larger than 10 MB;
 - every asset has its `.meta` file, and no `.meta` file is orphan or shares a GUID;
 - the WebGL JavaScript plugins (`.jslib`) and the WebGL template scripts parse;
-- the web app manifest is complete and its icons exist.
+- the web app manifest is complete and its icons exist;
+- every compiled library and font is in [THIRD_PARTY.md](THIRD_PARTY.md) with its SHA-256.
+
+It also runs `Scripts/test_scripts.py`, the tests of the two scripts.
 
 A Unity Personal license only works on the machine that activated it. The Unity steps therefore run locally with `Scripts/release-webgl.sh`:
 
@@ -91,6 +94,8 @@ A Unity Personal license only works on the machine that activated it. The Unity 
 3. Check the build scenes for missing scripts.
 4. Build WebGL.
 5. Publish the build to the `gh-pages` branch, then wait until GitHub Pages serves it.
+
+A release stops when `Assets`, `Packages` or `ProjectSettings` has a file that is not in git, because Unity would build it.
 
 ```bash
 Scripts/release-webgl.sh --no-deploy   # steps 1-4 on any branch
