@@ -36,28 +36,36 @@ namespace YAFE.UI.Toolkit {
 
         void BuildExport() {
             exportView = Tk.Pass("Tk Export View", "tk-export");
-            exportViewCap = Tk.Text(Loc.T("View"), "tk-elab");
+            // Image or video. The view choice is for both; the rest is in imageView and videoView.
+            exportKind = new TkSegmented("Tk Export Kinds", new[] { "Image", "Video" }, null, "Tk Export Kind");
+            exportKind.Changed += i => { exportVideo = i == 1; SyncExport(); };
+            exportView.Add(exportKind);
+            exportViewCap = Tk.Text(Loc.T("View"), "tk-elab", "tk-elab-gap");
             exportView.Add(exportViewCap);
             exportViews = new TkSegmented("Tk Export Views", new[] { "Mandelbrot", "Julia" }, null, "Tk Export View");
             exportViews.Changed += i => { exportJulia = i == 1; exportViewChosen = true; SyncExport(); };
             exportView.Add(exportViews);
-            exportView.Add(Tk.Text(Loc.T("Size"), "tk-elab", "tk-elab-gap"));
+            imageView = Tk.Pass("Tk Image View", "tk-export");
+            exportView.Add(imageView);
+            imageView.Add(Tk.Text(Loc.T("Size"), "tk-elab", "tk-elab-gap"));
             exportSizes = Tk.Pass("Tk Export Sizes");
-            exportView.Add(exportSizes);
+            imageView.Add(exportSizes);
             exportFormatCap = Tk.Text(Loc.T("Format"), "tk-elab", "tk-elab-gap");
-            exportView.Add(exportFormatCap);
+            imageView.Add(exportFormatCap);
             exportFormats = new TkSegmented("Tk Export Formats", new[] { "PNG", "JPG" }, null, "Tk Export Format");
             exportFormats.Changed += PickFormat;
-            exportView.Add(exportFormats);
+            imageView.Add(exportFormats);
             exportGo = Tk.Button("Tk Export Go", "Export", () => { var d = ExportButton(); if (d != null && ExportReady(false)) d.click?.Invoke(); }, true,
                 () => { var d = ExportButton(); if (d != null && ExportReady(true)) d.pointerDown?.Invoke(); });
             exportGo.Insert(0, ToolkitIcons.Icon("export", "tk-s20"));
             exportGo.AddToClassList("tk-btn-wide");
             exportGo.AddToClassList("tk-btn-go");
             exportGoLabel = exportGo.Q<Label>();
-            exportView.Add(exportGo);
+            imageView.Add(exportGo);
             exportNote = Tk.Text("", "tk-enote");
-            exportView.Add(exportNote);
+            imageView.Add(exportNote);
+            BuildVideo();
+            exportView.Add(videoView);
             exportScroll = new ScrollView(ScrollViewMode.Vertical) { name = "Tk Export Scroll" };
             exportScroll.AddToClassList("tk-scroll");
             exportScroll.verticalScrollerVisibility = ScrollerVisibility.Hidden;
@@ -279,6 +287,7 @@ namespace YAFE.UI.Toolkit {
             exportGo.EnableInClassList("tk-disabled", ExportPipeline.Busy || ExportButton() == null);
             string note = Loc.T(sel.IsScreen ? "Saves the image as it is on the screen." : "Drawn in tiles. You can keep exploring while it runs.");
             if (exportNote.text != note) exportNote.text = note;
+            SyncVideo();
         }
     }
 }

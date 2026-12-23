@@ -260,7 +260,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 Bounds(shell, "Tk Export Go");
                 Bounds(shell, "Tk Close");
                 var title = Shown(shell, "Tk Sheet").Q<Label>(className: "tk-ttl");
-                Assert.AreEqual("Export image", title.text);
+                Assert.AreEqual("Export", title.text);
                 Command(shell, "export size screen");
                 yield return Frames(3);
                 Assert.AreEqual("Export PNG", Shown(shell, "Tk Export Go").Q<Label>().text);
