@@ -24,18 +24,18 @@ namespace YAFE.GPU.PlayModeTests {
         public void SetUp() {
             YAFE.UI.YafePrefs.DeleteAll();
             AppScene.SkipWelcome();
-            savedUnits = ViewCacheBudget.Shared.UnitsPerFrame;
-            savedAdaptive = ViewCacheBudget.Shared.Adaptive;
+            savedUnits = ViewCacheBudget.PageUnits;
+            savedAdaptive = ViewCacheBudget.PageLearns;
             // The frame times of a test run say nothing about the GPU: the tests set the budget.
-            ViewCacheBudget.Shared.Adaptive = false;
-            ViewCacheBudget.Shared.UnitsPerFrame = ViewCacheBudget.MaxUnits;
+            ViewCacheBudget.PageLearns = false;
+            ViewCacheBudget.PageUnits = ViewCacheBudget.MaxUnits;
             UseViewCache(true);
         }
 
         [TearDown]
         public void TearDown() {
-            ViewCacheBudget.Shared.UnitsPerFrame = savedUnits;
-            ViewCacheBudget.Shared.Adaptive = savedAdaptive;
+            ViewCacheBudget.PageUnits = savedUnits;
+            ViewCacheBudget.PageLearns = savedAdaptive;
             UseViewCache(true);
             YAFE.UI.YafePrefs.DeleteAll();
         }
@@ -272,7 +272,7 @@ namespace YAFE.GPU.PlayModeTests {
             ViewCache cache = Cache(fractal);
             var settings = Get<Fractal2DSettings>(fractal, "Settings");
             // A budget of 1/8 of the picture for one frame: this view is costly now.
-            ViewCacheBudget.Shared.UnitsPerFrame = ViewCacheBudget.Units((double)cache.Width * cache.Height, settings) / 8.0;
+            cache.Budget.UnitsPerFrame = ViewCacheBudget.Units((double)cache.Width * cache.Height, settings) / 8.0;
 
             int previews = cache.PreviewDraws, strips = cache.StripDraws, full = cache.FullDraws;
             Call(camera, "SetPosition", 0.2, 0.05);

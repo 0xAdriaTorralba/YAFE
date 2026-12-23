@@ -37,8 +37,8 @@ namespace YAFE.GPU {
         static readonly int PaletteOffset = Shader.PropertyToID("_PaletteOffset");
         static readonly int CycleSpeed = Shader.PropertyToID("_CycleSpeed");
 
-        /// The budget of the draws. All the views of the page share one.
-        public ViewCacheBudget Budget = ViewCacheBudget.Shared;
+        /// The budget of the draws of this view.
+        public ViewCacheBudget Budget = ViewCacheBudget.ForAView();
 
         public Phase State { get; private set; }
         public bool Complete { get { return State == Phase.Complete; } }
@@ -171,7 +171,7 @@ namespace YAFE.GPU {
 
         void DrawChange(Material fractal, Fractal2DSettings settings) {
             double units = ViewCacheBudget.Units((double)Width * Height, settings);
-            double share = Budget.Share();
+            double share = Budget.UnitsPerFrame;
             int w = Width, h = Height;
             if (share < units) {
                 float s = Mathf.Max(SmallestScale, Mathf.Sqrt((float)(share / units)));
@@ -212,7 +212,7 @@ namespace YAFE.GPU {
 
         void DrawStrip(Material fractal, Fractal2DSettings settings) {
             double rowUnits = ViewCacheBudget.Units(Width, settings);
-            int rows = (int)Math.Max(1.0, Math.Min(rowsLeft, Math.Floor(Budget.Share() / rowUnits)));
+            int rows = (int)Math.Max(1.0, Math.Min(rowsLeft, Math.Floor(Budget.UnitsPerFrame / rowUnits)));
             int top = rowsLeft, bottom = rowsLeft - rows;
             // The rectangle and the texture coordinates of the draw of the whole picture, cut to the rows of
             // the strip. A smaller rectangle with its own texture coordinates gives values that differ in the

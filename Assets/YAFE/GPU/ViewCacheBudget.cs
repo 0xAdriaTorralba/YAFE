@@ -2,11 +2,16 @@ using System;
 
 namespace YAFE.GPU {
 
-    /// How much the view caches of the page may draw in one frame (docs/deep-zoom/DESIGN.md, section 14).
+    /// How much one view cache may draw in one frame (docs/deep-zoom/DESIGN.md, section 14).
     /// The unit is one iteration of one pixel; an iteration of a deep view counts as 4 (the cost model of the
-    /// export tiles, ExportGeometry.GpuTileSize). The budget learns from the frame times: it gets smaller at once
-    /// when a frame with a draw is much longer than a frame without one, and it grows step by step while it
-    /// limits a draw and the frames are fast.
+    /// export tiles, ExportGeometry.GpuTileSize). The budget learns from the frame times: it gets smaller when a
+    /// frame with a draw is much longer than a frame without one, and it grows step by step while it limits a
+    /// draw and the frames are fast.
+    /// The frame times answer late: the page gets some frames ahead of the GPU, so a draw that is too large makes
+    /// a later frame long, and the frames after it too, until the GPU has done its queue. So the budget waits
+    /// after a cut, and it grows slowly near the value that was too large.
+    /// Each view has its own budget: the cost of a unit is not the same in two views (a pixel can leave after a
+    /// few iterations, or use all of them).
     public sealed class ViewCacheBudget {
 
         public const double StartUnits = 2e9;
@@ -16,36 +21,56 @@ namespace YAFE.GPU {
         /// The frame time that the budget aims for while a costly view changes.
         public const double TargetSeconds = 1.0 / 30.0;
 
-        /// The budget grows by this factor for each fast frame while it limits a draw.
+        /// The budget grows by this factor for each fast frame while it limits a draw...
         public const double Growth = 1.25;
+
+        /// ...and by this factor above NearTooLarge x the budget of the last cut.
+        public const double SlowGrowth = 1.04;
+        public const double NearTooLarge = 0.6;
 
         /// One slow frame makes the budget not smaller than this part of the units of that frame.
         public const double LargestCut = 0.25;
+
+        /// The frames after a cut that are not samples: they show the draws of before the cut.
+        public const int FramesAfterACut = 3;
+
+        /// A frame without a draw is a sample of the base time only after this many of them, for the same reason.
+        public const int QuietFrames = 3;
 
         /// A frame without a draw that is longer than this does not change the base time (a page in the
         /// background, a pause, the start).
         public const double LongestBaseSeconds = 1.0;
 
-        /// The budget of the page: all its views share it. Without a display (batch mode: the tests) the frame
+        /// The values of the budget of a new view of the page. Without a display (batch mode: the tests) the frame
         /// time says nothing about the GPU, so the budget does not learn there.
-        public static readonly ViewCacheBudget Shared = new ViewCacheBudget { Adaptive = !UnityEngine.Application.isBatchMode };
+        public static double PageUnits = StartUnits;
+        public static bool PageLearns = !UnityEngine.Application.isBatchMode;
 
-        /// Units that all views together may draw in one frame.
+        public static ViewCacheBudget ForAView() {
+            return new ViewCacheBudget { UnitsPerFrame = PageUnits, Adaptive = PageLearns };
+        }
+
+        /// Units that the view may draw in one frame.
         public double UnitsPerFrame = StartUnits;
 
         /// False: the frame times do not change UnitsPerFrame.
         public bool Adaptive = true;
 
-        /// The time of a frame without a fractal draw (learnt).
+        /// The time of a frame without a draw of this view (learnt).
         public double BaseSeconds { get; private set; }
+
+        /// The units that were too many at the last cut. Infinity: no cut yet.
+        public double TooLarge { get; private set; }
 
         int frame = int.MinValue;
         double unitsThisFrame;
         bool limitedThisFrame;
-        int drawersThisFrame, drawersLastFrame;
+        int wait;           // frames that are not samples
+        int quiet;          // frames without a draw, one after the other
 
         public ViewCacheBudget() {
             BaseSeconds = 1.0 / 60.0;
+            TooLarge = double.PositiveInfinity;
         }
 
         /// The cost of a number of pixels of a view.
@@ -53,50 +78,50 @@ namespace YAFE.GPU {
             return pixels * Math.Max(1, s.iterations) * (FractalShaderSetup.UsesDeepZoom(s) ? 4.0 : 1.0);
         }
 
-        /// Each view calls this at the start of its step. The first call of a frame closes the frame before:
-        /// lastFrameSeconds is the time of that frame (Time.unscaledDeltaTime), and it is the result of the
-        /// draws that the views reported in it.
+        /// The view calls this at the start of its step. lastFrameSeconds is the time of the frame before
+        /// (Time.unscaledDeltaTime). A second call in the same frame changes nothing.
         public void BeginFrame(int frameIndex, double lastFrameSeconds) {
             if (frameIndex == frame) return;
             if (Adaptive && frameIndex == frame + 1 && lastFrameSeconds > 0.0) {
                 Learn(unitsThisFrame, limitedThisFrame, lastFrameSeconds);
             }
-            drawersLastFrame = drawersThisFrame;
             frame = frameIndex;
             unitsThisFrame = 0.0;
             limitedThisFrame = false;
-            drawersThisFrame = 0;
         }
 
-        /// The units that one view may draw in this frame: the budget, divided by the number of views that drew
-        /// in the last frame.
-        public double Share() {
-            return UnitsPerFrame / Math.Max(1, drawersLastFrame);
-        }
-
-        /// A view drew this many units in this frame. limited: it drew less than it wanted, because of Share.
+        /// The view drew this many units in this frame. limited: it drew less than it wanted, because of the budget.
         public void Drew(double units, bool limited) {
             unitsThisFrame += units;
             limitedThisFrame |= limited;
-            drawersThisFrame++;
         }
 
         void Learn(double units, bool limited, double seconds) {
+            bool waits = wait > 0;
+            if (waits) wait--;
             if (units <= 0.0) {
-                // A frame without a fractal draw: the time of the rest of the page. It follows a shorter time
-                // quickly and a longer time slowly, so one long frame does not change it much.
-                if (seconds <= LongestBaseSeconds) BaseSeconds += (seconds - BaseSeconds) * (seconds < BaseSeconds ? 0.5 : 0.1);
+                // A frame without a draw: the time of the rest of the page. It follows a shorter time quickly and a
+                // longer time slowly, so one long frame does not change it much.
+                quiet++;
+                if (quiet > QuietFrames && seconds <= LongestBaseSeconds) {
+                    BaseSeconds += (seconds - BaseSeconds) * (seconds < BaseSeconds ? 0.5 : 0.1);
+                }
                 return;
             }
+            quiet = 0;
+            if (waits) return;
             // The time that the draws may add to a frame. A page that is slower than the target without a draw
             // (a slow CPU) still gets half of its frame time: less resolution would not make it faster.
             double allowed = Math.Max(TargetSeconds - BaseSeconds, 0.5 * BaseSeconds);
             double extra = seconds - BaseSeconds;
             if (extra > 1.5 * allowed) {
+                TooLarge = Math.Min(UnitsPerFrame, units);
                 double fit = Math.Max(units * allowed / extra, LargestCut * units);
                 UnitsPerFrame = Math.Max(MinUnits, Math.Min(UnitsPerFrame, fit));
+                wait = FramesAfterACut;
             } else if (limited && extra < 0.6 * allowed) {
-                UnitsPerFrame = Math.Min(MaxUnits, UnitsPerFrame * Growth);
+                double growth = UnitsPerFrame * Growth <= NearTooLarge * TooLarge ? Growth : SlowGrowth;
+                UnitsPerFrame = Math.Min(MaxUnits, UnitsPerFrame * growth);
             }
         }
     }
