@@ -12,7 +12,8 @@
 #   5. Commit the build to the gh-pages branch and push it (GitHub Pages serves it).
 #
 # Usage:
-#   Scripts/release-webgl.sh               all steps; needs a clean tree on master
+#   Scripts/release-webgl.sh               all steps; needs a clean tree on master, also without untracked files
+#                                          in Assets, Packages and ProjectSettings
 #   Scripts/release-webgl.sh --no-deploy   steps 1-4 only, any branch, dirty tree allowed
 #   Scripts/release-webgl.sh --skip-tests  skip step 2 (use only for a re-deploy)
 #
@@ -30,7 +31,7 @@ for arg in "$@"; do
   case "$arg" in
     --no-deploy) DEPLOY=0 ;;
     --skip-tests) TESTS=0 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -47,6 +48,17 @@ mkdir -p "$OUT"
 step() { printf '\n== %s\n' "$*"; }
 die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
+# Unity builds the files that are in these folders, also the ones that git does not track or that .gitignore hides. With
+# such a file the site is not the commit that version.txt names. Unity itself skips names that start with ".", end with
+# "~" or end with ".tmp".
+no_untracked_inputs() {
+  local files
+  files="$(git ls-files --others -- Assets Packages ProjectSettings)"
+  files="$(grep -vE '(^|/)(\.[^/]*|[^/]*~)(/|$)|\.tmp$' <<<"$files" || true)"
+  [ -z "$files" ] || die "untracked files that Unity would build; commit them or move them away:
+$files"
+}
+
 [ -x "$UNITY" ] || die "Unity $VERSION not found at $UNITY (set UNITY=...)"
 if pgrep -f "Unity.app/Contents/MacOS/Unity.*-[pP]roject[pP]ath[ =]*$PROJECT" >/dev/null 2>&1; then
   die "the project is open in Unity; close the editor first"
@@ -56,6 +68,7 @@ if [ "$DEPLOY" = 1 ]; then
   BRANCH="$(git rev-parse --abbrev-ref HEAD)"
   [ "$BRANCH" = master ] || die "deploy only from master (current: $BRANCH); use --no-deploy for a test build"
   [ -z "$(git status --porcelain --untracked-files=no)" ] || die "the working tree has changes; commit them first"
+  no_untracked_inputs
   git fetch -q origin master gh-pages
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] || die "master is not the same as origin/master; push or pull first"
 fi
@@ -95,6 +108,7 @@ step "3/5 Missing-script check"
 echo "no missing scripts"
 
 step "4/5 WebGL build"
+[ "$DEPLOY" = 0 ] || no_untracked_inputs   # again: the tests run in this folder and can leave a file
 "$UNITY" -batchmode -quit -projectPath "$PROJECT" -buildTarget WebGL -executeMethod YAFE.Build.YAFEBuild.BuildWebGL \
   -yafeOut "$OUT/build" -logFile "$OUT/webgl.log" || die "WebGL build failed; see $OUT/webgl.log"
 SITE="$OUT/build/webgl"

@@ -29,8 +29,11 @@ jobs:
         with:
           node-version: 22
 
-      - name: Generated folders, file sizes, .meta pairs, GUIDs, JavaScript plugins
+      - name: Generated folders, file sizes, .meta pairs, GUIDs, JavaScript plugins, third-party binaries
         run: python3 -I Scripts/check_repo.py
+
+      - name: Tests of the scripts
+        run: python3 -I Scripts/test_scripts.py
 
       - name: Shell script syntax
         run: |

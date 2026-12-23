@@ -12,7 +12,9 @@ Checks:
   5. Every .jslib/.jspre plugin and every WebGL template .js file is valid JavaScript (needs node; skipped without it).
   6. Every web app manifest in a WebGL template is valid JSON, has the fields an installable app needs, and its
      icons exist.
+  7. Every compiled library and font is in THIRD_PARTY.md with its SHA-256, and every file of that list exists.
 """
+import hashlib
 import json
 import os
 import re
@@ -149,6 +151,40 @@ if problems:
     fail("web app manifest problems", problems)
 else:
     print(f"ok   {len(manifests)} web app manifests are complete")
+
+# 7. Third-party binaries. The first bytes decide, not the name: a macOS bundle has a library without an extension.
+BINARY_STARTS = (
+    b"MZ",                                                          # Windows and .NET libraries
+    b"\x7fELF",                                                     # Linux and Android libraries
+    b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe",    # macOS and iOS libraries, Java classes
+    b"!<arch>\n",                                                   # static libraries
+    b"PK\x03\x04",                                                  # .aar, .jar and other zip files
+    b"\x00asm",                                                     # WebAssembly
+    b"\x00\x01\x00\x00", b"OTTO", b"ttcf",                          # fonts
+)
+THIRD_PARTY = "THIRD_PARTY.md"
+binaries = {}
+for f in files:
+    if not os.path.isfile(f):
+        continue
+    with open(f, "rb") as handle:
+        data = handle.read(1024)
+        if data.startswith(BINARY_STARTS) and b"\0" in data:
+            handle.seek(0)
+            binaries[f] = hashlib.sha256(handle.read()).hexdigest()
+listed = {}
+if THIRD_PARTY in files and os.path.isfile(THIRD_PARTY):
+    with open(THIRD_PARTY, encoding="utf-8") as handle:
+        # A row: | `path` | ... | `sha-256` |
+        listed = dict(re.findall(r"^\| `([^`]+)` \|.*\| `([0-9a-f]{64})` \|\s*$", handle.read(), re.M))
+problems = [f"{f}: not in {THIRD_PARTY} (SHA-256 {binaries[f]})" for f in sorted(binaries) if f not in listed]
+problems += [f"{f}: the SHA-256 is {binaries[f]}, not the one in {THIRD_PARTY}" for f in sorted(binaries)
+             if f in listed and listed[f] != binaries[f]]
+problems += [f"{f}: in {THIRD_PARTY} but not a tracked binary" for f in sorted(listed) if f not in binaries]
+if problems:
+    fail("third-party binaries that do not match their list", problems)
+else:
+    print(f"ok   {len(binaries)} third-party binaries match {THIRD_PARTY}")
 
 print("RESULT " + ("FAIL" if failures else "PASS"))
 sys.exit(1 if failures else 0)
