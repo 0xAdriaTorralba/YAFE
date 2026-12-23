@@ -180,6 +180,7 @@ namespace YAFE.UI.Toolkit {
             exportButton.Add(ToolkitIcons.Icon("export", "tk-s20"));
             exportButton.pickingMode = PickingMode.Position;
             exportButton.tooltip = Loc.T("Export (hold or right-click for the options)");
+            Tk.SetPress(exportButton, () => { if (Panel == ShellPanel.Export) ClosePanel(); else QuickExport(); });   // X opens the options
             exportButton.RegisterCallback<PointerDownEvent>(ExportDown);
             exportButton.RegisterCallback<PointerUpEvent>(ExportUp);
             exportButton.RegisterCallback<PointerCaptureOutEvent>(_ => { exportPressed = false; exportButton.RemoveFromClassList("tk-pressed"); });

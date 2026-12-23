@@ -34,6 +34,8 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             savedPalettes = PlayerPrefs.HasKey(PaletteStore.PrefKey) ? PlayerPrefs.GetString(PaletteStore.PrefKey) : null;
             PlayerPrefs.DeleteKey(PaletteStore.PrefKey);
             YafePrefs.DeleteAll();
+            ShellTextSize.SimulatedSystem = 1f;
+            ShellTextSize.Choice = null;
             PlayerPrefs.SetInt(WelcomeKey, 1);   // the welcome has its own tests
             ViewLinkBridge.SetStartupHash(null);
             LogAssert.ignoreFailingMessages = true;
@@ -47,6 +49,8 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             SetStatic(ShellType(), "SimulatedScreenPt", null);
             SetStatic(ShellType(), "SimulatedInsets", null);
             SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedTouch", null);
+            ShellTextSize.SimulatedSystem = null;
+            ShellTextSize.Choice = null;
             YafePrefs.DeleteAll();
             ViewLinkBridge.SetStartupHash(null);
             SetStatic(AppType("YAFE.UI.BookmarkController"), "DirectoryOverride", null);

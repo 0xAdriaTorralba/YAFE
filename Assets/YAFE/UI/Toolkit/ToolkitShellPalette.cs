@@ -79,6 +79,7 @@ namespace YAFE.UI.Toolkit {
             paletteBar.RegisterCallback<PointerUpEvent>(BarUp);
             paletteScroll.Add(paletteBar);
             paletteLane = Tk.El("Tk Palette Stops", "tk-stops");
+            paletteLane.tooltip = Loc.T("Colour stops. Left and right: move. Up and down: another stop. Delete: remove.");
             paletteLane.RegisterCallback<PointerDownEvent>(LaneDown);
             paletteLane.RegisterCallback<PointerMoveEvent>(LaneMove);
             paletteLane.RegisterCallback<PointerUpEvent>(LaneUp);
@@ -491,7 +492,9 @@ namespace YAFE.UI.Toolkit {
 
         // Keys of the editor (pointer): Delete removes the stop, arrows move it, Page Up / Down select another one.
         void PaletteKeys() {
+            if (KeyboardFocus && focused != paletteLane) return;   // the keys are for the control with the focus
             if (UnityEngine.Input.GetKeyDown(KeyCode.Delete) || UnityEngine.Input.GetKeyDown(KeyCode.Backspace)) { Guard(() => paletteSession.DeleteStop()); return; }
+            if (KeyboardFocus) return;   // the arrows on the stops: FocusArrow
             bool shift = UnityEngine.Input.GetKey(KeyCode.LeftShift) || UnityEngine.Input.GetKey(KeyCode.RightShift);
             int step = shift ? PaletteGradient.Scale / 32 : PaletteGradient.Scale / 256;
             if (UnityEngine.Input.GetKeyDown(KeyCode.LeftArrow)) Guard(() => paletteSession.MoveSelected(paletteSession.SelectedStop.position - step));

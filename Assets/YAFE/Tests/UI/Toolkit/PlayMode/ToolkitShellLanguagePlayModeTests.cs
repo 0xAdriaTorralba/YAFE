@@ -8,6 +8,7 @@ using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
 using YAFE.Localization;
+using YAFE.UI.Toolkit;
 
 namespace YAFE.Tests.UI.Toolkit.PlayMode {
 
@@ -19,7 +20,8 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             public string name;
             public float w, h;
             public bool touch;
-            public TestScreen(string name, float w, float h, bool touch) { this.name = name; this.w = w; this.h = h; this.touch = touch; }
+            public int textSize;   // percent
+            public TestScreen(string name, float w, float h, bool touch, int textSize = 100) { this.name = name; this.w = w; this.h = h; this.touch = touch; this.textSize = textSize; }
         }
 
         static readonly TestScreen[] LanguageScreens = {
@@ -29,6 +31,8 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             new TestScreen("tablet portrait", 744f, 1133f, true),
             new TestScreen("tablet", 1180f, 820f, true),
             new TestScreen("desktop", 1280f, 800f, false),
+            new TestScreen("desktop, text 150 %", 1280f, 800f, false, 150),
+            new TestScreen("desktop, text 200 %", 1280f, 800f, false, 200),
         };
 
         static readonly string[] LanguagePanels = {
@@ -38,6 +42,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
 
         static void ResetLanguage() {
             PlayerPrefs.DeleteKey(Loc.PrefKey);
+            ShellTextSize.Choice = null;
             Loc.SimulatedSystem = Language.English;
             Loc.Pseudo = false;
             Loc.Reload();
@@ -79,9 +84,10 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 foreach (var screen in LanguageScreens) {
                     SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedTouch", (bool?)screen.touch);
                     SetStatic(ShellType(), "SimulatedScreenPt", (Vector2?)new Vector2(screen.w, screen.h));
+                    Command(shell, "textsize " + (screen.textSize == 100 ? "system" : screen.textSize.ToString()));
                     Command(shell, "sidebar 0");
                     yield return Frames(6);
-                    var rect = new Rect(0f, 0f, screen.w, screen.h);
+                    var rect = new Rect(0f, 0f, screen.w * 100f / screen.textSize, screen.h * 100f / screen.textSize);
                     foreach (string panel in LanguagePanels) {
                         yield return OpenPanel(shell, panel);
                         foreach (var l in ShownLabels(shell)) {

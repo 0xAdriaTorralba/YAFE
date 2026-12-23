@@ -29,7 +29,7 @@ namespace YAFE.UI {
         public static List<HelpSection> Sections(YafePage page, bool touch) {
             var list = new List<HelpSection>();
             if (touch) list.Add(Touch(page, true));
-            if (page != YafePage.Welcome) list.Add(Keys(page));
+            if (page != YafePage.Welcome) { list.Add(Keys(page)); list.Add(Focus(page)); }
             switch (page) {
                 case YafePage.Cpu2D:
                 case YafePage.Gpu2D:
@@ -38,7 +38,6 @@ namespace YAFE.UI {
                         ? new HelpSection("Keyboard")
                             .Row("P", "On the Julia set: show the orbit of the point under the pointer while held")
                             .Row("R", "Reset the view under the pointer")
-                            .Row("Tab", "Next input field (Left Shift + Tab: previous); Enter applies")
                         : GpuKeys());
                     break;
                 case YafePage.Gpu3D:
@@ -111,6 +110,16 @@ namespace YAFE.UI {
             }
             s.Note("The buttons on the screen do the same. Point at a button to see its name.");
             return s;
+        }
+
+        // Every action without the mouse (issue 25; ToolkitShellKeyboard.cs).
+        static HelpSection Focus(YafePage page) {
+            bool three = page == YafePage.Gpu3D;
+            return new HelpSection("Without the mouse")
+                .Row("Tab", "Next control or view, with a ring around it (Left Shift + Tab: previous)")
+                .Row("Enter", three ? "Press the control" : "Press the control. On the Mandelbrot set: the Julia constant c at the centre")
+                .Row("Arrows", three ? "On the view: turn around the fractal. On a slider: change it. In a group: the next choice" : "On a view: move it. On a slider: change it. In a group: the next choice")
+                .Row("+  −", three ? "On the view: closer or further away" : "On a view: zoom");
         }
 
         static HelpSection Touch(YafePage page, bool touch) {

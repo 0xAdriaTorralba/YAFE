@@ -34,9 +34,10 @@ namespace YAFE.UI.Toolkit {
         public ViewMode Mode { get; private set; } = ViewMode.Both;
         public bool SidebarOpen { get; private set; }
         public bool ChromeShown { get; private set; } = true;   // always true since the uGUI overlays are removed (task E)
-        public Vector2 ScreenPt { get; private set; }
+        public Vector2 ScreenPt { get; private set; }          // at the text size in use
+        public Vector2 FullPt { get; private set; }            // at 100 %
         public Rect SafePt { get; private set; }               // top-left origin, points
-        public float Scale { get; private set; } = 1f;         // pixels per point
+        public float Scale { get; private set; } = 1f;         // pixels per point (density x text size)
         public YafePage Page { get { var l = ResponsiveLayout.Instance; return l != null ? l.ActivePage : YafePage.Welcome; } }
         public bool OptionsBuilt { get { return options != null && options.Built; } }
         public int OptionRows { get { return options != null ? options.RowCount : 0; } }
@@ -145,6 +146,7 @@ namespace YAFE.UI.Toolkit {
             overlayLayer = root.Q("Tk Overlay");
             options = new OptionsView((anchor, choices, selected, pick, display) => OpenMenu(anchor, choices, selected, pick, null, null, display));
             BuildChrome();
+            BuildFocus();
         }
 
         // ---- language ----
@@ -224,6 +226,8 @@ namespace YAFE.UI.Toolkit {
             UpdateToast();
             PlaceIslands();   // the widths of the islands are known one frame after a layout
             UpdateViews(layout, rc);
+            UpdateFocus();
+            UpdateVoice();
         }
 
         // The app opens on the 2D GPU page (decision 4 of G1). On the first open it shows the Seahorse view and the
@@ -242,21 +246,24 @@ namespace YAFE.UI.Toolkit {
         }
 
         void UpdateMetrics(ResponsiveCanvas rc) {
-            float scale = ResponsiveMath.Density(ResponsiveCanvas.DeviceDpi());
-            if (!Mathf.Approximately(scale, settings.scale)) settings.scale = scale;
-            Scale = scale;
+            float density = ResponsiveMath.Density(ResponsiveCanvas.DeviceDpi());
             Vector2 px = rc.PixelSize;
             if (px.x < 1f || px.y < 1f) px = new Vector2(Screen.width, Screen.height);
+            FullPt = SimulatedScreenPt ?? px / density;
+            float text = ShellTextSize.Effective(FullPt.x, FullPt.y) / 100f;
+            float scale = density * text;
+            if (!Mathf.Approximately(scale, settings.scale)) settings.scale = scale;
+            Scale = scale;
             ScreenPt = px / scale;
             Rect safePx = rc.SafeAreaPixels;
             if (safePx.width < 1f || safePx.height < 1f) safePx = new Rect(0f, 0f, px.x, px.y);
             Rect safe = new Rect(safePx.xMin / scale, (px.y - safePx.yMax) / scale, safePx.width / scale, safePx.height / scale);
             if (SimulatedScreenPt.HasValue) {
                 // Tests: the shell lays out for this size; the root takes it, so right and bottom offsets follow.
-                ScreenPt = SimulatedScreenPt.Value;
+                ScreenPt = FullPt / text;
                 safe = new Rect(0f, 0f, ScreenPt.x, ScreenPt.y);
                 if (SimulatedInsets.HasValue) {
-                    Vector4 i = SimulatedInsets.Value;
+                    Vector4 i = SimulatedInsets.Value / text;
                     safe = Rect.MinMaxRect(i.z, i.x, ScreenPt.x - i.w, ScreenPt.y - i.y);
                 }
                 if (root != null && simulatedApplied != ScreenPt) {
@@ -270,7 +277,7 @@ namespace YAFE.UI.Toolkit {
                 root.style.width = StyleKeyword.Null; root.style.height = StyleKeyword.Null;
             }
             if (ToolkitSwitch.TryGetInsets(out float t, out float b, out float l, out float r)) {
-                safe = Rect.MinMaxRect(l, t, ScreenPt.x - r, ScreenPt.y - b);
+                safe = Rect.MinMaxRect(l / text, t / text, ScreenPt.x - r / text, ScreenPt.y - b / text);
             }
             SafePt = safe;
             Touch = HasTouch(rc);
@@ -393,6 +400,7 @@ namespace YAFE.UI.Toolkit {
         }
 
         void OnViewTapped() {
+            if (VoiceOn) { VoiceTapped(); return; }
             // A tap on the fractal (touch) shows or hides the controls; an open panel closes first.
             if (menuOpen) { CloseMenu(); return; }
             if (!Immersive && Panel != ShellPanel.None && ShellLayout.IsCompact(Class)) { ClosePanel(); return; }
@@ -473,7 +481,11 @@ namespace YAFE.UI.Toolkit {
         // ShellPointer.Probe: a control of the shell under the screen point (pixels, origin at the bottom left).
         bool OverShell(Vector2 px) {
             if (root == null || root.panel == null || !isActiveAndEnabled) return false;
-            Vector2 p = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(px.x, Screen.height - px.y));
+            return ControlAt(RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(px.x, Screen.height - px.y)));
+        }
+
+        // The same for a point of the panel.
+        bool ControlAt(Vector2 p) {
             var picked = root.panel.Pick(p);
             // The root and the full-screen layers let the pointer through to the views.
             return picked != null && picked != root && picked != chromeLayer && picked != panelLayer && picked != overlayLayer
@@ -483,6 +495,7 @@ namespace YAFE.UI.Toolkit {
         // ---- keys (pointer) ----
 
         void HandleKeys() {
+            if (FocusKeys()) return;   // Tab, and the keys of the control or view with the keyboard focus
             if (!UnityEngine.Input.anyKeyDown) return;
             // The bookmark dialog takes its keys through BookmarkController (Escape cancels, Return confirms).
             if (DialogOpen || (dialog != null && dialog.ClosedFrame == Time.frameCount)) return;
@@ -491,6 +504,7 @@ namespace YAFE.UI.Toolkit {
                 if (menuOpen) { CloseMenu(); return; }
                 if (Panel != ShellPanel.None) { ClosePanel(); return; }
                 if (Immersive) { SetImmersive(false); return; }
+                ClearFocus();
                 return;
             }
             if (TextFieldFocused()) return;
@@ -511,7 +525,8 @@ namespace YAFE.UI.Toolkit {
 
         // True while a text field of the shell has the keyboard focus: the keys of the pages
         // (R resets a view, W A S D and +/- move the GPU view, P draws orbits) must not act on the typed text.
-        public static bool Typing { get { return Instance != null && Instance.TextFieldFocused(); } }
+        // The same while a dialog is open, also when its buttons have the focus.
+        public static bool Typing { get { return Instance != null && (Instance.TextFieldFocused() || Instance.DialogOpen); } }
 
         bool TextFieldFocused() {
             var fc = root != null && root.panel != null ? root.panel.focusController : null;
@@ -572,6 +587,7 @@ namespace YAFE.UI.Toolkit {
                 layout.MarkDirty();
             }
             PlaceJuliaChip(mode, stage);
+            cellM = m; cellJ = j; cellStage = stage;   // for the focus ring
         }
 
         // The PiP frame (inside its 1 pt border), when it is on screen.
@@ -589,7 +605,8 @@ namespace YAFE.UI.Toolkit {
         // "mode Both|Mandelbrot|Julia", "swap", "sidebar 1", "page Cpu2D|Gpu2D|Gpu3D", "welcome 1|0",
         // "panel library Saved|Gallery|Palettes", "panel palette", "panel help", "export now", "export size screen|1080p|4k|8k",
         // "export view Mandelbrot|Julia", "menu more" (opens the more menu), "haptics on|off",
-        // "panel settings", "language ca|es|en|system".
+        // "panel settings", "language ca|es|en|system", "focus next|prev|press|left|right|up|down|clear",
+        // "textsize 100..200|system", "voice 1|0" (acts as if a screen reader is on), "voicedump".
         public void Command(string text) {
             var p = (text ?? "").Trim().Split(' ');
             string a = p.Length > 1 ? p[1] : "";
@@ -617,6 +634,10 @@ namespace YAFE.UI.Toolkit {
                 case "welcome": if (a == "1" || a == "on" || a == "true") OpenWelcome(); else CloseWelcome(false); break;   // 0: closed and seen
                 case "menu": if (a == "more" && moreButton != null && IsShown(moreButton)) OpenMoreMenu(moreButton); else CloseMenu(); break;
                 case "language": Loc.Choice = Loc.FromCode(a); break;   // "language system": no choice
+                case "focus": FocusCommand(a); break;
+                case "textsize": ShellTextSize.Choice = int.TryParse(a, out int percent) ? percent : (int?)null; break;   // "textsize system": no choice
+                case "voice": SimulateVoice(a == "1" || a == "on"); break;
+                case "voicedump": DumpVoice(); break;
                 case "haptics": SetHaptics(a == "1" || a == "on" || a == "true"); break;
                 default: Debug.LogWarning("[Toolkit] unknown command '" + text + "'"); return;
             }
@@ -626,10 +647,10 @@ namespace YAFE.UI.Toolkit {
         [Serializable]
         class StateDump {
             public string sizeClass, panel, tab, detent, mode, page, section, exportSize, exportView, exportFormat, palette, paletteStatus;
-            public string place, colormap, language, languageChoice;
+            public string place, colormap, language, languageChoice, focus;
             public bool touch, immersive, sidebar, chrome, optionsBuilt, dialog, exportBusy, paletteDirty, previewing;
             public bool hapticsOn, menuOpen;
-            public int rows, relayouts, libraryRows, paletteStops, paletteCount, exportSizes;
+            public int textSize, rows, relayouts, libraryRows, paletteStops, paletteCount, exportSizes;
             public int hapticSelection, hapticLight, hapticSuccess, hapticDropped;
             public float width, height, scale, sheetHeight;
             public float[] safe;
@@ -653,7 +674,7 @@ namespace YAFE.UI.Toolkit {
                 paletteCount = PaletteCount(Page), exportSizes = ExportSizeRowCount,
                 hapticSelection = ShellHaptics.Count(HapticKind.Selection), hapticLight = ShellHaptics.Count(HapticKind.ImpactLight),
                 hapticSuccess = ShellHaptics.Count(HapticKind.Success), hapticDropped = ShellHaptics.Dropped,
-                hapticsOn = ShellHaptics.Enabled, menuOpen = menuOpen
+                hapticsOn = ShellHaptics.Enabled, menuOpen = menuOpen, focus = FocusName, textSize = Mathf.RoundToInt(100f * FullPt.x / Mathf.Max(1f, ScreenPt.x))
             };
             Debug.Log("[Toolkit] state " + JsonUtility.ToJson(d));
         }

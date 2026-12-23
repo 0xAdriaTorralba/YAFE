@@ -29,6 +29,7 @@ Find the Final Degree Project memory [here](http://diposit.ub.edu/dspace/handle/
 - **Share a view:** the address bar always holds a link to the current view. "Copy link to this view" copies it, or opens the share sheet on a phone.
 - **Bookmarks:** save views with a picture, then rename, delete or open them. A gallery of famous places opens in one tap.
 - **Languages:** English, Catalan and Spanish. The app follows the language of the device; Settings has the choice ([how it works](docs/design/LANGUAGES.md)).
+- **Accessibility:** all actions with the keyboard, a visible focus, texts with 4.5:1 or more, and a text size setting ([what is covered](docs/design/ACCESSIBILITY.md)).
 - **Palette editor:** make your own colour gradients. They apply on the CPU and the GPU pages. Import and export JSON, Fractint `.map` and Ultra Fractal gradients.
 - **Export images:** Screen, 1080p, 4K and 8K (16K on desktop), rendered in tiles. PNG or JPG.
 

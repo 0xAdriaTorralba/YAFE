@@ -15,6 +15,8 @@ namespace YAFE.Input {
         bool LiveUpdates { get; }
         bool IsMandelbrot { get; }
         void PickJuliaSeed(double re, double im);
+        // The start view of this fractal (the R key over the view).
+        void Reset();
         // Window drawn on screen now (GPU views trail the target window while smooth movement runs).
         ViewWindow GetDisplayedWindow();
         // Keeps a window inside the zoom and pan limits of the view.
@@ -45,6 +47,7 @@ namespace YAFE.Input {
         public bool LiveUpdates { get { return false; } }
         public bool IsMandelbrot { get { return fractal is MandelbrotCPU; } }
         public void PickJuliaSeed(double re, double im) { controller.SelectJuliaSeed(re, im); }
+        public void Reset() { if (IsMandelbrot) controller.ResetMandelbrot(); else controller.ResetJulia(); }
         public ViewWindow GetDisplayedWindow() { return GetWindow(); }
         // Same limits as InterfaceController.SetViewWindow.
         public ViewWindow ClampWindow(ViewWindow w) { return GestureMath.ClampWindow(w, 4e-13, 2.0, 2.0); }
@@ -92,6 +95,10 @@ namespace YAFE.Input {
         // that is drawn under the finger (same read-out as FractalGPU.GetViewPortY).
         public void PickJuliaSeed(double re, double im) {
             if (controller != null) controller.SelectJuliaSeed(re, YAFE.GPU.FractalShaderSetup.ImaginaryFromView(fractal.Settings, im));
+        }
+        public void Reset() {
+            if (controller == null) return;
+            if (IsMandelbrot) controller.RestartFractalMandelbrot(); else controller.RestartFractalJulia();
         }
         public ViewWindow GetDisplayedWindow() {
             double h = 0.5 * camera.GetDisplayedZoom();
@@ -689,6 +696,8 @@ namespace YAFE.Input {
             if (target != null && !target.IsMandelbrot && YAFE.UI.OrbitTool.WhileTouching) Orbit.SetStartAtScreen(screen);
         }
         public bool HasTarget { get { return target != null; } }
+        // The view as the keyboard route of the shell uses it (ToolkitShellKeyboard).
+        public IFractalViewTarget Target { get { return target; } }
 
         // The window that the view shows now: the window of the preview layers while a CPU gesture runs, else the
         // window on screen.

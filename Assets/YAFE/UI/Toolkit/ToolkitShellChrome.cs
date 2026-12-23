@@ -134,6 +134,8 @@ namespace YAFE.UI.Toolkit {
             grabHit.RegisterCallback<PointerMoveEvent>(DragMove);
             grabHit.RegisterCallback<PointerUpEvent>(DragUp);
             grabHit.RegisterCallback<PointerCaptureOutEvent>(_ => { if (sheetDragging) FinishDrag(); });
+            Tk.SetPress(grabHit, () => SetDetent(SheetDetent == Detent.Large ? Detent.Medium : Detent.Large));
+            grabHit.tooltip = Loc.T("Height of the panel");
             grab.Add(grabHit);
             sheet.Add(grab);
             sheetHead = Tk.Pass("Head", "tk-shead");
@@ -360,7 +362,10 @@ namespace YAFE.UI.Toolkit {
             return true;
         }
 
+        float menuClosedAt = -10f;
+
         void CloseMenu() {
+            if (menuOpen) menuClosedAt = Time.unscaledTime;
             if (scrim != null) scrim.RemoveFromHierarchy();
             if (menu != null) menu.RemoveFromHierarchy();
             scrim = menu = null;
@@ -718,6 +723,12 @@ namespace YAFE.UI.Toolkit {
 
         // ---- read-outs ----
 
+        // The read-out without the parts that change all the time (frames per second, samples): a screen reader starts to
+        // read again each time that a value changes.
+        string readoutVoice = "";
+
+        static string JoinVoice(params string[] parts) { return Plain(string.Join(", ", Array.FindAll(parts, s => !string.IsNullOrEmpty(s)))); }
+
         void UpdateReadout(ResponsiveLayout layout) {
             var page = layout.ActivePage;
             if (page == YafePage.Welcome) return;
@@ -731,6 +742,7 @@ namespace YAFE.UI.Toolkit {
             if (page == YafePage.Gpu3D) {
                 string type = OptionText("dropdown:Type Dropdown");
                 SetReadout(new[] { type, fpsText }, new[] { type, fpsText });
+                readoutVoice = JoinVoice(type);
                 return;
             }
             var s = ViewLinkController.Read();
@@ -741,6 +753,7 @@ namespace YAFE.UI.Toolkit {
             string it = s.iterations.HasValue ? s.iterations.Value.ToString(CultureInfo.InvariantCulture) + " " + Loc.T("it") : "";
             string centre = cx.HasValue && cy.HasValue ? Complex(cx.Value, cy.Value, 6) : "";
             string zoomFull = zoom.Length > 0 ? "<color=" + Dim + ">" + Loc.T("zoom") + "</color> " + zoom : "";
+            readoutVoice = JoinVoice(centre, zoomFull, it);
             if (page == YafePage.Cpu2D) {
                 string algorithm = OptionText("dropdown:Rendering Algorithm Dropdown");
                 string state = CpuState(root3, julia);

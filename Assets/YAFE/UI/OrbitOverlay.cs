@@ -89,6 +89,9 @@ namespace YAFE.UI {
             }
         }
 
+        // Enter held on a Julia view with the keyboard focus: the orbit of the centre shows as long as the key is down
+        // (ToolkitShellKeyboard sets it each frame).
+        public static bool ViewKeyHeld;
     }
 
     // Draws the orbit of a point of a Julia view on top of the view: z0, its images under the map of the view and the
@@ -208,6 +211,13 @@ namespace YAFE.UI {
             pointerFrame = Time.frameCount;
         }
 
+        // The keyboard: z0 at the centre of the view.
+        public void SetStartAtCentre() {
+            if (gesture == null) return;
+            var w = gesture.ShownWindow;
+            SetStart(w.CentreX, FlipsImaginary() ? -w.CentreY : w.CentreY);
+        }
+
         public void SetStart(double re, double im) {
             if (double.IsNaN(re) || double.IsNaN(im) || double.IsInfinity(re) || double.IsInfinity(im)) return;
             startRe = re;
@@ -246,7 +256,7 @@ namespace YAFE.UI {
             if (gesture != null && gesture.HasTarget && !gesture.IsMandelbrotView && !gesture.IsCollapsed
                 && gesture.isActiveAndEnabled) {
                 show = OrbitTool.Always || (OrbitTool.WhileTouching && gesture.IsPressed)
-                       || (KeyShows && pointerFrame >= Time.frameCount - 1);
+                       || OrbitTool.ViewKeyHeld || (KeyShows && pointerFrame >= Time.frameCount - 1);
             }
             if (show && !hasStart) {
                 // First use (touch, or the switch turned on without a pointer over the view): the centre of the view.
