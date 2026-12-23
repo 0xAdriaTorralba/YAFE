@@ -186,9 +186,12 @@ and the delta loses its digits. The shader finds that condition and corrects it 
   point.
 - The CPU page is not changed. The Julia view and the fractals without the perturbation path have the same
   camera code, so their camera also keeps an origin below a width of 1e-9. They draw the centre rounded to a
-  `double`, their link has that `double`, and their smallest view is the one of before (1e-13).
-  Since section 15 the Julia view of the Mandelbrot family has the perturbation path, the digits in its link
-  and the smallest view of 1e-32.
+  `double`, and their smallest view is the one of before (1e-13). The link of the Julia view had that
+  `double`. (Correction of 2026-12-23: this point said the same of all these links. The link of the
+  Mandelbrot view has the digits of the camera origin for each family: `ViewLinkController.ReadGpuViews`
+  writes them when the camera has an origin.)
+  Since section 15 the Julia view of the Mandelbrot family has the perturbation path and the smallest view
+  of 1e-32, and the link of the Julia view has the digits too.
 - The iteration limit of the page is in section 13.
 - Tests: `GestureMathOriginTests`, `ViewLinkDeepTests` (EditMode), and `DeepViewPlayModeTests`, which opens
   a link with 45 digits at 1e-30 on the page, reads the link of the page, moves the view with the gesture
@@ -797,6 +800,8 @@ The smallest width of the Julia view is 1e-32 when the settings allow the path, 
 - A link writes `jx` and `jy` of a deep Julia view of the GPU page with the rules of `mx` and `my` (section
   8), and the decoder reads them with all their digits by the same rule: only when the text has more than 17
   significant digits. `cr` and `ci` do not change. The smallest `jz` of the GPU page is 1e-32.
+  As for `mx` and `my`, the page writes the digits when the camera of the view has an origin (a width below
+  1e-9), for each family. A Julia view without the perturbation path draws its centre rounded to a `double`.
 - A link of before has 17 significant digits at most in `jx` and `jy` and a `jz` of 1e-13 or more. With a
   `jz` of 4e-13 or more it decodes to the same values as before. One difference, found when the code was
   written: the decoder made a `jz` below 4e-13 (the limit of the CPU page) into 4e-13, also for the GPU page,
@@ -909,8 +914,10 @@ What this bar does not cover:
 - The limits of the Mandelbrot bar hold here too: the editor on the development Mac, radii up to 32, images
   up to 1024 pixels, the screen path, and a reference point away from the view centre (Unity tests at 64 x 64
   pixels do the last two).
-- Widths from 1e-9 to 1e-15. The model passes the three points at 9.9e-10, 1e-10 and 1e-12 (64 x 64 pixels);
-  a Unity test draws one of them.
+- Widths from 1e-9 to 1e-15. The model passes the three points at 9.9e-10, 1e-10 and 1e-12 (64 x 64 pixels).
+  On the GPU there is one Unity test for this range, and it has no reference: it draws the dendrite point at
+  a view size of 5e-10 with the perturbation path and with the double-single path (64 x 64 pixels), and 98 %
+  or more of the pixels must have the same count.
 - A fold below a width of 1e-20 (limit 1).
 - Seeds other than these three, and view centres away from the set.
 - Views that need more than about 3100 iterations.
@@ -948,3 +955,88 @@ that the method and its numbers are right before the shader exists. The acceptan
 
 One pull request, in this order: this section with the scripts; the two orbits and the shader block; the
 page (smallest width, links); the tests with their stored references; the results in this document.
+
+### Results
+
+Measured in the Unity editor 6000.7.0f1 in batch mode on the development Mac (Apple M1 Max, Metal). The shader
+files of the measurement are those of the pull request (blobs: `Escape2D.shader` 6f6fba0, `YAFE2DCommon.cginc`
+7d73771, `YAFEDoubleSingle.cginc` 88f29ba, the last one as on master).
+
+The bar. `Scripts/deepzoom/bar.py compare <references> <images> julia` on the images that
+`DeepZoomBarImages.WriteTheImagesOfTheJuliaBar` writes (512 x 512 pixels; the tiled view 1024 x 1024 in 4
+tiles). All 26 images pass.
+
+| Views | 1a % (no mark) | 1a % (all) | 1b % | 2 (pixels) | 3 % |
+|---|---|---|---|---|---|
+| rabbit 1e-15, 1e-20, 1e-30 and tiled | 100.000 | 100.000 | 100.000 | 0 | 0 |
+| dendrite 1e-15, 1e-20, 1e-30 | 100.000 | 100.000 | (no such pixels) | 0 | 0 |
+| dust 1e-15, 1e-20, 1e-30 | 100.000 | 99.280 to 99.340 | (no such pixels) | 3 or 4 | 0 |
+| dust 1e-32 | 100.000 | 99.819 and 99.823 | (no such pixels) | 2 | 0 |
+| fold 1e-15, 1e-20 | 100.000 | 100.000 | (no such pixels) | 0 | 0 |
+
+- No pixel without a mark has another count than the reference, in each of the 26 images (counted). So
+  "100.000" in the column without marks is not a rounded number.
+- All the pixels with another count are marked pixels of the dust views: 1731 to 1888 of the 3344 to 3427
+  marked pixels of an image from 1e-15 to 1e-30, and 464 and 475 of the 828 and 836 at 1e-32. About half of
+  the marked pixels have the count of the reference.
+- The interior of the rabbit (181 714 to 182 921 pixels of an image; 731 718 in the tiled view) has no pixel
+  that escapes on the GPU.
+- The model and the GPU. The model gave 99.326 % to 99.340 % and 99.828 % to 99.829 % for the dust in the
+  column with all pixels, and the same largest groups (3 or 4 pixels, and 2).
+- One pair of orbits for each image, also for the 4 tiles: 1690 values for the rabbit (1001 and 689), 724 for
+  the dendrite, 1335 for the dust, 618 for the fold. Their calculation and upload: 0.4 ms to 1.2 ms (one
+  time 2.0 ms).
+- The widths that local issue 46 names (1e-20 and 1e-30) and the three kinds of seed are in this table. The
+  bar compares each pixel with the count of the reference program.
+
+The 22 images of section 9 again, with the shader of this work: all pass, and each number of the table of
+section 12 is the same as before (measure 1a 99.913 % to 99.939 % for point 2 and 100.000 % for the others,
+largest group 2 pixels or less). The view of section 13 (`valley_1e-30`): 99.444 % and 99.434 %, largest group
+3 pixels, as before.
+
+Frame time of the normal zoom (section 10). 1024 x 1024, median of 30 draws, 7 rounds with the shader of
+master 8b801ff ("before", a copy with its include files) and the shader of this work ("after") in turn. The
+number of a view is the median of its 7 medians.
+
+| View | Before (ms) | After (ms) | After / before | Bar |
+|---|---|---|---|---|
+| whole set (`float`, 500 iterations) | 1.155 | 1.168 | 1.011 | <= 1.10 |
+| Seahorse Valley 1e-2 (`float`) | 1.891 | 1.951 | 1.032 | <= 1.10 |
+| Seahorse Valley 1e-6 (double-single) | 23.135 | 22.139 | 0.957 | <= 1.10 |
+| Julia set, dust seed, 1e-6 (double-single) | 15.597 | 15.314 | 0.982 | <= 1.10 |
+
+- Other programs used the Mac during this measurement: the 7 medians of the whole set go from 1.08 ms to
+  1.85 ms (after) and from 1.09 ms to 1.44 ms (before). The smallest time of one draw in the 7 rounds, after
+  and before: 0.895 and 0.893 ms, 1.612 and 1.616 ms, 20.2 and 20.3 ms, 13.5 and 13.6 ms.
+- The `float` and double-single variants have the same loop source as before. The new block is in the
+  variant with `_PERTURB` and `_JULIA` only. The include file of all variants declares one more uniform
+  (`_RefStart`), and only the new block reads it.
+
+Frame time of the deep Julia views (no bar). 1024 x 1024, median of 30 draws, two rounds.
+
+| View | N | Frame (ms) |
+|---|---|---|
+| rabbit 1e-30 | 1000 | 47 to 50 |
+| dendrite 1e-30 | 500 | 11 to 12 |
+| dust 1e-15 | 5000 | 45 to 47 |
+| dust 1e-30 | 5000 | 72 to 73 |
+
+- The deep views of the Mandelbrot set in the same run: 2.6 to 3.2 ms (point 1, 1e-10), 25 to 27 ms (point 1,
+  1e-30, N = 1000), 177 ms (point 2, 1e-30, N = 5000). Section 12 has 2.5 to 2.8, 24 to 25 and 182 to 190.
+- Reference orbit, calculation and upload: 0.49 ms for 1000 iterations, 4.7 ms for 10 000 (median of 7). A
+  Julia view has two orbits; the orbit of 0 is calculated again only for a new seed or a new N.
+
+The page. A PlayMode test opens the link of a dust view of 1e-20 (`jx` and `jy` with 45 digits). The view
+centre has the 45 digits, and the perturbation path draws the Julia view. The link of the page has the
+centre with an error of 1e-27 or less (the digits that a view of this size needs), and that link opens the
+same view and gives the same text again. The smallest width is 1e-32, a new seed gives the start view, and
+the Burning Ship stops at 1e-13. The picture that the test saves was read: the spiral of the dust, without
+blocks.
+
+Not checked:
+
+- A WebGL build with this path, and a browser. A deep view of the Mandelbrot set was drawn in a local WebGL
+  build (section 13), and the Julia block uses the same functions and the same texture. The first deep Julia
+  view in a browser is a thing to look at in the next WebGL build.
+- An iPhone or an iPad, and a GPU that is not Apple silicon.
+- The things in "What this bar does not cover".
