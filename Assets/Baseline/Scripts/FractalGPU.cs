@@ -22,6 +22,7 @@ public abstract class FractalGPU : Fractal
 
     // The picture of the view in a texture, and the material that shows it on the RawImage.
     private ViewCache cache;
+    private ViewCacheBudget budget;         // it stays while the view is hidden
     private Material showMaterial;
     private bool showsCache;
     private readonly Vector3[] corners = new Vector3[4];
@@ -71,6 +72,8 @@ public abstract class FractalGPU : Fractal
         }
         rp.tex2D = new Texture2D(rp.pwidth, rp.pheight);
         this.rp.finished = true;
+        budget = ViewCacheBudget.ForAView();
+        gameObject.AddComponent<FractalGPUFrame>().Fractal = this;
     }
 
     /// The export (ExportListener) reads the RenderTexture of an "Auxiliar Renderer" camera, which
@@ -131,11 +134,12 @@ public abstract class FractalGPU : Fractal
         this.rp.viewPortHeight = this.rp.ymax - this.rp.ymin;
     }
 
-    // After every Update of the frame (camera, gestures, options): the picture of the view for this frame.
-    void LateUpdate(){
+    // The picture of the view for this frame. FractalGPUFrame calls it after every Update (camera, gestures,
+    // options) and after the layout of the page, so the view has the rectangle that the canvas renders.
+    internal void DrawFrame(){
         if (UseViewCache && material != null && image != null && image.isActiveAndEnabled
             && PixelBox(out int width, out int height, out Rect uv)){
-            if (cache == null) cache = new ViewCache();
+            if (cache == null) cache = new ViewCache { Budget = budget };
             if (cache.Step(material, settings, width, height, uv, Time.unscaledTimeAsDouble, Time.frameCount,
                            Time.unscaledDeltaTime, Time.timeSinceLevelLoad)
                 && ShowCache()) return;

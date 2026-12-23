@@ -47,8 +47,36 @@ namespace YAFE.GPU {
         public static bool PageLearns = !UnityEngine.Application.isBatchMode;
 
         public static ViewCacheBudget ForAView() {
-            return new ViewCacheBudget { UnitsPerFrame = PageUnits, Adaptive = PageLearns };
+            return new ViewCacheBudget { UnitsPerFrame = PageUnits, Adaptive = PageLearns, Work = PageWork };
         }
+
+        /// The units that all the views of a page drew in the last two frames.
+        public sealed class FrameWork {
+            int frame = int.MinValue;
+            double units, unitsBefore;
+
+            internal void Add(int frameIndex, double drawn) {
+                if (frameIndex != frame) {
+                    unitsBefore = frameIndex == frame + 1 ? units : 0.0;
+                    units = 0.0;
+                    frame = frameIndex;
+                }
+                units += drawn;
+            }
+
+            internal double In(int frameIndex) {
+                return frameIndex == frame ? units : frameIndex == frame - 1 ? unitsBefore : 0.0;
+            }
+        }
+
+        static readonly FrameWork PageWork = new FrameWork();
+
+        /// The frames of this budget. The views of the page share one object.
+        public FrameWork Work = new FrameWork();
+
+        /// A view that drew less than this part of the units of all the views did not make the frame long: its
+        /// budget gets no cut for that frame, and it can grow.
+        public const double SmallPart = 0.1;
 
         /// Units that the view may draw in one frame.
         public double UnitsPerFrame = StartUnits;
@@ -83,7 +111,7 @@ namespace YAFE.GPU {
         public void BeginFrame(int frameIndex, double lastFrameSeconds) {
             if (frameIndex == frame) return;
             if (Adaptive && frameIndex == frame + 1 && lastFrameSeconds > 0.0) {
-                Learn(unitsThisFrame, limitedThisFrame, lastFrameSeconds);
+                Learn(unitsThisFrame, Work.In(frame), limitedThisFrame, lastFrameSeconds);
             }
             frame = frameIndex;
             unitsThisFrame = 0.0;
@@ -94,9 +122,10 @@ namespace YAFE.GPU {
         public void Drew(double units, bool limited) {
             unitsThisFrame += units;
             limitedThisFrame |= limited;
+            Work.Add(frame, units);
         }
 
-        void Learn(double units, bool limited, double seconds) {
+        void Learn(double units, double unitsOfAllViews, bool limited, double seconds) {
             bool waits = wait > 0;
             if (waits) wait--;
             if (units <= 0.0) {
@@ -109,6 +138,10 @@ namespace YAFE.GPU {
                 return;
             }
             quiet = 0;
+            if (units < SmallPart * unitsOfAllViews) {
+                if (limited) Grow();
+                return;
+            }
             if (waits) return;
             // The time that the draws may add to a frame. A page that is slower than the target without a draw
             // (a slow CPU) still gets half of its frame time: less resolution would not make it faster.
@@ -120,9 +153,13 @@ namespace YAFE.GPU {
                 UnitsPerFrame = Math.Max(MinUnits, Math.Min(UnitsPerFrame, fit));
                 wait = FramesAfterACut;
             } else if (limited && extra < 0.6 * allowed) {
-                double growth = UnitsPerFrame * Growth <= NearTooLarge * TooLarge ? Growth : SlowGrowth;
-                UnitsPerFrame = Math.Min(MaxUnits, UnitsPerFrame * growth);
+                Grow();
             }
+        }
+
+        void Grow() {
+            double growth = UnitsPerFrame * Growth <= NearTooLarge * TooLarge ? Growth : SlowGrowth;
+            UnitsPerFrame = Math.Min(MaxUnits, UnitsPerFrame * growth);
         }
     }
 }

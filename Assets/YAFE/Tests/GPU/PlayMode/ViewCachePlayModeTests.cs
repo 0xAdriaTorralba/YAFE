@@ -294,6 +294,67 @@ namespace YAFE.GPU.PlayModeTests {
             Assert.AreEqual(draws, cache.Draws, "at rest");
         }
 
+        // The layout of the page places the views late in the frame. The cache must draw after it: a view that
+        // appears or changes its size shows the cache with its new rectangle in the same frame.
+        // A test goes on before the LateUpdate of a frame, so it sees the views as the frame before rendered them.
+        [UnityTest]
+        public IEnumerator AChangeOfTheLayout_IsInThePictureOfTheSameFrame() {
+            GpuTestGuard.RequireGraphicsDevice();
+            yield return AppScene.Open(AppScene.Gpu2D);
+            Component mandel = Find("MandelbrotGPU"), julia = Find("JuliaGPU");
+            yield return Rest(mandel);
+            Component shell = Find("YAFE.UI.Toolkit.ToolkitShell");
+            ViewCacheBudget budget = Cache(mandel).Budget;
+            foreach (string mode in new[] { "Julia", "Mandelbrot", "Julia", "Mandelbrot" }) {
+                Vector2 before = ScreenSize(mandel) + 10000f * ScreenSize(julia);
+                Call(shell, "Command", "mode " + mode);
+                bool changed = false;
+                for (int frame = 1; frame <= 12; frame++) {
+                    yield return null;
+                    changed |= (ScreenSize(mandel) + 10000f * ScreenSize(julia) - before).magnitude > 1f;
+                    foreach (Component view in new[] { mandel, julia }) {
+                        Vector2 size = ScreenSize(view);
+                        if (size.x < 1f || size.y < 1f) continue;           // hidden
+                        string where = "mode " + mode + ", frame " + frame + ", " + view.GetType().Name;
+                        var image = view.GetComponent<RawImage>();
+                        ViewCache cache = Cache(view);
+                        Assert.IsNotNull(cache, where + ": the view shows its cache");
+                        Assert.AreEqual(size.x, cache.Width, 2f, where + ": width of the picture");
+                        Assert.AreEqual(size.y, cache.Height, 2f, where + ": height of the picture");
+                        Vector4 st = image.material.GetVector("_CacheST");
+                        float x0 = image.uvRect.xMin * st.x + st.z, x1 = image.uvRect.xMax * st.x + st.z;
+                        float texel = 1.01f / cache.Shown.width;
+                        Assert.GreaterOrEqual(x0, -texel, where + ": left edge in the picture");
+                        Assert.LessOrEqual(x1, cache.ShownPart.x + texel, where + ": right edge in the picture");
+                    }
+                }
+                Assert.IsTrue(changed, "mode " + mode + " changes the layout");
+            }
+
+            // A wide window hides the view that is not chosen with a scale of zero. (The screen of the tests is small:
+            // there the other view gets small.) When the layout shows it again, it has its cache in that frame.
+            Component layout = Find("YAFE.UI.ResponsiveLayout");
+            mandel.transform.localScale = Vector3.zero;
+            yield return Frames(3);
+            Assert.IsNull(Cache(mandel), "a hidden view has no cache");
+            Call(layout, "MarkDirty");
+            yield return null;
+            Assert.Greater(ScreenSize(mandel).x, 1f, "the layout shows the view again");
+            Assert.IsNotNull(Cache(mandel), "the view shows its cache in the first frame");
+            Assert.AreSame(budget, Cache(mandel).Budget, "a view that was hidden keeps what its budget learnt");
+        }
+
+        // The size of a view on the screen in pixels.
+        static Vector2 ScreenSize(Component view) {
+            var image = view.GetComponent<RawImage>();
+            Canvas canvas = image.canvas.rootCanvas;
+            Camera cam = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+            Rect r = image.GetPixelAdjustedRect();
+            Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, view.transform.TransformPoint(new Vector3(r.xMin, r.yMin, 0f)));
+            Vector2 c = RectTransformUtility.WorldToScreenPoint(cam, view.transform.TransformPoint(new Vector3(r.xMax, r.yMax, 0f)));
+            return c - a;
+        }
+
         [UnityTest]
         public IEnumerator PaletteCycling_DrawsANewPictureForEachFrame() {
             GpuTestGuard.RequireGraphicsDevice();

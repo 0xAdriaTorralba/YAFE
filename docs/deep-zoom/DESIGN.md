@@ -556,6 +556,10 @@ view that does not change is the same for each frame, so most of that work gives
   before. The canvas of the scene is "pixel perfect": the image draws the rectangle of
   `Graphic.GetPixelAdjustedRect`, not always the rectangle of its `RectTransform`, so the cache takes its
   pixels from that rectangle.
+- The cache draws late in the frame (`FractalGPUFrame`, execution order 110), after the layout of the page has
+  placed the views (`ResponsiveLayout`, 100). So a view that appears or changes its size has the picture of its
+  new rectangle in the same frame. `FractalGPU` itself keeps its order: its `Start` must run before the scripts
+  that read its values.
 - A change draws a preview at once, in the same frame. The preview has as many pixels as the budget of one
   frame allows; the image stretches it over the view. When the budget allows all the pixels, the preview is
   the complete picture, and that is all: this is the normal zoom, one draw for each change as before.
@@ -581,6 +585,8 @@ view that does not change is the same for each frame, so most of that work gives
   large it grows by 4 % for each fast frame. (The first version had one budget for all views and none of these
   two rules. A trace in the browser showed four cuts for one queue, from 3.1e9 to 4.6e7 units, and a budget of
   5.7e9 units that the cheap Julia view had learnt at the start of a drag of the deep view.)
+- When the two views draw in the same frame, a view with less than 10 % of the units of that frame gets no cut
+  for it: the other view made the frame long. A view that is hidden keeps its budget.
 - `CameraMovementController` now stops its smooth movement when the view is within 1e-4 of the view size of
   its target (0.1 pixel of a view of 1024 pixels). Before, the smooth movement changed the view by smaller
   and smaller amounts for many seconds, so the view was never at rest.

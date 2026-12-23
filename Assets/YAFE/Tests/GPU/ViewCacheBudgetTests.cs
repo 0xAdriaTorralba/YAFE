@@ -263,5 +263,29 @@ namespace YAFE.GPU.Tests {
             Assert.LessOrEqual(longest, 4.0 * Frame60 + 1e-6, "longest frame after the first 60 frames");
             Assert.GreaterOrEqual(smallest, 0.4 * throughput * Frame60, "smallest draw after the first 60 frames");
         }
+
+        // A small view and a costly view change in each frame (palette cycling). The costly view makes the frames
+        // long; the small view must still get its complete picture.
+        [Test]
+        public void ASmallView_KeepsItsCompletePicture_NextToACostlyView() {
+            const double throughput = 6.8e10, large = 2e10, small = 5e7;
+            var work = new ViewCacheBudget.FrameWork();
+            var a = new ViewCacheBudget { Work = work };
+            var b = new ViewCacheBudget { Work = work, UnitsPerFrame = 1e7 };
+            double last = Frame60;
+            int reduced = 0;
+            for (int frame = 1; frame <= 600; frame++) {
+                a.BeginFrame(frame, last);
+                double unitsA = Math.Min(large, a.UnitsPerFrame);
+                a.Drew(unitsA, unitsA < large);
+                b.BeginFrame(frame, last);
+                double unitsB = Math.Min(small, b.UnitsPerFrame);
+                b.Drew(unitsB, unitsB < small);
+                last = Math.Ceiling((0.004 + (unitsA + unitsB) / throughput) / Frame60 - 1e-9) * Frame60;
+                if (frame > 120 && unitsB < small) reduced++;
+            }
+            Assert.AreEqual(0, reduced, "frames with less than the complete small picture");
+            Assert.Less(a.UnitsPerFrame, large, "the costly view has the cuts");
+        }
     }
 }
