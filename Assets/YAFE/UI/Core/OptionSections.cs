@@ -104,6 +104,7 @@ namespace YAFE.UI {
                 case "dropdown:Rendering Algorithm Dropdown": return -30;
                 case "dropdown:Colormap Dropdown": return -20;
                 case "gpu:3D:palette3D": return -20;
+                case "palettes:save": return -15;   // under the colormaps, over "Edit palettes"
                 case "palettes:edit": return -10;
                 case "share:view": return -10;
                 case "export:resolution": return -10;   // first: it applies to every export button below it

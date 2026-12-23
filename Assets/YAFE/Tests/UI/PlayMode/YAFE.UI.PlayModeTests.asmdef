@@ -6,6 +6,7 @@
         "UnityEngine.TestRunner",
         "UnityEngine.UI",
         "YAFE.Compute",
+        "YAFE.GPU",
         "YAFE.GPU.TestShared",
         "YAFE.UI.Core",
         "YAFE.Input.Core",

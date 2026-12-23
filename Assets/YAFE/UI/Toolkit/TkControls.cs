@@ -470,9 +470,10 @@ namespace YAFE.UI.Toolkit {
         }
 
         // Rebuilds the cells when the choices change. rank: the display rank of a choice (lower first, equal ranks
-        // keep the list order); null keeps the list order. OnPick and Select use the choice index.
-        public void SetChoices(IList<string> choices, Func<int, string, Texture> picture, Func<string, string> shortName, Func<string, int> rank = null, Func<string, string> display = null) {
-            string sig = choices == null ? "" : string.Join("\n", choices);
+        // keep the list order); null keeps the list order. OnPick and Select use the choice index. pictures: another
+        // number when the picture of a choice changed.
+        public void SetChoices(IList<string> choices, Func<int, string, Texture> picture, Func<string, string> shortName, Func<string, int> rank = null, Func<string, string> display = null, int pictures = 0) {
+            string sig = choices == null ? "" : pictures + "\n" + string.Join("\n", choices);
             if (sig == signature) return;
             signature = sig;
             items.Clear();

@@ -59,7 +59,8 @@ The shell per size class, the inspector from the option descriptors, immersive m
 - Inspector rows follow the mockups through presentation hints on the option descriptors (`OptionHints`, set in
   `ShellHints.cs`; the uGUI panel ignores them): subheads (FRACTAL, ORBIT IMAGE), the colour-mode swatch strip, the
   3D type grid with app renders (`Resources/YafeToolkit/Types/`), steppers (Degree, Power), segmented Inside and Fog,
-  colour cycling with play / pause, and an Edit palettes row.
+  colour cycling with play / pause, and an Edit palettes row. A Save palette button is under the swatch strip while the
+  page shows the palette of a link: that palette is temporary until the user saves it.
 - The CPU orbit image rows (Exposure, Gamma, Stop accumulation) are in the View tab under ORBIT IMAGE; the read-out
   shows "Buddhabrot · 45.8 M samples".
 - Slider values are editable fields: type a value and press Return; Esc reverts.

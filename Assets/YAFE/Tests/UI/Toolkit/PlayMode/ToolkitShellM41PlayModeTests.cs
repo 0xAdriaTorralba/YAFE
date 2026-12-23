@@ -244,8 +244,8 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             yield return Seconds(0.3f);
             Assert.IsFalse(Previewing);
             Assert.AreEqual(before, ColormapOf("Gpu2D"));
-            // The real colormap goes back to the page as a change of the list: it is saved again (the listener runs).
-            Assert.AreEqual(before, PlayerPrefs.GetString(key, ""), "the colormap from before is the saved one");
+            // The page has its colormap back. The user did not choose it now, so the saved one does not change.
+            Assert.AreEqual(savedBefore, PlayerPrefs.GetString(key, ""), "the end of the preview saves nothing");
         }
     }
 }

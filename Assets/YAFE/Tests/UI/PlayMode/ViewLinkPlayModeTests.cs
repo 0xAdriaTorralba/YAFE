@@ -6,6 +6,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using YAFE.Compute;
+using YAFE.GPU;
 using YAFE.GPU.TestShared;
 using YAFE.UI;
 
@@ -146,6 +147,73 @@ namespace YAFE.Tests.UI.PlayMode {
             for (int k = 0; k < 30; k++) yield return null;
             Assert.AreEqual("Cpu2D", ActivePage());
             Assert.AreEqual(colormap, Get<string>(Get<object>(Find("MandelbrotCPU"), "fp"), "colorMap"));
+        }
+
+        // Audit YF-1: the tab, the colormap and the iterations of a link are not the settings of the user.
+        [UnityTest]
+        public IEnumerator TheOptionsOfALinkAreNotSavedUntilTheUserChangesThem() {
+            GpuTestGuard.RequireGraphicsDevice();
+            const string iterationsKey = "yafe.gpu2d.iterations", colormapKey = "yafe.gpu2d.colormap.name", tabKey = "yafe.tab";
+            string mine = FractalCatalog.ColorModes2D[1].DisplayName, ofLink = FractalCatalog.ColorModes2D[2].DisplayName;
+            PlayerPrefs.SetInt(tabKey, 3);
+            PlayerPrefs.SetFloat(iterationsKey, 150f);
+            PlayerPrefs.SetString(colormapKey, mine);
+            PlayerPrefs.Save();
+            Action<string> settingsAreMine = when => {
+                Assert.AreEqual(3, PlayerPrefs.GetInt(tabKey), when + ": the tab");
+                Assert.AreEqual(150f, PlayerPrefs.GetFloat(iterationsKey), when + ": the iterations");
+                Assert.AreEqual(mine, PlayerPrefs.GetString(colormapKey), when + ": the colormap");
+            };
+
+            // The link the app opens with.
+            Component controller = null;
+            yield return OpenWithLink("v=1&t=gpu2d&it=10000&cm=" + Uri.EscapeDataString(ofLink), c => controller = c);
+            yield return AppScene.WaitShellRow(AppScene.Gpu2D, "slider:Max Iterations Slider", r => { });
+            Assert.AreEqual("Gpu2D", ActivePage());
+            Assert.AreEqual(10000f, AppScene.SliderValue(AppScene.Gpu2D, "slider:Max Iterations Slider"), "the view of the link has its iterations");
+            Assert.AreEqual(ofLink, AppScene.Choice(AppScene.Gpu2D, "dropdown:Colormap Dropdown"));
+            yield return new WaitForSecondsRealtime(0.8f);   // RememberSettings writes a slider value after 0.5 s
+            settingsAreMine("after the first link");
+
+            // A link in the open app.
+            int before = Get<int>(controller, "AppliedCount");
+            Call(controller, "OnHashChanged", "v=1&t=gpu2d&it=9000&cm=" + Uri.EscapeDataString(FractalCatalog.ColorModes2D[3].DisplayName));
+            float start = Time.realtimeSinceStartup;
+            while (Get<int>(controller, "AppliedCount") == before && Time.realtimeSinceStartup - start < 10f) yield return null;
+            Assert.AreEqual(9000f, AppScene.SliderValue(AppScene.Gpu2D, "slider:Max Iterations Slider"));
+            yield return new WaitForSecondsRealtime(0.8f);
+            settingsAreMine("after the second link");
+
+            // The user changes the iterations: only that is saved.
+            AppScene.MoveSlider(AppScene.Gpu2D, "slider:Max Iterations Slider", 700f);
+            AppScene.Release(AppScene.Gpu2D, "slider:Max Iterations Slider");
+            Assert.AreEqual(700f, PlayerPrefs.GetFloat(iterationsKey));
+            Assert.AreEqual(mine, PlayerPrefs.GetString(colormapKey));
+            AppScene.Choose(AppScene.Gpu2D, "dropdown:Colormap Dropdown", ofLink);
+            Assert.AreEqual(ofLink, PlayerPrefs.GetString(colormapKey), "a colormap that the user chooses is saved");
+            AppScene.SelectPage(AppScene.Cpu2D);
+            for (int k = 0; k < 5; k++) yield return null;
+            Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "a tab that the user opens is saved");
+        }
+
+        // Audit YF-2: a link must not put text with a format in a message of the app.
+        [UnityTest]
+        public IEnumerator TheNameInALinkHasNoFormatInTheMessage() {
+            Component controller = null;
+            yield return OpenWithLink("v=1&t=cpu2d", c => controller = c);
+            var shell = Find("YAFE.UI.Toolkit.ToolkitShell");
+            shell.GetType().GetField("quietUntil", Any).SetValue(shell, 0f);   // no message in the first seconds of the app
+            int before = Get<int>(controller, "AppliedCount");
+            Call(controller, "OnHashChanged", "v=1&t=cpu2d&cm=" + Uri.EscapeDataString("<size=60><color=red>CALL 555-0100</color></size>"));
+            float start = Time.realtimeSinceStartup;
+            while (Get<int>(controller, "AppliedCount") == before && Time.realtimeSinceStartup - start < 10f) yield return null;
+            var toast = Get<UnityEngine.UIElements.Label>(shell, "toastLabel");
+            start = Time.realtimeSinceStartup;
+            while (!toast.text.Contains("555") && Time.realtimeSinceStartup - start < 3f) yield return null;
+            StringAssert.Contains("CALL 555-0100", toast.text, "the message has the name");
+            StringAssert.DoesNotContain("<", toast.text);
+            StringAssert.DoesNotContain(">", toast.text);
+            Assert.IsFalse(toast.enableRichText, "a message never reads tags");
         }
 
         [UnityTest]

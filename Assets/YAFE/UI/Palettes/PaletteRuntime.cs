@@ -19,11 +19,13 @@ namespace YAFE.UI {
     //    GPU palette options have their first values (offset 0, density 0.03, no cycling).
     //  - The palettes are in the colormap choice of both 2D pages, after the built-in maps.
     //  - The row "Edit palettes..." in the options panel of both 2D pages opens the editor of the shell (ShellEditor).
-    //  - Shared-view links: see PrepareLink.
+    //  - Shared-view links: see PrepareLink. The palette of a link is temporary: it is not in the store until the user
+    //    presses "Save palette" (the row under the colormaps, SaveRowId).
     public static class PaletteRuntime {
 
         public const string HostName = "YAFE Palettes";
         public const string EditRowLabel = "Edit palettes...";
+        public const string SaveRowId = "palettes:save";
 
         // The palette editor of the UI Toolkit shell ([43] M3), set while the shell is on: the options row opens it
         // instead of the uGUI editor, and the browser file and the browser check go to it while it is open.
@@ -49,6 +51,8 @@ namespace YAFE.UI {
                 rowsRegistered = true;
                 foreach (var page in new[] { YafePage.Cpu2D, YafePage.Gpu2D }) {
                     var p = page;
+                    OptionsPanelRegistry.Register(p, root => Options.Button(SaveRowId, "Save palette", () => SaveLinkPalette(p),
+                                                                            visible: () => IsTemporary(ColormapOf(p))));
                     OptionsPanelRegistry.Register(p, root => Options.Button("palettes:edit", EditRowLabel, () => {
                         var shell = ShellEditor;
                         if (shell != null) shell.Open(p);
@@ -62,6 +66,7 @@ namespace YAFE.UI {
             initialised = true;
             var store = PaletteStore.Instance;
             store.IsReservedName = IsBuiltInName;
+            store.IsNameInUse = name => TemporaryIndex(name, StringComparison.OrdinalIgnoreCase) >= 0;
             store.Load();   // again, now that the store knows the names of the built-in colormaps
             store.Changed += OnStoreChanged;
             Push(null, null);
@@ -69,6 +74,7 @@ namespace YAFE.UI {
 
         static void OnSceneLoaded(Scene scene, LoadSceneMode mode) {
             if (PageSwitcher.Find() == null) return;   // only the app scene
+            linkPalettes.Clear();
             // The saved palettes decide (a test, or another tab of the browser, can have changed them).
             PaletteStore.Instance.Load();
             Push(null, null);
@@ -106,14 +112,23 @@ namespace YAFE.UI {
             var names = store.Names();
             var tables = new List<Color32[]>(names.Count);
             for (int i = 0; i < names.Count; i++) tables.Add(store.Get(i).BuildLut());
+            foreach (var g in linkPalettes) { names.Add(g.name); tables.Add(g.BuildLut()); }
             if (previewTable != null) { names.Add(PreviewName); tables.Add(previewTable); }
             Colormaps.SetCustomPalettes(names, tables);
+            var before = new Dictionary<string, PaletteDefinition>(StringComparer.Ordinal);
+            foreach (string name in FractalCatalog.CustomPaletteNames()) before[name] = Definition(name);
             FractalCatalog.SetCustomPalettes(names, tables);
+            // A palette with the same name and colours keeps its definition. The picture of another one is old.
+            foreach (var old in before) if (!ReferenceEquals(Definition(old.Key), old.Value)) Swatches.Forget(old.Key);
             linkCodes.Clear();
             foreach (var listener in UnityEngine.Object.FindObjectsByType<ParametersListener2D>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
                 try { listener.RefreshColormapOptions(renamedFrom, renamedTo); }
                 catch (Exception e) { Debug.LogWarning("[Palettes] " + listener.GetType().Name + " colormap list: " + e); }
             }
+        }
+
+        static PaletteDefinition Definition(string name) {
+            return FractalCatalog.FindPalette(FractalCatalog.CustomPalettePrefix + name);
         }
 
         // ---------------------------------------------------------------- pages
@@ -149,6 +164,9 @@ namespace YAFE.UI {
 
         public static bool Previewing { get { return previewTable != null; } }
 
+        /// True while PreviewOff gives the page the colormap from before the preview. The user did not choose it now.
+        public static bool RestoringColormap { get; private set; }
+
         /// Shows the gradient on the 2D page as the temporary colormap. False when the page has no colormap list.
         public static bool PreviewOn(YafePage page, PaletteGradient gradient) {
             if (gradient == null || (page != YafePage.Cpu2D && page != YafePage.Gpu2D)) return false;
@@ -173,16 +191,56 @@ namespace YAFE.UI {
         /// Ends the preview. use: the colormap the page shows after it (null: the colormap from before the preview).
         public static void PreviewOff(string use = null) {
             if (previewTable == null) return;
-            string target = string.IsNullOrEmpty(use) ? previewBefore : use;
             // First the real colormap (the preview is still in the list), then the list without the preview: the page
             // keeps its colormap and is not drawn with the first colormap in between.
-            if (!UseOnPage(previewPage, target)) UseOnPage(previewPage, previewBefore);
+            if (string.IsNullOrEmpty(use) || !UseOnPage(previewPage, use)) {
+                RestoringColormap = true;
+                try { UseOnPage(previewPage, previewBefore); }
+                finally { RestoringColormap = false; }
+            }
             previewTable = null;
             previewBefore = null;
             Push(null, null);
         }
 
         // ---------------------------------------------------------------- shared-view links
+
+        // The palettes that came with a link, after the saved palettes in the colormap lists. They are not in the store:
+        // a link cannot fill the list of the user, and a reload of the app starts without them. A new link palette
+        // replaces the ones that no page shows, so there are never more than one for each 2D page and the new one.
+        static readonly List<PaletteGradient> linkPalettes = new List<PaletteGradient>();
+
+        static int TemporaryIndex(string name, StringComparison comparison) {
+            return string.IsNullOrEmpty(name) ? -1 : linkPalettes.FindIndex(g => string.Equals(g.name, name, comparison));
+        }
+
+        /// True for the palette of a link that the user did not save.
+        public static bool IsTemporary(string colormap) {
+            return linkPalettes.Count > 0 && TemporaryIndex(colormap, StringComparison.Ordinal) >= 0;
+        }
+
+        /// Puts the link palette that the page shows in the saved palettes. The page keeps it as its colormap.
+        /// False when the page shows no link palette, or when the store cannot keep it (the page log says why).
+        public static bool SaveLinkPalette(YafePage page) {
+            int index = TemporaryIndex(ColormapOf(page), StringComparison.Ordinal);
+            if (index < 0) return false;
+            var palette = linkPalettes[index];
+            linkPalettes.RemoveAt(index);   // the store can use the name now
+            bool saved = Store.Save(palette, -1, out string problem) >= 0;
+            if (!saved) linkPalettes.Insert(index, palette);
+            LogsController.UpdateLogs(new[] { saved ? Loc.T("Saved '{0}'.", palette.name) : problem }, saved ? "#75FF00" : "#FFA600");
+            return saved;
+        }
+
+        // Drops the link palettes that no page shows.
+        static void DropUnusedLinkPalettes() {
+            string cpu = ColormapOf(YafePage.Cpu2D), gpu = ColormapOf(YafePage.Gpu2D);
+            string behindPreview = previewTable != null ? previewBefore : null;
+            for (int i = linkPalettes.Count - 1; i >= 0; i--) {
+                string name = linkPalettes[i].name;
+                if (name != cpu && name != gpu && name != behindPreview) linkPalettes.RemoveAt(i);
+            }
+        }
 
         /// The colour stops of a custom palette for a link (ViewLinkState.palette), or null for another colormap.
         public static string LinkCodeFor(string colormap) {
@@ -191,8 +249,10 @@ namespace YAFE.UI {
             if (linkCodes.TryGetValue(colormap, out code)) return code;
             var store = Store;
             int index = store.IndexOf(colormap);
+            int temporary = TemporaryIndex(colormap, StringComparison.Ordinal);
             code = index >= 0 && string.Equals(store.NameAt(index), colormap, StringComparison.Ordinal)
-                ? PaletteCodec.ToLinkCode(store.Get(index)) : null;
+                ? PaletteCodec.ToLinkCode(store.Get(index))
+                : temporary >= 0 ? PaletteCodec.ToLinkCode(linkPalettes[temporary]) : null;
             linkCodes[colormap] = code;
             return code;
         }
@@ -200,10 +260,11 @@ namespace YAFE.UI {
         /// <summary>
         /// A shared-view link is about to be applied. The decision for custom palettes:
         ///  - A link to a view with a custom palette has the colour stops of the palette (key "pal"). When this
-        ///    device has no palette with those stops, the palette is added to the saved palettes, with the name of
-        ///    the link (or "Name 2" when that name is used for other colours). The link then selects it.
-        ///  - A link that names a colormap this device does not have, without usable stops (a cut link, or a full
-        ///    palette list): the colormap of the page does not change, and the page log says so.
+        ///    device has no palette with those stops, the palette becomes a temporary colormap with the name of the
+        ///    link (or "Name 2" when that name is used for other colours). The link then selects it. It is saved only
+        ///    when the user presses "Save palette" (SaveLinkPalette).
+        ///  - A link that names a colormap this device does not have, without usable stops (a cut link): the colormap
+        ///    of the page does not change, and the page log says so.
         ///  - Built-in colormaps: nothing changes here.
         /// Returns a note for the page log (also written to the console), or null.
         /// </summary>
@@ -225,9 +286,14 @@ namespace YAFE.UI {
                     link.colormap = store.NameAt(existing);
                     return null;
                 }
-                string missing = link.colormap;
+                int temporary = TemporaryIndex(wanted, StringComparison.OrdinalIgnoreCase);
+                if (temporary >= 0) {
+                    link.colormap = linkPalettes[temporary].name;
+                    return null;
+                }
                 link.colormap = null;   // the colormap of the page stays
-                return Loc.T("The palette '{0}' of the link is not on this device; the colormap did not change.", missing);
+                // The cleaned name: the text of a link must not put tags in a message of the app.
+                return Loc.T("The palette '{0}' of the link is not on this device; the colormap did not change.", wanted);
             }
             if (existing >= 0 && store.Get(existing).SameStopsAs(fromLink)) {
                 link.colormap = store.NameAt(existing);
@@ -239,14 +305,17 @@ namespace YAFE.UI {
                     return null;
                 }
             }
-            fromLink.name = store.UniqueName(wanted);
-            string problem;
-            if (store.Save(fromLink, -1, out problem) < 0) {
-                link.colormap = null;
-                return Loc.T("The palette of the link was not added: {0}", problem);
+            var known = linkPalettes.Find(g => g.SameStopsAs(fromLink));
+            if (known != null) {
+                link.colormap = known.name;
+                return null;
             }
+            DropUnusedLinkPalettes();
+            fromLink.name = store.UniqueName(wanted);
+            linkPalettes.Add(fromLink);
+            Push(null, null);
             link.colormap = fromLink.name;
-            return Loc.T("The palette '{0}' of the link was added to your palettes.", fromLink.name);
+            return Loc.T("The palette '{0}' comes from the link. To keep it, use 'Save palette' in the colour options.", fromLink.name);
         }
     }
 

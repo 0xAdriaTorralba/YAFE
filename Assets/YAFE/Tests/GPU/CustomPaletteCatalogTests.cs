@@ -60,6 +60,18 @@ namespace YAFE.GPU.Tests {
             foreach (var p in FractalCatalog.Palettes) Assert.IsNull(p.Lut, p.Name);
         }
 
+        // The swatch of a colour mode (YAFE.UI.Swatches) reads the palette with Evaluate.
+        [Test]
+        public void ACustomPalette_CanBeEvaluated() {
+            Color32[] table = Table(3);
+            Set("Swatch", table);
+            PaletteDefinition palette = FractalCatalog.FindPalette(FractalCatalog.CustomPalettePrefix + "Swatch");
+            foreach (int k in new[] { 0, 100, PaletteLibrary.Width - 1 }) {
+                Assert.AreEqual((Color)table[k], PaletteLibrary.Evaluate(palette, k / (PaletteLibrary.Width - 1f)), "entry " + k);
+            }
+            Assert.AreEqual((Color)table[0], PaletteLibrary.Evaluate(palette, -1f));
+        }
+
         [Test]
         public void ARemovedPalette_FallsBackToTheFirstColourMode() {
             Set("Gone", Table(1));
