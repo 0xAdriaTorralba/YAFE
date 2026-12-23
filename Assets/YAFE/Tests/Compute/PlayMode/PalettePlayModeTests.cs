@@ -386,7 +386,9 @@ namespace YAFE.Compute.Tests {
 
         [UnityTest]
         public IEnumerator EditorRowCreatesAPaletteThatStaysAfterAReload() {
-            yield return OpenScene("v=1&t=cpu2d", "Cpu2D");
+            // The user opens the tab (a tab that a link opens is not saved).
+            yield return AppScene.Open(AppScene.Cpu2D);
+            yield return WaitUntil(() => ActivePage() == "Cpu2D" && PageReady("Cpu2D") && ColormapOf("Cpu2D") != null, 30f, () => "page " + ActivePage());
             string before = ColormapOf("Cpu2D");
             Assert.IsNotNull(before);
 
@@ -485,6 +487,17 @@ namespace YAFE.Compute.Tests {
             yield return AppScene.WaitShellRow(1, "palettes:save", r => save = r);
             var visible = AppScene.RowField<Func<bool>>(save, "visible");
             Assert.IsTrue(visible(), "the button is there while the page shows the palette of the link");
+
+            // The strip of colours has a swatch for every choice, also for this palette and the ones after it.
+            Call(Shell(), "Command", "panel options Colour");
+            yield return null;
+            yield return null;
+            var scroll = (UnityEngine.UIElements.VisualElement)Get(AppScene.ShellOptions(1), "Scroll");
+            var strip = UnityEngine.UIElements.UQueryExtensions.Q(scroll, "Tk Row dropdown:Colormap Dropdown");
+            Assert.IsNotNull(strip, "the strip of colours");
+            CollectionAssert.AreEquivalent(System.Linq.Enumerable.Range(0, Colormaps.AllNames().Count), (IList<int>)Get(strip, "DisplayOrder"));
+            Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.Flex,
+                            UnityEngine.UIElements.UQueryExtensions.Q(scroll, "Tk Row palettes:save").resolvedStyle.display, "the button shows");
             AppScene.RowField<Action>(save, "click")();
             Assert.AreEqual(1, PaletteStore.Instance.Count, "saved");
             Assert.IsTrue(PaletteStore.Instance.Find(g.name).SameStopsAs(g));
