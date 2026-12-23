@@ -488,8 +488,9 @@ The 2 images pass. Shader files: the same as for the bar (section 12).
     and the Julia view side by side: 13, 8 and 7 frames per second for the 1e-30 view of point 2 with 5000
     iterations; 8, 3 and 3 for `valley_1e-30` with 10 000 iterations. The Julia view (c = 0, a full disc) is
     drawn too, so these are the rates of the two views together. The readings at 4 s are from the start of the
-    page: in the two pictures of 4 s the Julia view does not show its final view yet. The pictures of 12 s have
-    detail and no blocks, and the page still drew at 12 s.
+    page. The Julia view moves to its final view after the start: it still moves in the pictures of 4 s and
+    8 s, and for `valley_1e-30` also in the picture of 12 s (its disc is larger than in the final view). The
+    pictures of 12 s have detail and no blocks, and the page still drew at 12 s.
   - Frames of `valley_1e-30`, measured in the page for 10 s (`requestAnimationFrame`):
 
     | Iterations | Views | Frames per second | Median frame (ms) | Longest frame (ms) |
@@ -510,8 +511,8 @@ The 2 images pass. Shader files: the same as for the bar (section 12).
     exactly. The page still answers; it is slow.
   - The first run of the start page ended with a closed browser, before the measurement. The cause is not
     known. The second run gave the frame numbers (two views, with the welcome card on screen). Its 2 clicks
-    on the layout buttons changed nothing, so the start page has no click time for the layout, and it has
-    no number for one view.
+    at the place of the layout buttons changed nothing (the welcome card covers them), so the start page has
+    no click time for the layout, and it has no number for one view.
   - Nine pictures of the page were read (points 1, 2 and 3 at 1e-15, 1e-20 and 1e-30): detail, no blocks.
 - A check of the iOS app in the simulator: the app of master e27cd74 builds for the simulator (Unity and
   `xcodebuild`) and runs on a new iPhone 16 simulator with iOS 27.3. It drew point 2 at 1e-15, 1e-20 and 1e-30
@@ -532,3 +533,83 @@ The 2 images pass. Shader files: the same as for the bar (section 12).
   An export with these tiles was not timed and not compared with a reference.
 - The normal zoom: the shader files do not change, and the start value of the iterations (100) does not
   change. The measurements of section 12 hold.
+
+## 14. The page draws a view only when it changes (pull request 6, local issue 47)
+
+### Why
+
+Section 13 measured it: the page draws each view for each frame. A deep view with 10 000 iterations makes a
+frame of 333 ms to 517 ms in the browser, and the interface answers a click after seconds. The picture of a
+view that does not change is the same for each frame, so most of that work gives nothing.
+
+### What changes
+
+- Each 2D GPU view (`FractalGPU`) keeps its picture in a texture, the view cache (`YAFE.GPU.ViewCache`). The
+  image on the page shows that texture with a small shader (`YAFE/ViewCache`). The fractal shader runs only
+  when the picture must change.
+- The picture must change when one of these changes: a value of the view settings (centre, size, iterations,
+  colours, seed, family and the others: `Fractal2DSettings.SameImage` compares all of them), the place or the
+  size of the view on the screen in pixels, the visible part of the square view (`RawImage.uvRect`), the
+  texture of the palette, or the time while the palette cycles (then each frame is a change).
+- The cache has the pixels of the screen: its size is the view on the screen in whole pixels, and a texel
+  centre is a pixel centre. So the complete picture is the picture that the fractal shader drew directly
+  before.
+- A change draws a preview at once, in the same frame. The preview has as many pixels as the budget of one
+  frame allows; the image stretches it over the view. When the budget allows all the pixels, the preview is
+  the complete picture, and that is all: this is the normal zoom, one draw for each change as before.
+- After 0.15 s without a change, the complete picture replaces a smaller preview. The cache draws it in strips
+  of rows from the top, one strip for each frame, each within the budget. A new change stops the strips and
+  draws a new preview.
+- The budget is a number of cost units for one frame, for all views together (`ViewCacheBudget`). One unit is
+  one iteration of one pixel; an iteration of a deep view counts as 4 (the model of the export tiles). The
+  budget learns from the frame times: it gets smaller at once when a frame with a draw is much longer than a
+  frame without a draw, and it grows by 25 % for each fast frame while it limits a draw. The target is a
+  frame of 33 ms. The smallest preview has 1/16 of the width and of the height.
+- `CameraMovementController` now stops its smooth movement when the view is within 1e-4 of the view size of
+  its target (0.1 pixel of a view of 1024 pixels). Before, the smooth movement changed the view by smaller
+  and smaller amounts for many seconds, so the view was never at rest.
+- The shader files of the fractals do not change. The export, the links and the bookmarks do not use the
+  cache: they draw as before.
+- `FractalGPU.UseViewCache = false` gives the direct drawing of before. The view also uses it when it cannot
+  make the cache (no shader, no render texture, a view that is not a rectangle parallel to the screen).
+
+### What the user sees
+
+- A view at rest costs no fractal draw. The interface and the other view answer at the speed of the page.
+- During a gesture on a costly view the picture has less resolution. It becomes complete from the top to the
+  bottom after the gesture.
+- A cheap view (the normal zoom) is complete in each frame, as before.
+- With palette cycling on, a costly view stays at the resolution of the preview: each frame is a change.
+
+### Bars (fixed before the results)
+
+1. Same picture, in the editor: the complete picture of the cache against one direct draw of the same view
+   with the same size. Views: whole set (`float`), a view of 1e-6 (double-single), `valley_1e-30`
+   (perturbation). For each view, one time with a budget for the whole picture and one time with a small
+   budget (preview, then strips). Bar: at least 99.0 % of the pixels are equal within 2/255 in each channel.
+   (The strips and the direct draw give texture coordinates that can differ in the last bit of a float.)
+2. No draw at rest, in the editor: 30 frames after the picture is complete, the number of fractal draws of the
+   view is the same. A change of the centre, the size, the iterations, the palette, the seed or the visible
+   part gives a new draw. `SameImage` is false for a change of each public field of the settings.
+3. Response on the Mac (issue 47): the local WebGL build in Chromium without a window (ANGLE on Metal, Apple
+   M1 Max), 1280 x 800 pixels, `valley_1e-30` with 10 000 iterations, the picture complete and at rest.
+   - Frames for 10 s at rest (`requestAnimationFrame`): median frame <= 20 ms, longest frame <= 200 ms.
+     (Before: 333 ms and 517 ms.)
+   - A click on a layout button, and a drag of 1 s on the Mandelbrot view: the time from the input to the end
+     of the first screenshot that shows another picture is <= 0.2 s. Screenshots follow one another without a
+     pause; one screenshot takes time, so this number can only be larger than the true time. The pictures are
+     compared by region (the Mandelbrot view), not by the hash of the file.
+   - During the drag: median frame <= 50 ms, longest frame <= 200 ms.
+   - 5 s after the drag the picture is at rest (two screenshots 2 s apart are equal in the region of the
+     view), and I read it: detail, no blocks.
+4. The normal zoom is not slower:
+   - Section 10 again (the shader files do not change): after <= before x 1.10.
+   - In the browser, the start page: frames at rest and during a drag of 1 s, with the build of before
+     (7ed98f9) and the build of this work in turn. Bar: median frame of this work <= median frame of before
+     x 1.10, or <= 17.5 ms (the frame limit of the browser is 16.7 ms).
+5. Section 9 again: the 22 images pass with the same thresholds.
+6. The iOS app in the simulator (no bar of the issue; the check that failed in section 13): with
+   `valley_1e-30` and 10 000 iterations on screen, a drag of 1 s changes the region of the Mandelbrot view in a
+   screenshot that is taken within 3 s after the drag.
+
+Not planned here: a method that skips iterations (series or bilinear approximation). It has its own issue.
