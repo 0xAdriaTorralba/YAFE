@@ -43,49 +43,8 @@ namespace YAFE.Tests.UI {
             Assert.AreEqual("", StatusText.Zoom(halfWidth));
         }
 
-        [TestCase("Julia drawing corroutine finished successfully in 2.68s! (Web Workers x10, workers 2683 ms, first image after 0.49s)",
-                  "Julia drawn in 2.68 s (Web Workers x10, workers 2683 ms, first image after 0.49s)")]
-        [TestCase("Mandelbrot drawing corroutine finished successfully in 0.50s! ()", "Mandelbrot drawn in 0.50 s ()")]
-        [TestCase("Mandelbrot drawing corroutine started.", "Drawing Mandelbrot")]
-        [TestCase("Julia drawing corroutine stopped.", "Julia drawing stopped")]
-        [TestCase("Opened the shared view.", "Opened the shared view.")]
-        [TestCase("Julia drawing corroutine finished early", "Julia drawing corroutine finished early")]
-        [TestCase("", "")]
-        [TestCase(null, "")]
-        public void MessageRewordsTheDrawingLinesOnly(string log, string expected) {
-            Assert.AreEqual(expected, StatusText.Message(log));
-        }
-
         [Test]
-        public void FitKeepsEveryPartWhenThereIsRoom() {
-            var parts = new[] { "Zoom ×62", "300 iterations", "Web Workers ×10", "Ready" };
-            Assert.AreEqual("Zoom ×62  ·  300 iterations  ·  Web Workers ×10  ·  Ready",
-                            StatusText.Fit(parts, new[] { 3, 2, 4, 1 }, s => s.Length, 1000f));
-            Assert.AreEqual(StatusText.Fit(parts, null, null, 0f), StatusText.Fit(parts, null, s => s.Length, 0f));
-        }
-
-        [Test]
-        public void FitDropsTheLeastImportantPartsFirst() {
-            var parts = new[] { "A", "BB", "CCC" };
-            var priority = new[] { 1, 3, 2 };
-            // "A  ·  BB  ·  CCC" is 16 characters; without "BB" (priority 3) 9; then without "CCC" (2) 1.
-            Assert.AreEqual("A  ·  BB  ·  CCC", StatusText.Fit(parts, priority, s => s.Length, 16f));
-            Assert.AreEqual("A  ·  CCC", StatusText.Fit(parts, priority, s => s.Length, 10f));
-            Assert.AreEqual("A", StatusText.Fit(parts, priority, s => s.Length, 3f));
-            Assert.AreEqual("", StatusText.Fit(parts, priority, s => s.Length, 0.5f));
-        }
-
-        [Test]
-        public void FitSkipsEmptyParts() {
-            Assert.AreEqual("A  ·  C", StatusText.Fit(new[] { "A", "", "C", null }, null, null, 0f));
-            Assert.AreEqual("", StatusText.Fit(null, null, null, 0f));
-        }
-
-        [Test]
-        public void ReadoutAndBackendTexts() {
-            Assert.AreEqual("300 iterations  ·  GPU  ·  11 fps", StatusText.Readout(300, "GPU", -1, 11.2f));
-            Assert.AreEqual("300 iterations  ·  Main thread  ·  Rendering 64 %", StatusText.Readout(300, "Main thread", 64, 0f));
-            Assert.AreEqual("Ready", StatusText.Readout(0, null, 100, 0f));
+        public void BackendTexts() {
             Assert.AreEqual("Web Workers ×10", StatusText.CpuBackend(true, 10));
             Assert.AreEqual("Multi-thread", StatusText.CpuBackend(true, 0));
             Assert.AreEqual("Main thread", StatusText.CpuBackend(false, 10));

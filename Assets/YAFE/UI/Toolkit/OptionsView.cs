@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
+using YAFE.Localization;
 
 namespace YAFE.UI.Toolkit {
 
@@ -14,6 +15,7 @@ namespace YAFE.UI.Toolkit {
         // More go with Compute; Export has its own sheet.
         public static readonly OptionSection[] Tabs = { OptionSection.View, OptionSection.Colour, OptionSection.Compute };
 
+        // The title of a tab as a key (LocTable).
         public static string TabTitle(OptionSection s, YafePage page) {
             bool d3 = page == YafePage.Gpu3D;
             switch (s) {
@@ -57,7 +59,7 @@ namespace YAFE.UI.Toolkit {
             public TkPictureChoice choice;
             public override void Sync(bool force) {
                 var o = (DropdownOption)d;
-                choice.SetChoices(o.options != null ? o.options() : null, d.hints.thumbnail, d.hints.shortName, d.hints.rank);
+                choice.SetChoices(o.options != null ? o.options() : null, d.hints.thumbnail, d.hints.shortName, d.hints.rank, o.display);
                 choice.Select(o.get != null ? o.get() : -1);
             }
         }
@@ -66,7 +68,7 @@ namespace YAFE.UI.Toolkit {
             public TkSegmentRow seg;
             public override void Sync(bool force) {
                 var o = (DropdownOption)d;
-                seg.SetChoices(o.options != null ? o.options() : null);
+                seg.SetChoices(o.options != null ? o.options() : null, o.display);
                 seg.Select(o.get != null ? o.get() : -1);
             }
         }
@@ -112,7 +114,7 @@ namespace YAFE.UI.Toolkit {
                 var o = (DropdownOption)d;
                 var list = o.options != null ? o.options() : null;
                 int i = o.get != null ? o.get() : -1;
-                row.SetValue(list != null && i >= 0 && i < list.Count ? list[i] : "");
+                row.SetValue(list != null && i >= 0 && i < list.Count ? o.Display(list[i]) : "");
             }
         }
 
@@ -121,7 +123,7 @@ namespace YAFE.UI.Toolkit {
         }
 
         readonly List<Row> rows = new List<Row>();
-        readonly Func<VisualElement, IList<string>, int, Action<int>, bool> openMenu;
+        readonly Func<VisualElement, IList<string>, int, Action<int>, Func<string, string>, bool> openMenu;
         public ScrollView Scroll { get; private set; }
         public YafePage Page { get; private set; }
         public int RowCount { get { return rows.Count; } }
@@ -130,8 +132,8 @@ namespace YAFE.UI.Toolkit {
         public bool Touch { get; set; } = true;
         OptionSection[] shown = { OptionSection.View };
 
-        // openMenu(anchor, choices, selected, onPick) shows the shell menu.
-        public OptionsView(Func<VisualElement, IList<string>, int, Action<int>, bool> openMenu) {
+        // openMenu(anchor, choices, selected, onPick, display) shows the shell menu.
+        public OptionsView(Func<VisualElement, IList<string>, int, Action<int>, Func<string, string>, bool> openMenu) {
             this.openMenu = openMenu;
             Scroll = new ScrollView(ScrollViewMode.Vertical) { name = "Tk Options Scroll" };
             Scroll.AddToClassList("tk-scroll");
@@ -232,7 +234,7 @@ namespace YAFE.UI.Toolkit {
                 var choice = new TkPictureChoice(ElementName(d), style == OptionStyle.Grid, !Touch);
                 choice.OnPick = i => { dp.set?.Invoke(i); Sync(true); };
                 var h = d.hints;
-                if (!string.IsNullOrEmpty(h.note) && (Touch || !h.noteTouchOnly)) choice.Add(Tk.Text(h.note, "tk-note"));
+                if (!string.IsNullOrEmpty(h.note) && (Touch || !h.noteTouchOnly)) choice.Add(Tk.Text(Loc.T(h.note), "tk-note"));
                 return new PictureRow { d = d, e = choice, choice = choice };
             }
             if (d is DropdownOption dg && style == OptionStyle.Segmented) {
@@ -260,7 +262,7 @@ namespace YAFE.UI.Toolkit {
                 row = new TkMenuRow(ElementName(d), Label(d), () => {
                     var choices = dd.options != null ? dd.options() : null;
                     if (choices == null || choices.Count == 0) return;
-                    openMenu(row, choices, dd.get != null ? dd.get() : -1, i => { dd.set?.Invoke(i); Sync(true); });
+                    openMenu(row, choices, dd.get != null ? dd.get() : -1, i => { dd.set?.Invoke(i); Sync(true); }, dd.Display);
                 });
                 return new MenuRow { d = d, e = row, row = row };
             }

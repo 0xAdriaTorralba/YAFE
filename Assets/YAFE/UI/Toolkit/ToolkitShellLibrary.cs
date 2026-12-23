@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
 using UnityEngine.UIElements;
+using YAFE.Localization;
 
 namespace YAFE.UI.Toolkit {
 
@@ -31,7 +32,7 @@ namespace YAFE.UI.Toolkit {
         // ---- build ----
 
         void BuildLibrary() {
-            library = new LibrarySurface(this);
+            if (library == null) library = new LibrarySurface(this);   // one surface for the life of the shell (Rebuild)
             dialog = new DialogView(this);
             BookmarkController.ShellSurface = library;
             // The compact sheet: Saved / Gallery tabs in the head, the card grid in the body.
@@ -150,7 +151,7 @@ namespace YAFE.UI.Toolkit {
                     save.AddToClassList("tk-btn-wide");
                     sideList.Add(save);
                     var b = BookmarkController.Instance;
-                    if (b == null || b.Store.Count == 0) { sideList.Add(Tk.Text("No saved views yet. Save the view you see to come back to it later.", "tk-empty")); break; }
+                    if (b == null || b.Store.Count == 0) { sideList.Add(Tk.Text(Loc.T("No saved views yet. Save the view you see to come back to it later."), "tk-empty")); break; }
                     foreach (var x in b.Store.Items) sideList.Add(SavedRow(x));
                     break;
                 }
@@ -167,12 +168,12 @@ namespace YAFE.UI.Toolkit {
                     string inUse = PaletteRuntime.ColormapOf(Page);
                     var builtIn = BuiltInPalettes(Page);
                     if (builtIn.Count > 0) {
-                        sideList.Add(Tk.Text("BUILT-IN", "tk-cap", "tk-libcap"));
+                        sideList.Add(Tk.Text(Loc.T("Built-in").ToUpperInvariant(), "tk-cap", "tk-libcap"));
                         for (int i = 0; i < builtIn.Count; i++) sideList.Add(BuiltInPaletteRow(builtIn[i], i, builtIn[i] == inUse));
                     }
-                    sideList.Add(Tk.Text("SAVED", "tk-cap", "tk-libcap"));
+                    sideList.Add(Tk.Text(Loc.T("Saved").ToUpperInvariant(), "tk-cap", "tk-libcap"));
                     var store = PaletteStore.Instance;
-                    if (store == null || store.Count == 0) { sideList.Add(Tk.Text("No saved palettes yet. Make one from a built-in colour mode, or import a file.", "tk-empty")); break; }
+                    if (store == null || store.Count == 0) { sideList.Add(Tk.Text(Loc.T("No saved palettes yet. Make a new one, or import a file."), "tk-empty")); break; }
                     for (int i = 0; i < store.Count; i++) {
                         var row = PaletteRow(store, i);
                         row.EnableInClassList("tk-sel", store.NameAt(i) == inUse);
@@ -192,8 +193,7 @@ namespace YAFE.UI.Toolkit {
             texts.Add(Tk.Text(BookmarkText.Subtitle(BookmarkStore.StateOf(x)), "tk-ds"));
             r.Add(texts);
             VisualElement more = null;
-            more = Tk.IconButton("Tk Saved More " + id, "more", () => SavedMenu(id, more));
-            more.tooltip = "More";
+            more = Tk.IconButton("Tk Saved More " + id, "more", "More", () => SavedMenu(id, more));
             r.Add(more);
             Tk.OnClick(r, () => { var b = BookmarkController.Instance; if (b != null) b.OpenBookmark(id); });
             return r;
@@ -213,9 +213,9 @@ namespace YAFE.UI.Toolkit {
             var r = Tk.El("Tk Place " + place.id, "tk-place");
             r.Add(Picture(PlacePicture(place.id), 56f));
             var texts = Tk.Pass("Texts", "tk-texts");
-            texts.Add(Tk.Text(place.name, "tk-nm"));
+            texts.Add(Tk.Text(Loc.T(place.name), "tk-nm"));
             MarkHere(r, texts, place.id);
-            texts.Add(Tk.Text(place.description, "tk-ds"));
+            texts.Add(Tk.Text(Loc.T(place.description), "tk-ds"));
             r.Add(texts);
             string id = place.id;
             Tk.OnClick(r, () => { var b = BookmarkController.Instance; if (b != null) b.OpenGalleryPlace(id); });
@@ -230,7 +230,7 @@ namespace YAFE.UI.Toolkit {
             r.Add(bar);
             var texts = Tk.Pass("Texts", "tk-texts");
             texts.Add(Tk.Text(name, "tk-nm"));
-            texts.Add(Tk.Text(store.Get(index).Count.ToString(CultureInfo.InvariantCulture) + " colour stops", "tk-ds"));
+            texts.Add(Tk.Text(Loc.T("{0} colour stops", store.Get(index).Count), "tk-ds"));
             r.Add(texts);
             Tk.OnClick(r, () => OpenPaletteEditor(name));
             return r;
@@ -258,8 +258,8 @@ namespace YAFE.UI.Toolkit {
             if (tex != null) bar.style.backgroundImage = new StyleBackground(tex as Texture2D);
             r.Add(bar);
             var texts = Tk.Pass("Texts", "tk-texts");
-            texts.Add(Tk.Text(name, "tk-nm"));
-            texts.Add(Tk.Text(inUse ? "In use on this page" : "Built-in colour mode", "tk-ds"));
+            texts.Add(Tk.Text(Swatches.ShownName(name), "tk-nm"));
+            texts.Add(Tk.Text(Loc.T(inUse ? "In use on this page" : "Built-in colour mode"), "tk-ds"));
             r.Add(texts);
             r.EnableInClassList("tk-sel", inUse);
             var page = Page;
@@ -302,7 +302,7 @@ namespace YAFE.UI.Toolkit {
         void MarkHere(VisualElement item, VisualElement texts, string id) {
             if (id != CurrentPlaceId) return;
             item.AddToClassList("tk-sel");
-            var here = Tk.Text("You are here", "tk-here");
+            var here = Tk.Text(Loc.T("You are here"), "tk-here");
             here.name = "Tk Place Here";
             texts.Add(here);
         }
@@ -338,7 +338,7 @@ namespace YAFE.UI.Toolkit {
                 gridHost.Add(save);
                 var b = BookmarkController.Instance;
                 if (b == null || b.Store.Count == 0) {
-                    gridHost.Add(Tk.Text("No saved views yet. Save the view you see to come back to it later.", "tk-empty"));
+                    gridHost.Add(Tk.Text(Loc.T("No saved views yet. Save the view you see to come back to it later."), "tk-empty"));
                 } else {
                     foreach (var x in b.Store.Items) gridHost.Add(SavedCard(x));
                 }
@@ -362,7 +362,7 @@ namespace YAFE.UI.Toolkit {
             texts.Add(Tk.Text(BookmarkText.Subtitle(BookmarkStore.StateOf(x)), "tk-ds"));
             line.Add(texts);
             VisualElement more = null;
-            more = Tk.IconButton("Tk Saved More " + id, "more", () => SavedMenu(id, more));
+            more = Tk.IconButton("Tk Saved More " + id, "more", "More", () => SavedMenu(id, more));
             line.Add(more);
             c.Add(line);
             Tk.OnClick(c, () => { var b = BookmarkController.Instance; if (b != null) b.OpenBookmark(id); });
@@ -375,9 +375,9 @@ namespace YAFE.UI.Toolkit {
             var tex = PlacePicture(place.id);
             if (tex != null) pic.style.backgroundImage = new StyleBackground(tex);
             c.Add(pic);
-            c.Add(Tk.Text(place.name, "tk-nm"));
+            c.Add(Tk.Text(Loc.T(place.name), "tk-nm"));
             MarkHere(c, c, place.id);
-            c.Add(Tk.Text(place.description, "tk-ds"));
+            c.Add(Tk.Text(Loc.T(place.description), "tk-ds"));
             string id = place.id;
             Tk.OnClick(c, () => { var b = BookmarkController.Instance; if (b != null) b.OpenGalleryPlace(id); });
             return c;
@@ -553,7 +553,7 @@ namespace YAFE.UI.Toolkit {
                 field.SetValueWithoutNotify(r.input ? BookmarkText.ForDisplay(r.text ?? "") : "");
                 Tk.SetShown(cancel, r.cancelLabel != null);
                 cancelLabel.text = r.cancelLabel ?? "";
-                confirmLabel.text = string.IsNullOrEmpty(r.confirmLabel) ? "OK" : r.confirmLabel;
+                confirmLabel.text = string.IsNullOrEmpty(r.confirmLabel) ? Loc.T("OK") : r.confirmLabel;
                 confirm.EnableInClassList("tk-danger", r.destructive);
                 confirm.EnableInClassList("tk-primary", !r.destructive);
                 Tk.SetShown(scrim, true);

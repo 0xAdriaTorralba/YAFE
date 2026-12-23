@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using YAFE.GPU;
 using YAFE.UI;
+using YAFE.Localization;
 
 // The 3D GPU page: applies the parameters of the page to the raymarch camera.
 // The list of types comes from YAFE.GPU.FractalCatalog.Fractals3D.
@@ -47,7 +48,7 @@ public class Fractal3D : Fractal
         Options.Type.Changed += () => {
             SelectType(Options.Type.Index + 1);
             Fractal3DDefinition type = FractalCatalog.Get3D(raymarching.type);
-            Log(type.DisplayName + ": " + type.Description);
+            Log(Loc.T(type.DisplayName) + ": " + Loc.T(type.Description));
         };
         Options.Iterations.Changed += value => raymarching.maxsteps = value;
         Options.Power.Changed += value => raymarching.power = value;
@@ -103,30 +104,30 @@ public class Fractal3D : Fractal
         if (YAFE.UI.Toolkit.ToolkitShell.Typing) return;
         if (Input.GetKeyDown(KeyCode.H)){
             raymarching.softShadows = !raymarching.softShadows;
-            Log("Soft shadows: " + (raymarching.softShadows ? "on" : "off"));
+            LogSwitch("Soft shadows", raymarching.softShadows);
         }
         if (Input.GetKeyDown(KeyCode.O)){
             raymarching.ambientOcclusion = !raymarching.ambientOcclusion;
-            Log("Ambient occlusion: " + (raymarching.ambientOcclusion ? "on" : "off"));
+            LogSwitch("Ambient occlusion", raymarching.ambientOcclusion);
         }
         // G: fog ([43] M2; F hides the controls on every page of the UI Toolkit shell).
         if (Input.GetKeyDown(KeyCode.G)){
             fogIndex = (fogIndex + 1) % fogLevels.Length;
             raymarching.fogDensity = fogLevels[fogIndex];
-            Log("Fog density: " + fogLevels[fogIndex]);
+            Log(Loc.T("Fog") + ": " + Loc.T(new[] { "Off|fog", "Light|fog", "Dense|fog" }[fogIndex]));
         }
         if (Input.GetKeyDown(KeyCode.C)){
             raymarching.colorMode = (raymarching.colorMode + 1) % (FractalCatalog.Palettes.Length + 1);
-            Log("Colour: " + (raymarching.colorMode == 0 ? "Classic" : FractalCatalog.Palettes[raymarching.colorMode - 1].Name));
+            Log(Loc.T("Colour") + ": " + Loc.T(raymarching.colorMode == 0 ? "Classic" : FractalCatalog.Palettes[raymarching.colorMode - 1].Name));
         }
         if (Input.GetKeyDown(KeyCode.V)){
             raymarching.adaptiveQuality = !raymarching.adaptiveQuality;
-            Log("Adaptive quality: " + (raymarching.adaptiveQuality ? "on" : "off"));
+            LogSwitch("Adaptive quality", raymarching.adaptiveQuality);
         }
         if (Input.GetKeyDown(KeyCode.LeftBracket) || Input.GetKeyDown(KeyCode.RightBracket)){
             float factor = Input.GetKeyDown(KeyCode.LeftBracket) ? 2f : 0.5f;
             raymarching.epsilonScale = Mathf.Clamp(raymarching.epsilonScale * factor, 0.125f, 8f);
-            Log("Surface epsilon x" + raymarching.epsilonScale);
+            LogNumber("Surface epsilon", raymarching.epsilonScale, "0.###");
         }
         if (Input.GetKeyDown(KeyCode.Comma) || Input.GetKeyDown(KeyCode.Period)){
             float sign = Input.GetKeyDown(KeyCode.Comma) ? -1f : 1f;
@@ -140,21 +141,29 @@ public class Fractal3D : Fractal
             case "_FRACTAL_MANDELBOX":
                 raymarching.mandelboxScale = Mathf.Clamp(raymarching.mandelboxScale + 0.1f * sign, -3f, 3f);
                 if (Mathf.Abs(raymarching.mandelboxScale) < 1.05f) raymarching.mandelboxScale = 1.05f * sign;
-                Log("Mandelbox scale: " + raymarching.mandelboxScale.ToString("F2"));
+                LogNumber("Mandelbox scale", raymarching.mandelboxScale, "F2");
                 break;
             case "_FRACTAL_KIFS":
                 raymarching.kifsAngle += 0.05f * sign;
-                Log("KIFS twist: " + raymarching.kifsAngle.ToString("F2") + " rad");
+                LogNumber("KIFS angle", raymarching.kifsAngle, "F2");
                 break;
             case "_FRACTAL_QUATJULIA":
                 raymarching.quaternionC.x = Mathf.Clamp(raymarching.quaternionC.x + 0.02f * sign, -1f, 1f);
-                Log("Quaternion c.x: " + raymarching.quaternionC.x.ToString("F2"));
+                LogNumber("Julia constant c", raymarching.quaternionC.x, "F2");
                 break;
             default:
                 raymarching.power = Mathf.Clamp(raymarching.power + (int)sign, 2, 20);
-                Log("Power: " + raymarching.power);
+                LogNumber("Power", raymarching.power, "0");
                 break;
         }
+    }
+
+    private static void LogSwitch(string label, bool on){
+        Log(Loc.T(label) + ": " + Loc.T(on ? "On" : "Off"));
+    }
+
+    private static void LogNumber(string label, float value, string format){
+        Log(Loc.T(label) + ": " + value.ToString(format, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private static void Log(string message){

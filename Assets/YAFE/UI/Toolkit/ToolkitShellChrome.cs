@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using UnityEngine;
 using UnityEngine.UIElements;
+using YAFE.Localization;
 
 namespace YAFE.UI.Toolkit {
 
@@ -51,6 +52,7 @@ namespace YAFE.UI.Toolkit {
             BuildWelcome();
             BuildPaletteEditor();
             BuildHelp();
+            BuildSettings();
             toast = Tk.Pass("Tk Toast", "tk-toast", "tk-faded");
             toastLabel = Tk.Text("");
             toast.Add(toastLabel);
@@ -69,8 +71,8 @@ namespace YAFE.UI.Toolkit {
             navIn.Add(pageButton);
             navIn.Add(Tk.Pass("Spacer", "tk-spacer"));
             VisualElement more = null;
-            navIn.Add(Tk.IconButton("Tk Help", "help", ToggleHelp, null));
-            more = Tk.IconButton("Tk More", "more", () => OpenMoreMenu(more), null);
+            navIn.Add(Tk.IconButton("Tk Help", "help", "Help", ToggleHelp, null));
+            more = Tk.IconButton("Tk More", "more", "More", () => OpenMoreMenu(more), null);
             moreButton = more;
             navIn.Add(more);
             navBar.Add(navIn);
@@ -78,20 +80,20 @@ namespace YAFE.UI.Toolkit {
 
             hud = Tk.Pass("Tk Hud", "tk-hud");
             statusButton = Tk.El("Tk Readout", "tk-statusbtn");
-            statusButton.Add(Tk.IconButton("Tk Reset", "reset", ResetView));
+            statusButton.Add(Tk.IconButton("Tk Reset", "reset", "Reset the view", ResetView));
             statusLabel = Tk.Text("");
             statusButton.Add(statusLabel);
             hud.Add(statusButton);
             hud.Add(Tk.Pass("Spacer", "tk-spacer"));
             pip = Tk.El("Tk PiP", "tk-pip");
             Tk.OnClick(pip, SwapViews);
-            pip.tooltip = "Swap Mandelbrot and Julia";
+            pip.tooltip = Loc.T("Swap Mandelbrot and Julia");
             var pipChip = Tk.Pass("Chip", "tk-chip");
             pipLabel = Tk.Text("Julia");
             pipChip.Add(pipLabel);
             pip.Add(pipChip);
             hud.Add(pip);
-            rotateCompact = Tk.IconButton("Tk Rotate", "orbit", ToggleRotate, null);
+            rotateCompact = Tk.IconButton("Tk Rotate", "orbit", "Rotate the camera", ToggleRotate, null);
             rotateCompact.style.backgroundColor = ChipColour;
             rotateCompact.style.width = 44;
             rotateCompact.style.height = 44;
@@ -112,7 +114,7 @@ namespace YAFE.UI.Toolkit {
         void AddTab(string label, string icon, Action click, Action down = null) {
             var t = Tk.El("Tk Tab " + label, "tk-tab");
             t.Add(ToolkitIcons.Icon(icon));
-            t.Add(Tk.Text(label));
+            t.Add(Tk.Text(Loc.T(label)));
             Tk.OnClick(t, () => { ShellHaptics.Selection(); click(); }, down);
             toolbarIn.Add(t);
             tabs[label] = t;
@@ -138,9 +140,9 @@ namespace YAFE.UI.Toolkit {
             sheetTabs = new TkSegmented("Tk Sections", new[] { "View", "Colour", "Compute" }, null, "Tk Section");
             sheetTabs.Changed += i => SetTab(OptionsView.Tabs[i]);
             sheetHead.Add(sheetTabs);
-            sheetTitle = Tk.Text("Export image", "tk-ttl");
+            sheetTitle = Tk.Text("", "tk-ttl");
             sheetHead.Add(sheetTitle);
-            sheetClose = Tk.IconButton("Tk Close", "close", ClosePanel);
+            sheetClose = Tk.IconButton("Tk Close", "close", "Close", ClosePanel);
             sheetHead.Add(sheetClose);
             sheet.Add(sheetHead);
             sheetBody = Tk.Pass("Body");
@@ -153,7 +155,7 @@ namespace YAFE.UI.Toolkit {
 
         void BuildRegular() {
             islandLeft = Tk.El("Tk Island Left", "tk-island");
-            sidebarButton = Tk.IconButton("Tk Sidebar Button", "sidebar", ToggleSidebar);
+            sidebarButton = Tk.IconButton("Tk Sidebar Button", "sidebar", "Library", ToggleSidebar);
             islandLeft.Add(sidebarButton);
             leftSep = Tk.Pass("Sep", "tk-sep");
             islandLeft.Add(leftSep);
@@ -169,21 +171,22 @@ namespace YAFE.UI.Toolkit {
             pageButtonRegular.Add(ToolkitIcons.Icon("chevd", "tk-s18"));
             Tk.OnClick(pageButtonRegular, () => OpenPageMenu(pageButtonRegular));
             islandLeft.Add(pageButtonRegular);
-            helpButtonRegular = Tk.IconButton("Tk Help Button", "help", ToggleHelp);
-            helpButtonRegular.tooltip = "Help (F1)";
+            helpButtonRegular = Tk.IconButton("Tk Help Button", "help", "Help (F1)", ToggleHelp);
             islandLeft.Add(helpButtonRegular);
+            settingsButton = Tk.IconButton("Tk Settings Button", "settings", "Settings", ToggleSettings);
+            islandLeft.Add(settingsButton);
             chromeLayer.Add(islandLeft);
 
             islandRight = Tk.El("Tk Island Right", "tk-island");
-            islandRight.Add(Tk.IconButton("Tk Reset View", "reset", ResetView));
-            islandRight.Add(Tk.IconButton("Tk Share", "share", () => Share(false), "tk-s20", () => Share(true)));
-            islandRight.Add(Tk.IconButton("Tk Save View", "bookmarkplus", SaveView));
+            islandRight.Add(Tk.IconButton("Tk Reset View", "reset", "Reset the view", ResetView));
+            islandRight.Add(Tk.IconButton("Tk Share", "share", "Share", () => Share(false), "tk-s20", () => Share(true)));
+            islandRight.Add(Tk.IconButton("Tk Save View", "bookmarkplus", "Save this view", SaveView));
             BuildExportButton();
             islandRight.Add(exportButton);
             islandRight.Add(Tk.Pass("Sep", "tk-sep"));
-            colourButton = Tk.IconButton("Tk Colour", "palette", () => ToggleOptions(OptionSection.Colour));
+            colourButton = Tk.IconButton("Tk Colour", "palette", "Colour", () => ToggleOptions(OptionSection.Colour));
             islandRight.Add(colourButton);
-            inspectorButton = Tk.IconButton("Tk Inspector Button", "inspector", ToggleInspector);
+            inspectorButton = Tk.IconButton("Tk Inspector Button", "inspector", "Options", ToggleInspector);
             islandRight.Add(inspectorButton);
             chromeLayer.Add(islandRight);
 
@@ -197,7 +200,7 @@ namespace YAFE.UI.Toolkit {
             modeSeg.AddToClassList("tk-fit");
             modeSeg.Changed += i => SetMode((ViewMode)i);
             modeIsland.Add(modeSeg);
-            rotateButton = Tk.IconButton("Tk Rotate Camera", "orbit", ToggleRotate);
+            rotateButton = Tk.IconButton("Tk Rotate Camera", "orbit", "Rotate the camera", ToggleRotate);
             modeIsland.Add(rotateButton);
             bottomHud.Add(readoutChip);
             bottomHud.Add(modeIsland);
@@ -214,7 +217,7 @@ namespace YAFE.UI.Toolkit {
             inspectorTabs = new TkSegmented("Tk Inspector Sections", new[] { "View", "Colour", "Compute" }, null, "Tk Inspector Section");
             inspectorTabs.Changed += i => SetTab(OptionsView.Tabs[i]);
             ih.Add(inspectorTabs);
-            ih.Add(Tk.IconButton("Tk Inspector Close", "close", ClosePanel));
+            ih.Add(Tk.IconButton("Tk Inspector Close", "close", "Close", ClosePanel));
             inspector.Add(ih);
             inspectorPalHead = Tk.Pass("Palette Head", "tk-phead");
             inspector.Add(inspectorPalHead);
@@ -227,7 +230,7 @@ namespace YAFE.UI.Toolkit {
             sidebar = Tk.El("Tk Sidebar", "tk-panel", "tk-left");
             var sh = Tk.Pass("Head", "tk-phead");
             sh.Add(Tk.Text("YAFE", "tk-wordmark"));
-            var sbOn = Tk.IconButton("Tk Sidebar Close", "sidebar", ToggleSidebar);
+            var sbOn = Tk.IconButton("Tk Sidebar Close", "sidebar", "Close the library", ToggleSidebar);
             Tk.SetOn(sbOn, true);
             sh.Add(sbOn);
             sidebar.Add(sh);
@@ -235,7 +238,7 @@ namespace YAFE.UI.Toolkit {
             sv.AddToClassList("tk-scroll");
             sv.verticalScrollerVisibility = ScrollerVisibility.Hidden;
             sv.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-            var cap = Tk.Text("LIBRARY", "tk-cap");
+            var cap = Tk.Text(Loc.T("Library").ToUpperInvariant(), "tk-cap");
             cap.style.marginTop = 4;
             cap.style.marginBottom = 4;
             sv.Add(cap);
@@ -252,7 +255,7 @@ namespace YAFE.UI.Toolkit {
         VisualElement LibraryRow(string name, string icon, string label, out Label count, Action click) {
             var r = Tk.El(name, "tk-srow");
             r.Add(ToolkitIcons.Icon(icon, "tk-s20"));
-            r.Add(Tk.Text(label));
+            r.Add(Tk.Text(Loc.T(label)));
             count = Tk.Text("", "tk-n");
             r.Add(count);
             Tk.OnClick(r, click);
@@ -289,39 +292,21 @@ namespace YAFE.UI.Toolkit {
             OpenMenu(anchor, new[] { "2D CPU", "2D GPU", "3D" }, (int)Page - 1, i => SelectPage((YafePage)(i + 1)));
         }
 
-        public const string HapticsItem = "Haptic feedback";
-
-        // The haptics setting is in the menu on touch screens only (the devices that can have haptics).
-        bool HapticsInMenu { get { return Touch; } }
-
         void OpenMoreMenu(VisualElement anchor) {
-            var items = new List<string> { "Copy link", "Saved views", "Gallery of famous places" };
-            var acts = new List<Action> { () => { Share(true); Share(false); }, () => OpenLibrary(LibrarySection.Saved), () => OpenLibrary(LibrarySection.Gallery) };
-            int haptics = -1;
-            if (HapticsInMenu) {
-                haptics = items.Count;
-                items.Add(HapticsItem);
-                acts.Add(() => SetHaptics(!ShellHaptics.Enabled));
-            }
+            var items = new List<string> { "Copy link", "Saved views", "Gallery of famous places", "Settings" };
+            var acts = new List<Action> { () => { Share(true); Share(false); }, () => OpenLibrary(LibrarySection.Saved), () => OpenLibrary(LibrarySection.Gallery), OpenSettings };
             if (!Application.isMobilePlatform) {
                 items.Add(Screen.fullScreen ? "Leave full screen" : "Full screen");
                 acts.Add(() => Screen.fullScreen = !Screen.fullScreen);
             }
-            OpenMenu(anchor, items, -1, i => acts[i](), null, i => i == haptics && ShellHaptics.Enabled);
-        }
-
-        // The haptics setting (saved in PlayerPrefs). Turning it on plays one feedback, so the user feels it.
-        void SetHaptics(bool on) {
-            ShellHaptics.Enabled = on;
-            if (helpHaptics != null) helpHaptics.Set(on);   // the switch in the help, when it is open
-            if (on) ShellHaptics.Selection();
-            ShowToast(on ? "Haptic feedback on" : "Haptic feedback off");
+            OpenMenu(anchor, items, -1, i => acts[i]());
         }
 
         // The shell menu (page menu, dropdown rows): under the anchor, inside the safe area; a press outside closes it.
         // down(i): the press of item i (browser actions that need the gesture: the file dialog of Import).
         // isChecked(i): more items with a check mark (settings that are on).
-        bool OpenMenu(VisualElement anchor, IList<string> choices, int selected, Action<int> pick, Action<int> down = null, Func<int, bool> isChecked = null) {
+        // choices are keys (LocTable) and name the elements; display gives the shown text when a choice is not a key.
+        bool OpenMenu(VisualElement anchor, IList<string> choices, int selected, Action<int> pick, Action<int> down = null, Func<int, bool> isChecked = null, Func<string, string> display = null) {
             CloseMenu();
             if (choices == null || choices.Count == 0) return false;
             scrim = Tk.El("Tk Menu Scrim", "tk-scrim");
@@ -331,21 +316,27 @@ namespace YAFE.UI.Toolkit {
             sv.verticalScrollerVisibility = ScrollerVisibility.Hidden;
             sv.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
             sv.style.flexGrow = 1;
+            var texts = new List<Label>();
             for (int i = 0; i < choices.Count; i++) {
                 int index = i;
                 var item = Tk.El("Tk Menu Item " + choices[i], "tk-menu-item");
                 var ck = Tk.Pass("Check", "tk-ck");
                 if (i == selected || (isChecked != null && isChecked(i))) ck.Add(ToolkitIcons.Icon("check", "tk-s20"));
                 item.Add(ck);
-                item.Add(Tk.Text(choices[i]));
+                var text = Tk.Text(display != null ? display(choices[i]) : Loc.T(choices[i]));
+                texts.Add(text);
+                item.Add(text);
                 Tk.OnClick(item, () => { CloseMenu(); pick(index); }, down != null ? () => down(index) : (Action)null);
                 sv.Add(item);
             }
             menu.Add(sv);
             float rowH = Touch ? 48f : 36f;
             float longest = 0f;
-            foreach (var c in choices) longest = Mathf.Max(longest, c.Length);
-            float w = Mathf.Clamp(longest * (Touch ? 9.5f : 8.5f) + 72f, 200f, Mathf.Min(360f, SafePt.width - 16f));
+            foreach (var t in texts) longest = Mathf.Max(longest, t.text.Length);
+            // The width comes from the number of characters: the texts have no size before the layout. A menu that needs
+            // more gets the measured width one frame later.
+            float widest = Mathf.Min(360f, SafePt.width - 16f);
+            float w = Mathf.Clamp(longest * (Touch ? 9.5f : 8.5f) + 72f, 200f, widest);
             float h = Mathf.Min(choices.Count * rowH + 10f, SafePt.height * 0.6f);
             Rect a = anchor.worldBound;
             float x = Mathf.Clamp(a.xMax - w, SafePt.xMin + 8f, SafePt.xMax - w - 8f);
@@ -353,6 +344,15 @@ namespace YAFE.UI.Toolkit {
             float y = a.yMax + 4f;
             if (y + h > SafePt.yMax - 8f) y = Mathf.Max(SafePt.yMin + 8f, a.yMin - 4f - h);
             Tk.Place(menu, x, y, null, null, w, h);
+            var opened = menu;
+            opened.schedule.Execute(() => {
+                float need = 0f;
+                foreach (var t in texts) need = Mathf.Max(need, t.MeasureTextSize(t.text, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined).x);
+                float fit = Mathf.Clamp(Mathf.Ceil(need) + 62f, 200f, widest);   // the check mark, the paddings and the border
+                if (fit <= w) return;
+                opened.style.width = fit;
+                opened.style.left = Mathf.Clamp(a.center.x < ScreenPt.x * 0.5f ? a.xMin : a.xMax - fit, SafePt.xMin + 8f, SafePt.xMax - fit - 8f);
+            });
             overlayLayer.Add(scrim);
             overlayLayer.Add(menu);
             menuOpen = true;
@@ -374,6 +374,7 @@ namespace YAFE.UI.Toolkit {
             root.EnableInClassList("tk-touch", Touch);
             root.EnableInClassList("tk-pointer", !Touch);
             root.EnableInClassList("tk-land", land);
+            root.EnableInClassList("tk-narrow", ScreenPt.x < 350f);
             float W = ScreenPt.x, H = ScreenPt.y;
             float sat = SafePt.yMin, sab = Mathf.Max(0f, H - SafePt.yMax), sal = SafePt.xMin, sar = Mathf.Max(0f, W - SafePt.xMax);
             var page = Page;
@@ -394,11 +395,12 @@ namespace YAFE.UI.Toolkit {
             }
             if (!shown || Immersive) CloseMenu();
 
+            Tk.SetOn(settingsButton, Panel == ShellPanel.Settings);
             pageLabel.text = PageName(page);
             pageLabelRegular.text = PageName(page);
             pagesSeg.Select((int)page - 1, false);
             for (int i = 0; i < OptionsView.Tabs.Length; i++) {
-                string t = OptionsView.TabTitle(OptionsView.Tabs[i], page);
+                string t = Loc.T(OptionsView.TabTitle(OptionsView.Tabs[i], page));
                 sheetTabs.SetLabel(i, t);
                 inspectorTabs.SetLabel(i, t);
             }
@@ -424,7 +426,7 @@ namespace YAFE.UI.Toolkit {
         }
 
         void LayoutCompact(float W, float H, float sat, float sab, float sal, float sar, bool land, YafePage page) {
-            foreach (var e in new[] { islandLeft, islandRight, bottomHud, juliaChip, inspector, sidebar, exportPopover, helpCard }) Tk.SetShown(e, false);
+            foreach (var e in new[] { islandLeft, islandRight, bottomHud, juliaChip, inspector, sidebar, exportPopover, helpCard, settingsCard }) Tk.SetShown(e, false);
             Tk.SetShown(navBar, true);
             bool open = Panel != ShellPanel.None;
             float tb = land ? 44f : 56f;
@@ -448,12 +450,13 @@ namespace YAFE.UI.Toolkit {
             Tk.SetShown(sheet, open);
             bool opts = Panel == ShellPanel.Options, export = Panel == ShellPanel.Export, welcomeOn = Panel == ShellPanel.Welcome;
             bool lib = Panel == ShellPanel.Library, pal = Panel == ShellPanel.Palette, helpOn = Panel == ShellPanel.Help;
+            bool settingsOn = Panel == ShellPanel.Settings;
             if (open) {
                 if (opts) MoveOptionsTo(sheetBody);
                 if (options.Scroll.parent == sheetBody) Tk.SetShown(options.Scroll, opts);
                 Tk.SetShown(sheetTabs, opts);
-                Tk.SetShown(sheetTitle, export || helpOn);
-                sheetTitle.text = helpOn ? "Help" : "Export image";
+                Tk.SetShown(sheetTitle, export || helpOn || settingsOn);
+                sheetTitle.text = Loc.T(helpOn ? "Help" : settingsOn ? "Settings" : "Export image");
                 Tk.SetShown(sheetClose, !pal);
                 if (land) {
                     sheet.RemoveFromClassList("tk-animate");
@@ -466,7 +469,11 @@ namespace YAFE.UI.Toolkit {
                     if (!sheetDragging) {
                         sheet.AddToClassList("tk-animate");
                         float h = SheetHeightFor(Panel, H, sat, sab);
-                        if (sheet.resolvedStyle.display != DisplayStyle.Flex || float.IsNaN(sheet.resolvedStyle.height) || sheet.resolvedStyle.height < 1f) {
+                        if (keepSheetHeight > 0f) {
+                            sheet.RemoveFromClassList("tk-animate");
+                            sheet.style.height = h;
+                            sheet.schedule.Execute(() => sheet.AddToClassList("tk-animate"));
+                        } else if (sheet.resolvedStyle.display != DisplayStyle.Flex || float.IsNaN(sheet.resolvedStyle.height) || sheet.resolvedStyle.height < 1f) {
                             // Opening: start from the bottom edge so the height eases in.
                             sheet.style.height = 0f;
                             sheet.schedule.Execute(() => sheet.style.height = h);
@@ -492,13 +499,15 @@ namespace YAFE.UI.Toolkit {
             LayoutLibraryCompact(open && lib, sab);
             LayoutExport(sheetBody, open && export);
             LayoutPalette(sheetHead, sheetBody, open && pal, sab, land ? sar : 0f);   // the side panel reaches the bottom edge too
+            keepSheetHeight = 0f;
             LayoutHelp(true, open && helpOn, W, H, sat, sab, sal, sar);
+            LayoutSettings(true, open && settingsOn, W, H, sat, sab, sal, sar);
             Tk.SetShown(sheetHead, Panel != ShellPanel.Welcome);   // the welcome has no tabs and no close (mockup i)
             LayoutWelcome(true, H, sab, sat, sar, land);
 
             // The hud sits above the sheet: a tall sheet (the large detent) leaves no room for it under the nav bar.
             bool hudRoom = !open || land || H - SheetHeightFor(Panel, H, sat, sab) - 12f - 44f >= sat + 44f + 8f;
-            bool hudShown = !(land && open) && hudRoom && Panel != ShellPanel.Library && Panel != ShellPanel.Palette && Panel != ShellPanel.Help;
+            bool hudShown = !(land && open) && hudRoom && Panel != ShellPanel.Library && Panel != ShellPanel.Palette && Panel != ShellPanel.Help && !settingsOn;
             Tk.SetShown(hud, hudShown);
             Tk.Place(hud, 12f + sal, null, 12f + sar, tb + sab + 12f);
             bool d3 = page == YafePage.Gpu3D;
@@ -529,7 +538,8 @@ namespace YAFE.UI.Toolkit {
             Tk.Place(islandLeft, (SidebarOpen ? left : sal) + 12f, top, null, null);
             Tk.SetShown(sidebarButton, !SidebarOpen);
             Tk.SetShown(leftSep, !SidebarOpen);
-            bool narrowPages = visW0 < 700f;
+            // The page names and the two islands do not fit side by side below this width (iPad mini: 744 pt).
+            bool narrowPages = visW0 < 780f;
             Tk.SetShown(pagesSeg, !narrowPages);
             Tk.SetShown(pageButtonRegular, narrowPages);
 
@@ -577,6 +587,7 @@ namespace YAFE.UI.Toolkit {
             LayoutExport(exportPopover, Panel == ShellPanel.Export);
             LayoutPalette(inspectorPalHead, inspectorBody, Panel == ShellPanel.Palette, sab);
             LayoutHelp(false, Panel == ShellPanel.Help, W, H, sat, sab, sal, sar);
+            LayoutSettings(false, Panel == ShellPanel.Settings, W, H, sat, sab, sal, sar);
             LayoutWelcome(false, H, sab);
         }
 
@@ -586,13 +597,14 @@ namespace YAFE.UI.Toolkit {
             float large = ShellLayout.LargeHeight(H, sat);
             if (p == ShellPanel.Welcome) return WelcomeHeight(H, sab);
             if (SheetDetent == Detent.Large || p == ShellPanel.Library || p == ShellPanel.Help) return large;
+            if (p == ShellPanel.Settings) return SettingsHeight(large, sab);
             if (p == ShellPanel.Palette) return Mathf.Min(large, Mathf.Round(H * 0.64f));
             if (p == ShellPanel.Export) return Mathf.Max(ShellLayout.MediumHeight(H), Mathf.Min(large, 560f + sab));
             return ShellLayout.DetentHeight(SheetDetent, H, sat);
         }
 
         void SetSheetContentRight(float right) {
-            foreach (var sv in new[] { options.Scroll, libraryGrid, exportScroll, paletteScroll }) {
+            foreach (var sv in new[] { options.Scroll, libraryGrid, exportScroll, paletteScroll, settingsScroll }) {
                 if (sv != null) sv.contentContainer.style.paddingRight = right;
             }
         }
@@ -620,6 +632,7 @@ namespace YAFE.UI.Toolkit {
                 float tb = Class == SizeClass.CompactHeight ? 44f : 56f;
                 hud.style.bottom = tb + Mathf.Max(0f, ScreenPt.y - SafePt.yMax) + 12f;
             }
+            PlaceIslands();
             if (Class == SizeClass.Regular && Panel == ShellPanel.Export) {
                 Rect a = exportButton.worldBound;
                 float w = exportPopover.resolvedStyle.width;
@@ -628,6 +641,15 @@ namespace YAFE.UI.Toolkit {
                     exportPopover.style.left = Mathf.Clamp(a.xMax - w + 4f, 12f, ScreenPt.x - w - 12f);
                     exportPopover.style.top = a.yMax + 12f;
                 }
+            }
+        }
+
+        void PlaceIslands() {
+            if (Class == SizeClass.Regular) {
+                // Between an open sidebar and an open inspector the two islands do not fit in one line on an iPad mini:
+                // the right one goes under the left one.
+                Rect l = islandLeft.worldBound, r = islandRight.worldBound;
+                if (l.width > 0f && r.width > 0f) islandRight.style.top = SafePt.yMin + 12f + (l.xMax + 8f > r.xMin ? l.height + 8f : 0f);
             }
         }
 
@@ -704,7 +726,7 @@ namespace YAFE.UI.Toolkit {
             var fps = root3 != null ? root3.GetComponent<FPSDisplay>() : null;
             if (fps != null) {
                 float f = fps.FramesPerSecond;
-                if (f > 0f) fpsText = f.ToString(f >= 10f ? "0" : "0.0", CultureInfo.InvariantCulture) + " fps";
+                if (f > 0f) fpsText = f.ToString(f >= 10f ? "0" : "0.0", CultureInfo.InvariantCulture) + " " + Loc.T("fps");
             }
             if (page == YafePage.Gpu3D) {
                 string type = OptionText("dropdown:Type Dropdown");
@@ -716,9 +738,9 @@ namespace YAFE.UI.Toolkit {
             bool julia = ShellLayout.ForClass(Mode, Class) == ViewMode.Julia;
             double? cx = julia ? s.jx : s.mx, cy = julia ? s.jy : s.my, half = julia ? s.jz : s.mz;
             string zoom = half.HasValue ? StatusText.Zoom(half.Value.ToString("R", CultureInfo.InvariantCulture)) : "";
-            string it = s.iterations.HasValue ? s.iterations.Value.ToString(CultureInfo.InvariantCulture) + " it" : "";
+            string it = s.iterations.HasValue ? s.iterations.Value.ToString(CultureInfo.InvariantCulture) + " " + Loc.T("it") : "";
             string centre = cx.HasValue && cy.HasValue ? Complex(cx.Value, cy.Value, 6) : "";
-            string zoomFull = zoom.Length > 0 ? "<color=" + Dim + ">zoom</color> " + zoom : "";
+            string zoomFull = zoom.Length > 0 ? "<color=" + Dim + ">" + Loc.T("zoom") + "</color> " + zoom : "";
             if (page == YafePage.Cpu2D) {
                 string algorithm = OptionText("dropdown:Rendering Algorithm Dropdown");
                 string state = CpuState(root3, julia);
@@ -730,7 +752,7 @@ namespace YAFE.UI.Toolkit {
                     var image = orbit.CurrentBuddhabrot;
                     string n = StatusText.Samples(image != null ? image.Samples : 0);
                     string name = algorithm.Length > 0 ? algorithm : "Buddhabrot";
-                    if (orbit.BuddhabrotRunning && state.Length == 0) state = "accumulating";
+                    if (orbit.BuddhabrotRunning && state.Length == 0) state = Loc.T("accumulating");
                     SetReadout(new[] { name, n }, new[] { name, n, it, backend, state });
                 } else {
                     SetReadout(new[] { zoom, it, state }, new[] { centre, zoomFull, it, backend, state.Length > 0 ? state : algorithm });
@@ -756,7 +778,7 @@ namespace YAFE.UI.Toolkit {
             FractalCPU view = julia ? root.GetComponentInChildren<JuliaCPU>() : root.GetComponentInChildren<MandelbrotCPU>();
             if (view == null || view.RenderSerial == 0) return "";   // nothing drawn yet
             int p = Mathf.Clamp((int)(view.GetProgress() * 100f), 0, 100);
-            return p >= 100 ? "done" : p.ToString(CultureInfo.InvariantCulture) + " %";
+            return p >= 100 ? Loc.T("done") : p.ToString(CultureInfo.InvariantCulture) + " %";
         }
 
         string OptionText(string id) {
@@ -764,7 +786,7 @@ namespace YAFE.UI.Toolkit {
             if (d == null || d.options == null || d.get == null) return "";
             var list = d.options();
             int i = d.get();
-            return list != null && i >= 0 && i < list.Count ? list[i] : "";
+            return list != null && i >= 0 && i < list.Count ? d.Display(list[i]) : "";
         }
 
         static string Complex(double re, double im, int digits) {
@@ -807,7 +829,7 @@ namespace YAFE.UI.Toolkit {
         void UpdateToast() {
             if (toastLogCount != LogsController.Count) {
                 toastLogCount = LogsController.Count;
-                string m = StatusText.Message(LogsController.LastMessage);
+                string m = LogsController.LastMessage;
                 if (Time.unscaledTime >= quietUntil && !string.IsNullOrEmpty(m) && ChromeShown) ShowToast(m);
             }
             if (toast.resolvedStyle.display == DisplayStyle.Flex && Time.unscaledTime > toastUntil) {

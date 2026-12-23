@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
@@ -12,7 +13,7 @@ namespace YAFE.UI {
 
     public abstract class OptionDescriptor {
         public string id;
-        public string label;
+        public string label;               // in English, a key of LocTable
         public Func<bool> visible;
         // Presentation hints for the UI Toolkit shell ([43] phase 2b). ShellHints sets
         // them for the built-in rows; a registered extra can set its own.
@@ -84,6 +85,10 @@ namespace YAFE.UI {
         public Func<IList<string>> options;
         public Func<int> get;
         public Action<int> set;
+        // The shown text of a choice. The choices themselves are in English: links and saved settings use them. Null: the
+        // choice is the key (LocTable).
+        public Func<string, string> display;
+        public string Display(string choice) { return display != null ? display(choice) : Loc.T(choice); }
     }
 
     public sealed class ButtonOption : OptionDescriptor {

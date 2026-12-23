@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
@@ -63,8 +64,8 @@ namespace YAFE.UI {
             armed = null;
             int index = Store.IndexOf(preferredName);
             if (index < 0 && Store.Count > 0) index = 0;
-            if (index >= 0) Load(index); else StartNew(PaletteGradient.Default(Store.UniqueName("Palette 1")));
-            Say(IsNew ? "New palette. Change the colours, then press Save." : "", false);
+            if (index >= 0) Load(index); else StartNew(PaletteGradient.Default(Store.UniqueName(Loc.T("Palette {0}", 1))));
+            Say(IsNew ? Loc.T("New palette. Change the colours, then press Save.") : "", false);
         }
 
         void Load(int index) {
@@ -93,23 +94,22 @@ namespace YAFE.UI {
             return false;
         }
 
-        string NotSaved(string again) {
-            return "The changes of '" + Working.name + "' are not saved. " + again + " again to drop them, or press Save.";
-        }
+        // text: "The changes of '{0}' are not saved. ...".
+        string NotSaved(string text) { return Loc.T(text, Working.name); }
 
         public bool SelectPalette(int index) {
             if (index < 0 || index >= Store.Count) return false;
             if (index == StoreIndex) { armed = null; return true; }
-            if (!Confirmed("select:" + index.ToString(CultureInfo.InvariantCulture), HasUnsavedWork, NotSaved("Select the palette"))) return false;
+            if (!Confirmed("select:" + index.ToString(CultureInfo.InvariantCulture), HasUnsavedWork, NotSaved("The changes of '{0}' are not saved. Select the palette again to drop them, or press Save."))) return false;
             Load(index);
             Say("", false);
             return true;
         }
 
         public bool NewPalette() {
-            if (!Confirmed("new", HasUnsavedWork, NotSaved("Press New"))) return false;
-            StartNew(PaletteGradient.Default(Store.UniqueName("Palette " + (Store.Count + 1).ToString(CultureInfo.InvariantCulture))));
-            Say("New palette. Change the colours, then press Save.", false);
+            if (!Confirmed("new", HasUnsavedWork, NotSaved("The changes of '{0}' are not saved. Press New palette again to drop them, or press Save."))) return false;
+            StartNew(PaletteGradient.Default(Store.UniqueName(Loc.T("Palette {0}", Store.Count + 1))));
+            Say(Loc.T("New palette. Change the colours, then press Save."), false);
             return true;
         }
 
@@ -117,11 +117,11 @@ namespace YAFE.UI {
         public bool Duplicate() {
             armed = null;
             var copy = Working.Clone();
-            copy.name = Store.UniqueName(Working.name.Length > 0 ? Working.name + " copy" : "Palette");
+            copy.name = Store.UniqueName(Working.name.Length > 0 ? Loc.T("{0} copy", Working.name) : Loc.T("Palette"));
             int keep = Selected;
             StartNew(copy);
             Selected = Mathf.Clamp(keep, 0, Working.Count - 1);
-            Say("Copy made. Press Save to keep '" + copy.name + "'.", false);
+            Say(Loc.T("Copy made. Press Save to keep '{0}'.", copy.name), false);
             return true;
         }
 
@@ -129,10 +129,10 @@ namespace YAFE.UI {
             armed = null;
             if (StoreIndex >= 0) {
                 Load(StoreIndex);
-                Say("The saved colours of '" + Working.name + "' are back.", false);
+                Say(Loc.T("The saved colours of '{0}' are back.", Working.name), false);
             } else {
                 StartNew(PaletteGradient.Default(Working.name));
-                Say("The new palette has its first colours again.", false);
+                Say(Loc.T("The new palette has its first colours again."), false);
             }
             return true;
         }
@@ -150,7 +150,7 @@ namespace YAFE.UI {
             StoreIndex = index;
             saved = Store.Get(index);
             Version++;
-            Say("Saved '" + Working.name + "'.", false);
+            Say(Loc.T("Saved '{0}'.", Working.name), false);
             var handler = Saved;
             if (handler != null) handler(Working.name);
             return true;
@@ -159,25 +159,25 @@ namespace YAFE.UI {
         /// Deletes the saved palette (second request), or drops a new palette that is not saved.
         public bool DeletePalette() {
             if (StoreIndex < 0) {
-                if (!Confirmed("delete", HasUnsavedWork, "'" + Working.name + "' is not saved. Press Delete again to drop it.")) return false;
+                if (!Confirmed("delete", HasUnsavedWork, Loc.T("'{0}' is not saved. Press Delete palette again to drop it.", Working.name))) return false;
                 string dropped = Working.name;
-                if (Store.Count > 0) Load(0); else StartNew(PaletteGradient.Default(Store.UniqueName("Palette 1")));
-                Say("'" + dropped + "' was not saved; it is gone.", false);
+                if (Store.Count > 0) Load(0); else StartNew(PaletteGradient.Default(Store.UniqueName(Loc.T("Palette {0}", 1))));
+                Say(Loc.T("'{0}' was not saved; it is gone.", dropped), false);
                 return true;
             }
             string name = Store.NameAt(StoreIndex);
-            if (!Confirmed("delete", true, "Press Delete again to delete the palette '" + name + "'. This cannot be undone.")) return false;
+            if (!Confirmed("delete", true, Loc.T("Press Delete palette again to delete '{0}'. This cannot be undone.", name))) return false;
             int index = StoreIndex;
             Store.Delete(index);
             if (Store.Count > 0) Load(Mathf.Min(index, Store.Count - 1));
-            else StartNew(PaletteGradient.Default(Store.UniqueName("Palette 1")));
-            Say("Deleted '" + name + "'.", false);
+            else StartNew(PaletteGradient.Default(Store.UniqueName(Loc.T("Palette {0}", 1))));
+            Say(Loc.T("Deleted '{0}'.", name), false);
             return true;
         }
 
         /// True when the editor can close. With changes that are not saved, the first request only warns.
         public bool RequestClose() {
-            return Confirmed("close", HasUnsavedWork, NotSaved("Press Close"));
+            return Confirmed("close", HasUnsavedWork, NotSaved("The changes of '{0}' are not saved. Close again to drop them, or press Save."));
         }
 
         // ---------------------------------------------------------------- editing
@@ -188,7 +188,7 @@ namespace YAFE.UI {
             if (string.Equals(name, Working.name, StringComparison.Ordinal)) { Version++; return; }
             Working.name = name;
             Version++;
-            Say(name.Length == 0 ? "Give the palette a name." : "", name.Length == 0);
+            Say(name.Length == 0 ? Loc.T("Give the palette a name.") : "", name.Length == 0);
         }
 
         public void SelectStop(int index) {
@@ -212,7 +212,7 @@ namespace YAFE.UI {
             position = PaletteGradient.ClampPosition(position);
             int index = Working.Add(position, Working.ColorAt(Mathf.Min(position, PaletteGradient.Scale - 1)));
             if (index < 0) {
-                Say("A palette can have at most " + PaletteGradient.MaxStops.ToString(CultureInfo.InvariantCulture) + " colour stops.", true);
+                Say(Loc.T("A palette can have at most {0} colour stops.", PaletteGradient.MaxStops), true);
                 return -1;
             }
             Selected = index;
@@ -240,7 +240,7 @@ namespace YAFE.UI {
         public bool DeleteStop() {
             armed = null;
             if (Working.Count <= PaletteGradient.MinStops) {
-                Say("A palette needs 2 or more colour stops.", true);
+                Say(Loc.T("A palette needs 2 or more colour stops."), true);
                 return false;
             }
             Working.RemoveAt(Selected);
@@ -272,7 +272,7 @@ namespace YAFE.UI {
             armed = null;
             var result = PaletteCodec.Parse(text, fileName);
             if (!result.Ok) {
-                Say("Import: " + result.error, true);
+                Say(Loc.T("Import: {0}", result.error), true);
                 return 0;
             }
             int notAdded, first;
@@ -280,11 +280,11 @@ namespace YAFE.UI {
             int added = Store.Import(result.palettes, out notAdded, out first);
             int left = notAdded + result.skipped;
             string message;
-            if (added == 0 && first >= 0) message = "These palettes are in the list already.";
-            else if (added == 0) message = "No palette was added" + (Store.Count >= PaletteStore.MaxPalettes ? " (the palette list is full)." : ".");
-            else message = "Imported " + added.ToString(CultureInfo.InvariantCulture) + (added == 1 ? " palette." : " palettes.");
-            if (left > 0) message += " " + left.ToString(CultureInfo.InvariantCulture) + " not added (not usable, or over the limits).";
-            if (result.format == "ugr" && added > 0) message += " Ultra Fractal curves are read as straight segments.";
+            if (added == 0 && first >= 0) message = Loc.T("These palettes are in the list already.");
+            else if (added == 0) message = Loc.T(Store.Count >= PaletteStore.MaxPalettes ? "No palette was added (the palette list is full)." : "No palette was added.");
+            else message = Loc.Count(added, "Imported {0} palette.", "Imported {0} palettes.");
+            if (left > 0) message += " " + Loc.T("{0} not added (not usable, or over the limits).", left);
+            if (result.format == "ugr" && added > 0) message += " " + Loc.T("Ultra Fractal curves are read as straight segments.");
             if (first >= 0 && !wasDirty) Load(first);
             else if (StoreIndex >= 0) saved = Store.Get(StoreIndex);
             Version++;

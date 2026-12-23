@@ -3,10 +3,13 @@ using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
 using UnityEngine.UIElements;
+using YAFE.Localization;
 
 namespace YAFE.UI.Toolkit {
 
     // Small controls of the shell, built from plain VisualElements and the shell USS (no default theme look).
+    // The labels that a control takes are English keys (LocTable): the control shows their text in the language in use.
+    // Tk.Text, SetLabel and SetValue take the final text.
     // Every control a finger or a pointer can use has the class "tk-hit": the checks measure those (>= 44 pt on touch).
     public static class Tk {
 
@@ -40,18 +43,19 @@ namespace YAFE.UI.Toolkit {
             if (down != null) e.RegisterCallback<PointerDownEvent>(_ => down(), TrickleDown.TrickleDown);
         }
 
-        public static VisualElement IconButton(string name, string icon, Action click, string iconSize = "tk-s20", Action down = null) {
+        // label: what the button does, in English (a key of LocTable). It is the name of the button (tooltip).
+        public static VisualElement IconButton(string name, string icon, string label, Action click, string iconSize = "tk-s20", Action down = null) {
             var b = El(name, "tk-ib");
             b.Add(ToolkitIcons.Icon(icon, iconSize));
             OnClick(b, click, down);
-            b.tooltip = name.StartsWith("Tk ", StringComparison.Ordinal) ? name.Substring(3) : name;
+            b.tooltip = Loc.T(label);
             return b;
         }
 
         public static VisualElement Button(string name, string label, Action click, bool primary = false, Action down = null) {
             var b = El(name, "tk-btn");
             if (primary) b.AddToClassList("tk-primary");
-            b.Add(Text(label));
+            b.Add(Text(Loc.T(label)));
             OnClick(b, click, down);
             return b;
         }
@@ -88,7 +92,7 @@ namespace YAFE.UI.Toolkit {
 
         // Upper case for subheads (UI Toolkit has no text-transform).
         public static Label Cap(string name, string text) {
-            var l = Text(text.ToUpperInvariant(), "tk-cap");
+            var l = Text(Loc.T(text).ToUpperInvariant(), "tk-cap");
             l.name = name;
             return l;
         }
@@ -100,14 +104,15 @@ namespace YAFE.UI.Toolkit {
         public int Selected { get; private set; } = -1;
         public event Action<int> Changed;
 
-        public TkSegmented(string name, IList<string> labels, string[] icons = null, string segmentPrefix = null) {
+        // display(i): the shown text of segment i; null uses its label as the key.
+        public TkSegmented(string name, IList<string> labels, string[] icons = null, string segmentPrefix = null, Func<int, string> display = null) {
             this.name = name;
             AddToClassList("tk-seg");
             for (int i = 0; i < labels.Count; i++) {
                 int index = i;
                 var s = Tk.El((segmentPrefix ?? name) + " " + labels[i], "tk-segment");
                 if (icons != null && i < icons.Length && icons[i] != null) s.Add(ToolkitIcons.Icon(icons[i], "tk-s18"));
-                s.Add(Tk.Text(labels[i]));
+                s.Add(Tk.Text(display != null ? display(i) : Loc.T(labels[i])));
                 Tk.OnClick(s, () => Pick(index));
                 Add(s);
                 segments.Add(s);
@@ -151,7 +156,7 @@ namespace YAFE.UI.Toolkit {
             AddToClassList("tk-row");
             AddToClassList("tk-slider");
             var top = Tk.Pass("Top", "tk-top");
-            top.Add(Tk.Text(label, "tk-lab"));
+            top.Add(Tk.Text(Loc.T(label), "tk-lab"));
             var f = Tk.Pass("Field", "tk-field");
             field = new TkValueField(name + " Field");
             field.Submit = Submit;
@@ -275,7 +280,7 @@ namespace YAFE.UI.Toolkit {
         public TkSwitchRow(string name, string label) {
             this.name = name;
             AddToClassList("tk-row");
-            Add(Tk.Text(label, "tk-lab"));
+            Add(Tk.Text(Loc.T(label), "tk-lab"));
             sw = Tk.Pass("Switch", "tk-switch");
             sw.Add(Tk.Pass("Knob", "tk-knob"));
             Add(sw);
@@ -298,7 +303,7 @@ namespace YAFE.UI.Toolkit {
         public TkMenuRow(string name, string label, Action open) {
             this.name = name;
             AddToClassList("tk-row");
-            Add(Tk.Text(label, "tk-lab"));
+            Add(Tk.Text(Loc.T(label), "tk-lab"));
             var v = Tk.Pass("Value", "tk-val");
             value = Tk.Text("");
             v.Add(value);
@@ -345,7 +350,7 @@ namespace YAFE.UI.Toolkit {
         public TkStepper(string name, string label) {
             this.name = name;
             AddToClassList("tk-row");
-            Add(Tk.Text(label, "tk-lab"));
+            Add(Tk.Text(Loc.T(label), "tk-lab"));
             value = Tk.Text("", "tk-step-val");
             Add(value);
             var box = Tk.Pass("Stepper", "tk-stepper");
@@ -402,7 +407,7 @@ namespace YAFE.UI.Toolkit {
 
         // Rebuilds the cells when the choices change. rank: the display rank of a choice (lower first, equal ranks
         // keep the list order); null keeps the list order. OnPick and Select use the choice index.
-        public void SetChoices(IList<string> choices, Func<int, string, Texture> picture, Func<string, string> shortName, Func<string, int> rank = null) {
+        public void SetChoices(IList<string> choices, Func<int, string, Texture> picture, Func<string, string> shortName, Func<string, int> rank = null, Func<string, string> display = null) {
             string sig = choices == null ? "" : string.Join("\n", choices);
             if (sig == signature) return;
             signature = sig;
@@ -427,7 +432,7 @@ namespace YAFE.UI.Toolkit {
                 if (tex != null) pic.style.backgroundImage = new StyleBackground(tex as Texture2D);
                 else pic.AddToClassList("tk-pic-empty");
                 cell.Add(pic);
-                var l = Tk.Text(text, "tk-pic-label");
+                var l = Tk.Text(display != null ? display(choices[i]) : Loc.T(text), "tk-pic-label");
                 cell.Add(l);
                 Tk.OnClick(cell, () => { ShellHaptics.Selection(); OnPick?.Invoke(index); });
                 items.Add(cell);
@@ -485,18 +490,20 @@ namespace YAFE.UI.Toolkit {
             this.name = name;
             AddToClassList("tk-row");
             AddToClassList("tk-segrow");
-            Add(Tk.Text(label, "tk-lab"));
+            Add(Tk.Text(Loc.T(label), "tk-lab"));
         }
 
-        public void SetChoices(IList<string> choices) {
+        // display: the shown text of a choice; null uses the choice as the key.
+        public void SetChoices(IList<string> choices, Func<string, string> display = null) {
             string sig = choices == null ? "" : string.Join("\n", choices);
             if (sig == signature) return;
             signature = sig;
             if (seg != null) seg.RemoveFromHierarchy();
             if (choices == null) return;
-            var labels = new List<string>();
-            foreach (var c in choices) { int sp = c.IndexOf(' '); labels.Add(sp > 0 ? c.Substring(0, sp) : c); }
-            seg = new TkSegmented(name + " Choices", labels, null, name);
+            // The element names have the first word of the choice; the label is the whole text.
+            var names = new List<string>();
+            foreach (var c in choices) { int sp = c.IndexOf(' '); names.Add(sp > 0 ? c.Substring(0, sp) : c); }
+            seg = new TkSegmented(name + " Choices", names, null, name, i => display != null ? display(choices[i]) : Loc.T(choices[i]));
             seg.AddToClassList("tk-seg-grow");
             seg.Changed += i => OnPick?.Invoke(i);
             Add(seg);
@@ -511,7 +518,7 @@ namespace YAFE.UI.Toolkit {
             this.name = name;
             AddToClassList("tk-row");
             AddToClassList("tk-nav");
-            Add(Tk.Text(label, "tk-lab"));
+            Add(Tk.Text(Loc.T(label), "tk-lab"));
             Add(ToolkitIcons.Icon("chevr", "tk-s18"));
             Tk.OnClick(this, click);
         }

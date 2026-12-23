@@ -2,10 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
-    // Names and descriptions of bookmarks. Plain ASCII only: the UI font has no other symbols.
+    // Names and descriptions of bookmarks, in the language in use.
     public static class BookmarkText {
 
         public const string PolynomialFamily = "Polynomial";
@@ -39,8 +40,8 @@ namespace YAFE.UI {
             return string.IsNullOrEmpty(name) ? "" : name.Replace('<', '(').Replace('>', ')');
         }
 
-        // Text for the UI font, which has the printable ASCII characters and the ellipsis only: accented Latin
-        // letters lose the accent, typographic quotes and dashes become plain, any other character becomes '?'.
+        // Text for the UI font (Ubuntu): it has the Latin letters with their accents and the usual punctuation. Any other
+        // character becomes '?'; the browser build has no other font to take it from.
         public static string ForDisplay(string text) {
             if (string.IsNullOrEmpty(text)) return "";
             StringBuilder sb = null;
@@ -56,24 +57,14 @@ namespace YAFE.UI {
             return sb != null ? sb.ToString() : text;
         }
 
-        // U+00C0..U+00FF and U+0100..U+017F without their accents.
-        const string Latin1 = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
-        const string LatinA = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlL"
-                            + "lLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
-
         public static char DisplayChar(char c) {
             if (c >= ' ' && c <= '~') return c;
-            if (c == '\u2026') return c;                                        // the ellipsis is in the font
-            if (c >= '\u00C0' && c <= '\u00FF') return Latin1[c - 0xC0];
-            if (c >= '\u0100' && c <= '\u017F') return LatinA[c - 0x100];
+            if (c == '\u00AD') return '-';                                      // soft hyphen
+            if (c >= '\u00A0' && c <= '\u017F') return c;                       // Latin-1 and Latin Extended-A
             switch (c) {
-                case '\u00A0': return ' ';                                      // no-break space
-                case '\u00A1': return '!';
-                case '\u00BF': return '?';
-                case '\u00B7': return '.';                                      // middle dot
-                case '\u00AB': case '\u00BB': case '\u201C': case '\u201D': case '\u201E': return '"';
-                case '\u00B4': case '\u2018': case '\u2019': case '\u201A': return '\'';
-                case '\u2010': case '\u2011': case '\u2012': case '\u2013': case '\u2014': case '\u2212': return '-';
+                case '\u2013': case '\u2014': case '\u2018': case '\u2019': case '\u201A': case '\u201C': case '\u201D':
+                case '\u201E': case '\u2026': case '\u2212': return c;          // dashes, quotes, ellipsis, minus
+                case '\u2010': case '\u2011': case '\u2012': return '-';
                 default: return '?';
             }
         }
@@ -81,16 +72,17 @@ namespace YAFE.UI {
         // Name for a view the user did not name, for example "Mandelbrot -0.7453 + 0.1127i",
         // "Julia c = -0.1226 + 0.7449i" or "Mandelbulb view".
         public static string DefaultName(ViewLinkState s) {
-            if (s == null) return "Bookmark";
-            if (!s.Is2D) return Sanitize((string.IsNullOrEmpty(s.type3D) ? "3D fractal" : s.type3D) + " view");
+            if (s == null) return Loc.T("Bookmark");
+            if (!s.Is2D) return Sanitize(string.IsNullOrEmpty(s.type3D) ? Loc.T("3D fractal view") : Loc.T("{0} view", Loc.T(s.type3D)));
             string family = string.IsNullOrEmpty(s.family) || s.family == PolynomialFamily ? null : s.family;
             string name;
             if (s.juliaView) {
-                name = (family != null ? family + " Julia" : "Julia")
-                       + (s.cr.HasValue && s.ci.HasValue ? " c = " + Complex(s.cr.Value, s.ci.Value, 4) : " set");
+                name = family != null ? Loc.T("{0} Julia", Loc.T(family)) : "Julia";
+                if (s.cr.HasValue && s.ci.HasValue) name += " c = " + Complex(s.cr.Value, s.ci.Value, 4);
+                else if (family == null) name = Loc.T("Julia set");
             } else {
-                name = (family ?? "Mandelbrot")
-                       + (s.mx.HasValue && s.my.HasValue ? " " + Complex(s.mx.Value, s.my.Value, Decimals(s.mz)) : " view");
+                name = family != null ? Loc.T(family) : "Mandelbrot";
+                name = s.mx.HasValue && s.my.HasValue ? name + " " + Complex(s.mx.Value, s.my.Value, Decimals(s.mz)) : Loc.T("{0} view", name);
             }
             return Sanitize(name);
         }
@@ -98,12 +90,12 @@ namespace YAFE.UI {
         // Second line of a list row, for example "CPU 2D, Mandelbrot view, zoom 61x" or "GPU 3D, Mandelbulb".
         public static string Subtitle(ViewLinkState s) {
             if (s == null) return "";
-            if (!s.Is2D) return PageName(s.page) + (string.IsNullOrEmpty(s.type3D) ? "" : ", " + s.type3D);
+            if (!s.Is2D) return PageName(s.page) + (string.IsNullOrEmpty(s.type3D) ? "" : ", " + Loc.T(s.type3D));
             var sb = new StringBuilder(PageName(s.page));
-            if (!string.IsNullOrEmpty(s.family) && s.family != PolynomialFamily) sb.Append(", ").Append(s.family);
-            sb.Append(s.juliaView ? ", Julia view" : ", Mandelbrot view");
+            if (!string.IsNullOrEmpty(s.family) && s.family != PolynomialFamily) sb.Append(", ").Append(Loc.T(s.family));
+            sb.Append(", ").Append(Loc.T("{0} view", s.juliaView ? "Julia" : "Mandelbrot"));
             double? zoom = s.juliaView ? s.jz : s.mz;
-            if (zoom.HasValue) sb.Append(", zoom ").Append(Magnification(zoom.Value));
+            if (zoom.HasValue) sb.Append(", ").Append(Loc.T("zoom")).Append(' ').Append(Magnification(zoom.Value));
             return sb.ToString();
         }
 

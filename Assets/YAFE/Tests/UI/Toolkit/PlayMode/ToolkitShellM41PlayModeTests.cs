@@ -92,24 +92,26 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 yield return OpenShell(s => shell = s);
                 Assert.IsTrue(ShellPointer.ShellActive, "the shell owns Esc while it runs");
 
-                // Phone: the more menu has the setting, checked when on.
+                // Phone: the settings (from the more menu) have the switch.
                 yield return Resize(shell, 393f, 852f, true);
                 Command(shell, "menu more");
                 yield return Frames(3);
-                var item = Shown(shell, "Tk Menu Item " + "Haptic feedback");
-                Assert.IsNotNull(item, "the more menu lists the haptics setting");
-                Assert.AreEqual(1, item.Q("Check").childCount, "on: checked");
+                Assert.IsNotNull(Shown(shell, "Tk Menu Item Settings"), "the more menu opens the settings");
                 Command(shell, "menu none");
+                Command(shell, "panel settings");
+                yield return Seconds(0.6f);
+                var sw = Shown(shell, "Tk Settings Haptics");
+                Assert.IsNotNull(sw, "phone: the settings have the haptics switch");
+                Assert.IsTrue((bool)Get(sw, "Value"));
                 Command(shell, "haptics off");
                 yield return Frames(3);
                 Assert.IsFalse(ShellHaptics.Enabled);
                 Assert.AreEqual(0, PlayerPrefs.GetInt(ShellHaptics.PrefKey, 1), "saved in the prefs");
-                Command(shell, "menu more");
-                yield return Frames(3);
-                Assert.AreEqual(0, Shown(shell, "Tk Menu Item Haptic feedback").Q("Check").childCount, "off: no check");
-                Command(shell, "menu none");
+                Assert.IsFalse((bool)Get(sw, "Value"), "the switch follows the setting");
+                Command(shell, "panel none");
 
                 // Off: a selection plays nothing.
+                yield return Frames(2);
                 ShellHaptics.Reset();
                 heard.Clear();
                 Call(Get(shell, "modeSeg"), "Pick", 2);
@@ -117,28 +119,22 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 Assert.AreEqual(0, heard.Count, "no haptic when off");
                 Assert.AreEqual(1, ShellHaptics.Dropped);
 
-                // The help has the switch on touch screens (also regular ones, which have no more menu).
-                Command(shell, "panel help");
-                yield return Seconds(0.6f);
-                var sw = Shown(shell, "Tk Help Haptics");
-                Assert.IsNotNull(sw, "phone: the help has the haptics switch");
-                Assert.IsFalse((bool)Get(sw, "Value"));
-                Command(shell, "panel none");
                 yield return Resize(shell, 1180f, 820f, true);
-                Command(shell, "panel help");
+                Command(shell, "panel settings");
                 yield return Seconds(0.4f);
-                Assert.IsNotNull(Shown(shell, "Tk Help Haptics"), "regular touch screen: the help has the switch");
+                Assert.IsNotNull(Shown(shell, "Tk Settings Haptics"), "regular touch screen: the settings have the switch");
                 Command(shell, "haptics on");
                 yield return Frames(3);
-                Assert.IsTrue((bool)Get(Shown(shell, "Tk Help Haptics"), "Value"), "the switch follows the setting");
+                Assert.IsTrue((bool)Get(Shown(shell, "Tk Settings Haptics"), "Value"), "the switch follows the setting");
                 Assert.AreEqual(1, heard.Count, "turning it on plays one feedback");
                 Command(shell, "panel none");
 
                 // Pointer screens: no haptics setting.
                 yield return Resize(shell, 1280f, 800f, false);
-                Command(shell, "panel help");
+                Command(shell, "panel settings");
                 yield return Seconds(0.4f);
-                Assert.IsNull(Shown(shell, "Tk Help Haptics"), "pointer screens have no haptics switch");
+                Assert.IsNotNull(Shown(shell, "Tk Language ca"), "pointer screens have the languages");
+                Assert.IsNull(Shown(shell, "Tk Settings Haptics"), "pointer screens have no haptics switch");
             } finally {
                 ShellHaptics.Sink = null;
                 ShellHaptics.Reset();

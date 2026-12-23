@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using YAFE.Compute;
+using YAFE.Localization;
 
 namespace YAFE.Export {
 
@@ -161,6 +162,10 @@ namespace YAFE.Export {
         public float Progress { get; private set; }
         public string Error { get; private set; }
         public string Description { get; }
+        /// The same for the user, in the language in use.
+        public string Notice {
+            get { return Loc.T("Orbit images have a limit of {0}: this is the {1} image of the screen.", OrbitExport.Size(OrbitExport.MaxPixels), Width + "x" + Height); }
+        }
         /// The size that the export asked for.
         public int RequestedWidth { get; }
         public int RequestedHeight { get; }

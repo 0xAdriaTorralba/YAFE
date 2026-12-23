@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using SFB;
 using YAFE.Export;
+using YAFE.Localization;
 
 /// Image export of a view of the 2D pages (on the object of the view). The export rows of the shell start it.
 /// The "Export resolution" row (YAFE.Export.ExportSelection) decides what is exported:
@@ -64,7 +65,7 @@ public class ExportListener : MonoBehaviour {
 
     public void Export(ExportFormat format) {
         if (ExportPipeline.Busy){
-            Log("An export is already running.", ExportPipeline.ColorWarn);
+            Log(Loc.T("An export is already running."), ExportPipeline.ColorWarn);
             return;
         }
         ExportPreset preset = ExportSelection.Selected;
@@ -112,7 +113,7 @@ public class ExportListener : MonoBehaviour {
             if (image != null && image.sprite != null) texture = image.sprite.texture;
         }
         if (texture == null){
-            Log("Cannot save! The image is not completed (yet).", ExportPipeline.ColorWarn);
+            Log(Loc.T("The image is still being drawn. Export when it is complete."), ExportPipeline.ColorWarn);
             yield break;
         }
         byte[] data = format == ExportFormat.Jpg ? texture.EncodeToJPG() : texture.EncodeToPNG();
@@ -126,10 +127,10 @@ public class ExportListener : MonoBehaviour {
         }
         if (SaveScreenFile(data, name, format)){
             CountExport();
-            Log("Image exported successfully!", ExportPipeline.ColorOk);
+            Log(Loc.T("Image exported."), ExportPipeline.ColorOk);
             ReportExported(name);
         }else{
-            Log("The image was not saved. (probably you closed the File Chooser).", ExportPipeline.ColorWarn);
+            Log(Loc.T("The image was not saved."), ExportPipeline.ColorWarn);
         }
     }
 
@@ -139,7 +140,7 @@ public class ExportListener : MonoBehaviour {
 #elif UNITY_ANDROID || UNITY_IOS
         return SaveToPhotos(data, name);
 #else
-        string path = StandaloneFileBrowser.SaveFilePanel("Save Image", "", name, ExportEncoder.Extension(format).Substring(1));
+        string path = StandaloneFileBrowser.SaveFilePanel(Loc.T("Save image"), "", name, ExportEncoder.Extension(format).Substring(1));
         if (string.IsNullOrEmpty(path)) return false;
         File.WriteAllBytes(path, data);
         return true;
@@ -160,7 +161,7 @@ public class ExportListener : MonoBehaviour {
                 return;
             }
             Debug.LogWarning("[YAFE-Export] Photos: " + name + " not saved");
-            Log("The image was not saved to Photos. Allow YAFE to add photos in Settings.", ExportPipeline.ColorWarn);
+            Log(Loc.T("The image was not saved to Photos. Allow YAFE to add photos in Settings."), ExportPipeline.ColorWarn);
         });
         return true;
     }
@@ -175,7 +176,7 @@ public class ExportListener : MonoBehaviour {
         // exports the screen image), and the file name must give the real size.
         ITiledRenderer renderer = CreateRenderer(preset.Width, preset.Height);
         if (renderer == null){
-            Log("This view cannot be exported at " + preset.Label + ".", ExportPipeline.ColorWarn);
+            Log(Loc.T("This view cannot be exported at {0}.", preset.Label), ExportPipeline.ColorWarn);
             return;
         }
         string name = Prefix + renderer.Width + "x" + renderer.Height + "_" + Count + ExportEncoder.Extension(format);
@@ -201,9 +202,9 @@ public class ExportListener : MonoBehaviour {
         save = SaveToPhotos;
 #else
         if (ExportPipeline.TestSink == null){
-            string path = StandaloneFileBrowser.SaveFilePanel("Save Image", "", name, ExportEncoder.Extension(format).Substring(1));
+            string path = StandaloneFileBrowser.SaveFilePanel(Loc.T("Save image"), "", name, ExportEncoder.Extension(format).Substring(1));
             if (string.IsNullOrEmpty(path)){
-                Log("The image was not saved. (probably you closed the File Chooser).", ExportPipeline.ColorWarn);
+                Log(Loc.T("The image was not saved."), ExportPipeline.ColorWarn);
                 return false;
             }
             name = Path.GetFileName(path);
