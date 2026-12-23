@@ -136,7 +136,8 @@ public abstract class FractalGPU : Fractal
         if (UseViewCache && material != null && image != null && image.isActiveAndEnabled
             && PixelBox(out int width, out int height, out Rect uv)){
             if (cache == null) cache = new ViewCache();
-            if (cache.Step(material, settings, width, height, uv, Time.unscaledTimeAsDouble, Time.frameCount, Time.unscaledDeltaTime)
+            if (cache.Step(material, settings, width, height, uv, Time.unscaledTimeAsDouble, Time.frameCount,
+                           Time.unscaledDeltaTime, Time.timeSinceLevelLoad)
                 && ShowCache()) return;
         }
         ShowDirect();
@@ -187,7 +188,14 @@ public abstract class FractalGPU : Fractal
         canvas = canvas.rootCanvas;
         if (canvas.renderMode == RenderMode.WorldSpace) return false;
         Camera cam = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-        image.rectTransform.GetWorldCorners(corners);       // lower left, upper left, upper right, lower right
+        // The rectangle that the RawImage draws: a canvas with "pixel perfect" moves its edges to pixel edges
+        // (Graphic.GetPixelAdjustedRect), so it is not always the rectangle of the RectTransform.
+        Rect drawn = image.GetPixelAdjustedRect();
+        Transform t = image.rectTransform;
+        corners[0] = t.TransformPoint(new Vector3(drawn.xMin, drawn.yMin, 0f));     // lower left
+        corners[1] = t.TransformPoint(new Vector3(drawn.xMin, drawn.yMax, 0f));     // upper left
+        corners[2] = t.TransformPoint(new Vector3(drawn.xMax, drawn.yMax, 0f));     // upper right
+        corners[3] = t.TransformPoint(new Vector3(drawn.xMax, drawn.yMin, 0f));     // lower right
         Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
         Vector2 b = RectTransformUtility.WorldToScreenPoint(cam, corners[1]);
         Vector2 c = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);

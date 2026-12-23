@@ -324,14 +324,18 @@ namespace YAFE.GPU.PlayModeTests {
                 Call(camera, "SnapToTarget");
                 yield return Frames(5);
                 yield return Rest(fractal);
+                // The Julia view can be over a part of the Mandelbrot view: it must be at rest too.
+                Component julia = Find("JuliaGPU");
+                if (julia.gameObject.activeInHierarchy) yield return Rest(julia);
                 yield return Frames(3);
                 ViewCache cache = Cache(fractal);
                 Assert.AreEqual(ViewCache.ShaderName, image.material.shader.name);
 
-                var corners = new Vector3[4];
-                image.rectTransform.GetWorldCorners(corners);
-                Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
-                Vector2 c = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);
+                // The rectangle that the image draws (the canvas of the scene is "pixel perfect").
+                Rect drawn = image.GetPixelAdjustedRect();
+                Transform t = image.rectTransform;
+                Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, t.TransformPoint(new Vector3(drawn.xMin, drawn.yMin, 0f)));
+                Vector2 c = RectTransformUtility.WorldToScreenPoint(cam, t.TransformPoint(new Vector3(drawn.xMax, drawn.yMax, 0f)));
                 // The whole pixels inside the view, one pixel away from its edges.
                 int x0 = Mathf.Clamp(Mathf.CeilToInt(a.x) + 1, 0, w), x1 = Mathf.Clamp(Mathf.FloorToInt(c.x) - 1, 0, w);
                 int y0 = Mathf.Clamp(Mathf.CeilToInt(a.y) + 1, 0, h), y1 = Mathf.Clamp(Mathf.FloorToInt(c.y) - 1, 0, h);

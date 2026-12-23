@@ -34,6 +34,8 @@ namespace YAFE.GPU {
         static readonly int CacheTex = Shader.PropertyToID("_CacheTex");
         static readonly int CacheST = Shader.PropertyToID("_CacheST");
         static readonly int CacheClamp = Shader.PropertyToID("_CacheClamp");
+        static readonly int PaletteOffset = Shader.PropertyToID("_PaletteOffset");
+        static readonly int CycleSpeed = Shader.PropertyToID("_CycleSpeed");
 
         /// The budget of the draws. All the views of the page share one.
         public ViewCacheBudget Budget = ViewCacheBudget.Shared;
@@ -76,11 +78,12 @@ namespace YAFE.GPU {
         /// width, height: the view on the screen in whole pixels. uv: the texture coordinates of the fractal
         /// shader at the corners of that rectangle of pixels (the visible part of the square view).
         /// now: a clock in seconds. frame, lastFrameSeconds: for the budget (Time.frameCount,
-        /// Time.unscaledDeltaTime).
+        /// Time.unscaledDeltaTime). shaderTime: the time of the palette cycling (Time.timeSinceLevelLoad, the
+        /// value of _Time.y on the screen).
         /// False: the cache cannot hold this picture (no shader, no texture of this size). The caller then
         /// draws the view directly.
         public bool Step(Material fractal, Fractal2DSettings settings, int width, int height, Rect uv,
-                         double now, int frame, double lastFrameSeconds) {
+                         double now, int frame, double lastFrameSeconds, float shaderTime = 0f) {
             Budget.BeginFrame(frame, lastFrameSeconds);
             if (fractal == null || settings == null || width < 1 || height < 1) return false;
             if (width > SystemInfo.maxTextureSize || height > SystemInfo.maxTextureSize) return false;
@@ -100,7 +103,19 @@ namespace YAFE.GPU {
                 drawnUv = uv;
                 drawnPalette = FractalShaderSetup.Palette(settings);
                 changedAt = now;
+                // Palette cycling: the draw gets the phase of this frame as its palette offset, as the export does
+                // (ExportGeometry.GpuExportSettings). The draws of the cache are not in the rendering of a
+                // camera, and the shader time (_Time) did not move in them in the tests of the editor.
+                bool cycles = settings.cycleSpeed != 0f;
+                if (cycles) {
+                    fractal.SetFloat(PaletteOffset, settings.paletteOffset + shaderTime * settings.cycleSpeed);
+                    fractal.SetFloat(CycleSpeed, 0f);
+                }
                 DrawChange(fractal, settings);
+                if (cycles) {
+                    fractal.SetFloat(PaletteOffset, settings.paletteOffset);
+                    fractal.SetFloat(CycleSpeed, settings.cycleSpeed);
+                }
                 return true;
             }
             if (State == Phase.Preview && now - changedAt >= SettleSeconds) StartStrips();

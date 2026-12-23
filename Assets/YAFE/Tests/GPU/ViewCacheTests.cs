@@ -21,6 +21,7 @@ namespace YAFE.GPU.Tests {
         Material material;
         int frame;
         double now;
+        float shaderTime;
 
         [SetUp]
         public void SetUp() {
@@ -28,6 +29,7 @@ namespace YAFE.GPU.Tests {
             cache = new ViewCache();
             frame = 1;
             now = 100.0;
+            shaderTime = 0f;
         }
 
         [TearDown]
@@ -71,7 +73,7 @@ namespace YAFE.GPU.Tests {
             if (material == null) material = FractalShaderSetup.CreateMaterial(s);
             else FractalShaderSetup.Apply(material, s);
             now += seconds;
-            return cache.Step(material, s, width, height, uv ?? WholeView, now, frame++, seconds);
+            return cache.Step(material, s, width, height, uv ?? WholeView, now, frame++, seconds, shaderTime);
         }
 
         void StepUntilComplete(Fractal2DSettings s, int width = W, int height = H, Rect? uv = null) {
@@ -311,6 +313,29 @@ namespace YAFE.GPU.Tests {
             Budget(ViewCacheBudget.MaxUnits * 1e3);
             for (int i = 0; i < 5; i++) Step(s);
             Assert.AreEqual(5, cache.Draws);
+        }
+
+        [Test]
+        public void PaletteCycling_HasThePhaseOfTheShaderTime() {
+            Fractal2DSettings s = Whole();
+            s.colorMode = "Smooth Rainbow";
+            s.paletteOffset = 0.1f;
+            s.cycleSpeed = 0.2f;
+            Budget(ViewCacheBudget.MaxUnits * 1e3);
+            shaderTime = 3f;
+            Step(s);
+            Texture2D atThree = Read(cache.Shown, W, H);
+            // The picture of the view with the phase as a fixed offset (the export does the same).
+            Fractal2DSettings still = s.Clone();
+            still.paletteOffset = 0.1f + 3f * 0.2f;
+            still.cycleSpeed = 0f;
+            Assert.GreaterOrEqual(Same(atThree, Direct(still, W, H)), SamePictureBar, "the phase at 3 s");
+            shaderTime = 4.3f;
+            Step(s);
+            Assert.Less(Same(Read(cache.Shown, W, H), atThree), 90.0, "another time gives other colours");
+            // The material keeps the values of the settings after the draw.
+            Assert.AreEqual(0.1f, material.GetFloat("_PaletteOffset"), 1e-6f);
+            Assert.AreEqual(0.2f, material.GetFloat("_CycleSpeed"), 1e-6f);
         }
 
         [Test]
