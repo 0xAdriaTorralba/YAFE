@@ -791,6 +791,11 @@ The table of section 7 holds for the Julia view too. The conditions are those of
 
 In the other cases the page draws the Julia view with the double-single path, as before.
 The smallest width of the Julia view is 1e-32 when the settings allow the path, and 1e-13 elsewhere.
+As for the Mandelbrot plane, the smallest width does not look at the centre or at the seed. The page cannot
+make a view outside the two conditions: the camera keeps each part of the centre in [-2, 2], and a seed is a
+point of the Mandelbrot view, the first seed of a family, or a value of a link (-4 to 4). Settings that only
+code can make (a centre part of 128 or more, a seed part of 1e9 or more) have the double-single path down to
+1e-32.
 
 ### Seed, links and bookmarks
 
@@ -1032,6 +1037,24 @@ centre with an error of 1e-27 or less (the digits that a view of this size needs
 same view and gives the same text again. The smallest width is 1e-32, a new seed gives the start view, and
 the Burning Ship stops at 1e-13. The picture that the test saves was read: the spiral of the dust, without
 blocks.
+
+Colours. The bar and the stored references use the probe output (the count of each pixel). One Unity test
+draws the colours of the page: the dendrite point at a view size of 5e-10 with Smooth Rainbow and with the
+two orbit traps, with the perturbation path and with the double-single path (64 x 64 pixels). The test needs
+95 % of the pixels with the same colour in the two pictures (a difference of 8 of 255 or less in each
+channel). Measured: 4092, 4094 and 4081 of the 4096 pixels (99.6 % or more).
+
+An orbit with two values (a view centre or a seed far from the set: the second value is above 256). A Unity
+test draws two such views: each pixel escapes with the count 0.
+
+Tests. The two full suites at commit ae56b5d: EditMode 987 of 993 passed, and the other 6 are the tests that
+write images or measure (they run only when they are selected by name). PlayMode 177 of 178 passed, and the
+other one writes videos. After that commit came the two tests above, from the review, and this text. EditMode
+again with them: 992 of 998 passed, and the other 6 are the same 6.
+
+The stored references of the Unity tests (the 13 views at 64 x 64 pixels; the tiled view at 128 x 128): 300
+random pixels of each file were calculated again with Python integers of 320 bits. No difference in the 3900
+pixels.
 
 Not checked:
 

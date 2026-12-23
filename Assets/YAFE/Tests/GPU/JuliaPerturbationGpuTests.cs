@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
+using YAFE.Export;
 
 namespace YAFE.GPU.Tests {
 
@@ -170,6 +172,100 @@ namespace YAFE.GPU.Tests {
                     if (Mathf.RoundToInt(plane.Values[4 * p]) != Mathf.RoundToInt(julia.Values[4 * p])) different++;
                 }
                 Assert.Greater(different, Pixels * Pixels / 2, "the picture of the Mandelbrot plane at this point is another picture");
+            } finally {
+                s.ReleaseOrbit();
+            }
+        }
+
+        /// The colours of the page, not the probe output: a smooth colour mode and the two orbit traps. The
+        /// perturbation path and the double-single path draw the same picture of the view of
+        /// PerturbationAndDoubleSingle_GiveTheSameCounts. So the shader variant with _PERTURB, _JULIA and
+        /// _ORBIT_TRAP compiles, and its trap and its last z are those of the other path.
+        [Test]
+        public void Colours_OfThePerturbationPath_AreThoseOfTheDoubleSinglePath(
+                [Values("Smooth Rainbow", "Orbit Trap (point)", "Orbit Trap (line)")] string colorMode) {
+            var s = new Fractal2DSettings {
+                julia = true, seedX = 0f, seedY = 1f,
+                panX = 0.30024259022012042, panY = -0.62481053384382659,
+                zoom = 5e-10, iterations = 500, threshold = 2, colorMode = colorMode,
+            };
+            try {
+                List<string> perturbation = FractalShaderSetup.Keywords(s);
+                CollectionAssert.Contains(perturbation, "_PERTURB");
+                CollectionAssert.Contains(perturbation, "_JULIA");
+                bool trap = colorMode.StartsWith("Orbit Trap", System.StringComparison.Ordinal);
+                Assert.AreEqual(trap, perturbation.Contains("_ORBIT_TRAP"), "orbit trap keyword");
+                var doubleSingle = new List<string>(perturbation);
+                doubleSingle[doubleSingle.IndexOf("_PERTURB")] = "_DEEP_ZOOM";
+
+                Color32[] a = Colours(s, perturbation.ToArray());
+                Color32[] b = Colours(s, doubleSingle.ToArray());
+                var colours = new HashSet<int>();
+                int same = 0, largest = 0;
+                long sum = 0;
+                for (int p = 0; p < a.Length; p++) {
+                    colours.Add(a[p].r << 16 | a[p].g << 8 | a[p].b);
+                    int d = Mathf.Max(Mathf.Abs(a[p].r - b[p].r), Mathf.Max(Mathf.Abs(a[p].g - b[p].g), Mathf.Abs(a[p].b - b[p].b)));
+                    if (d <= 8) same++;
+                    largest = Mathf.Max(largest, d);
+                    sum += d;
+                }
+                string result = colorMode + ": " + same + " of " + a.Length + " pixels with a difference of 8 or less, largest difference "
+                    + largest + ", mean " + (sum / (double)a.Length).ToString("F3") + ", " + colours.Count + " colours";
+                Debug.Log(result);
+                Assert.Greater(colours.Count, 32, "the picture must have many colours. " + result);
+                Assert.GreaterOrEqual(same, a.Length * 95 / 100, result);
+            } finally {
+                s.ReleaseOrbit();
+            }
+        }
+
+        // One draw of the colours of the page with a keyword set (to force a shader path).
+        static Color32[] Colours(Fractal2DSettings s, string[] keywords) {
+            Material material = FractalShaderSetup.CreateMaterial(s);
+            Assert.IsNotNull(material, "material");
+            var target = new RenderTexture(Pixels, Pixels, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            target.filterMode = FilterMode.Point;
+            var copy = new Texture2D(Pixels, Pixels, TextureFormat.RGBA32, false);
+            var previous = RenderTexture.active;
+            try {
+                ExportGeometry.ApplyGpuTileView(material, ExportGeometry.GpuExportView(s, Pixels, Pixels), s, Pixels, Pixels);
+                material.shaderKeywords = keywords;
+                Graphics.Blit(null, target, material);
+                RenderTexture.active = target;
+                copy.ReadPixels(new Rect(0, 0, Pixels, Pixels), 0, 0, false);
+                return copy.GetPixels32();
+            } finally {
+                RenderTexture.active = previous;
+                Object.DestroyImmediate(material);
+                Object.DestroyImmediate(target);
+                Object.DestroyImmediate(copy);
+            }
+        }
+
+        /// An orbit with two values: its second value is above the end radius of the orbits (256). Each pixel
+        /// escapes at its first iteration, so the shader does not read a third value. The first case is orbit B
+        /// (a view centre far from the set), the second case is the two orbits (a seed far from the set).
+        [TestCase(-0.8f, 0.156f, 20.0, 0.0, 227)]
+        [TestCase(300f, 0f, 0.1, 0.1, 2)]
+        public void OrbitWithTwoValues_EachPixelEscapesAtItsFirstIteration(
+                float seedX, float seedY, double centreX, double centreY, int valuesOfTheOrbitOfZero) {
+            var s = new Fractal2DSettings {
+                julia = true, seedX = seedX, seedY = seedY,
+                panX = -centreX, panY = -centreY,                       // the view centre is -pan
+                zoom = 1e-12, iterations = 500, threshold = 2,
+            };
+            try {
+                Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s), "perturbation path");
+                RawImage image = DeepZoomViews.Draw(s, Pixels, Pixels);
+                Assert.IsTrue(s.Orbit.Julia);
+                Assert.AreEqual(valuesOfTheOrbitOfZero, s.Orbit.Count, "values of the orbit of 0");
+                Assert.AreEqual(1, s.Orbit.Last - s.Orbit.Start, "the orbit of the reference point has two values");
+                int right = 0;
+                for (int p = 0; p < Pixels * Pixels; p++) {
+                    if (image.Values[4 * p + 1] > 0.5f && Mathf.RoundToInt(image.Values[4 * p]) == 0) right++;
+                }
+                Assert.AreEqual(Pixels * Pixels, right, "pixels that escape with the count 0");
             } finally {
                 s.ReleaseOrbit();
             }
