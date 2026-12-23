@@ -21,8 +21,8 @@ namespace YAFE.Compute.Tests {
     ///  - a saved palette is in the colormap choice of the CPU and GPU pages and colours both pages;
     ///  - the options row "Edit palettes..." opens the editor; the controls (add stop, colour sliders, name,
     ///    gradient bar, stop handle) change the palette; Save keeps it after a reload of the scene;
-    ///  - a shared link carries the colour stops of a custom palette; a link to an unknown palette does not
-    ///    change the colormap.
+    ///  - a shared link carries the colour stops of a custom palette, which is temporary until the user saves it; a
+    ///    link to an unknown palette does not change the colormap.
     /// The page scripts and the editor live in Assembly-CSharp, which an asmdef cannot reference, so the test
     /// reaches them by name and reflection.
     /// </summary>
@@ -441,28 +441,107 @@ namespace YAFE.Compute.Tests {
             yield return WaitUntil(() => FpColormap(mandel) == "Test Night", 10f, () => "page colormap " + FpColormap(mandel));
         }
 
+        static string LinkTo(PaletteGradient g, string page = "cpu2d") {
+            return "v=1&t=" + page + "&cm=" + Uri.EscapeDataString(g.name) + "&pal=" + Uri.EscapeDataString(PaletteCodec.ToLinkCode(g));
+        }
+
+        // A link that the open page gets (a changed address): waits until it is applied.
+        static IEnumerator ChangeHash(string hash) {
+            var controller = Find("YAFE.UI.ViewLinkController");
+            int before = (int)Get(controller, "AppliedCount");
+            Call(controller, "OnHashChanged", hash);
+            yield return WaitUntil(() => (int)Get(controller, "AppliedCount") > before, 30f, () => "the link was not applied: " + hash);
+        }
+
+        static string ColormapPref(string page) { return PlayerPrefs.GetString("yafe." + page + ".colormap.name", ""); }
+
+        // Audit YF-1: the palette of a link shows, but only the button "Save palette" puts it in the saved palettes.
         [UnityTest]
-        public IEnumerator LinkWithPaletteStopsAddsThePaletteAndUnknownPaletteKeepsTheColormap() {
+        public IEnumerator ThePaletteOfALinkIsTemporaryUntilTheUserSavesIt() {
             var g = TestPalette("Test Link");
-            string code = PaletteCodec.ToLinkCode(g);
-            yield return OpenScene("v=1&t=cpu2d&cm=" + Uri.EscapeDataString(g.name) + "&pal=" + Uri.EscapeDataString(code), "Cpu2D");
+            yield return OpenScene(LinkTo(g), "Cpu2D");
             var mandel = Find("MandelbrotCPU");
             yield return WaitUntil(() => FpColormap(mandel) == g.name, 10f, () => "colormap " + FpColormap(mandel));
-            var added = PaletteStore.Instance.Find(g.name);
-            Assert.IsNotNull(added, "the link adds its palette");
-            Assert.IsTrue(added.SameStopsAs(g));
-            Assert.IsTrue(logs.Exists(l => l.Contains("of the link was added")), "log line about the added palette");
+            Assert.AreEqual(0, PaletteStore.Instance.Count, "the link does not change the saved palettes");
+            Assert.IsFalse(PlayerPrefs.HasKey(PaletteStore.PrefKey), "nothing is written");
+            Assert.IsTrue(logs.Exists(l => l.Contains("comes from the link")), "log line about the palette of the link");
 
-            // The same link again: no second copy.
-            yield return OpenScene("v=1&t=cpu2d&cm=" + Uri.EscapeDataString(g.name) + "&pal=" + Uri.EscapeDataString(code), "Cpu2D");
+            // The view has the colours of the link, and the address keeps them (a reload, a new share).
+            Color32[] expected = g.BuildLut();
+            Assert.IsTrue(Colormaps.IsCustom(Colormaps.IndexOf(g.name)));
+            CollectionAssert.AreEqual(expected, FractalCatalog.FindPalette("custom:" + g.name).Lut, "the colours of the link");
+            StringAssert.Contains(PaletteCodec.ToLinkCode(g), ViewLinkBridge.GetHash());
+
+            // The same link again: the same palette, not a second one.
+            yield return ChangeHash(LinkTo(g) + "&it=150");
+            Assert.AreEqual(g.name, FpColormap(mandel));
+            CollectionAssert.AreEqual(new[] { g.name }, Colormaps.CustomNames());
+
+            // The editor cannot make another palette with the name that the page shows.
+            Assert.AreEqual(g.name + " 2", PaletteStore.Instance.UniqueName(g.name));
+
+            // The user saves it.
+            object save = null;
+            yield return AppScene.WaitShellRow(1, "palettes:save", r => save = r);
+            var visible = AppScene.RowField<Func<bool>>(save, "visible");
+            Assert.IsTrue(visible(), "the button is there while the page shows the palette of the link");
+            AppScene.RowField<Action>(save, "click")();
+            Assert.AreEqual(1, PaletteStore.Instance.Count, "saved");
+            Assert.IsTrue(PaletteStore.Instance.Find(g.name).SameStopsAs(g));
+            Assert.AreEqual(g.name, FpColormap(mandel), "the page keeps the colours");
+            CollectionAssert.AreEqual(new[] { g.name }, Colormaps.CustomNames());
+            Assert.IsFalse(visible(), "nothing to save any more");
+
+            // The saved palette is there after a reload; a link with it uses it.
+            yield return OpenScene(LinkTo(g), "Cpu2D");
             mandel = Find("MandelbrotCPU");
             yield return WaitUntil(() => FpColormap(mandel) == g.name, 10f, () => "colormap " + FpColormap(mandel));
             Assert.AreEqual(1, PaletteStore.Instance.Count, "the same palette is not added two times");
+        }
 
+        // Audit YF-1: another web page can change the address of the open app many times.
+        [UnityTest]
+        public IEnumerator ManyLinksDoNotFillThePaletteList() {
+            yield return OpenScene("v=1&t=cpu2d", "Cpu2D");
+            var mandel = Find("MandelbrotCPU");
+            var picture = AppType("YAFE.UI.Swatches").GetMethod("ColourMode");
+            object lastPicture = null;
+            for (int k = 0; k < 6; k++) {
+                // One name, other colours each time.
+                var g = new PaletteGradient("Spam");
+                g.Add(0.0, new Color32((byte)(40 * k), 30, 120, 255));
+                g.Add(1.0, new Color32(250, (byte)(40 * k), 20, 255));
+                yield return ChangeHash(LinkTo(g));
+                string shown = FpColormap(mandel);
+                StringAssert.StartsWith("Spam", shown);
+                CollectionAssert.AreEqual(g.BuildLut(), FractalCatalog.FindPalette("custom:" + shown).Lut, "link " + k + " shows its colours");
+                object now = picture.Invoke(null, new object[] { shown });
+                Assert.AreNotSame(lastPicture, now, "link " + k + ": the picture of the colours is new too");
+                lastPicture = now;
+                Assert.LessOrEqual(Colormaps.CustomNames().Length, 3, "old palettes of links go away");
+            }
+            Assert.AreEqual(0, PaletteStore.Instance.Count, "the saved palettes of the user do not change");
+
+            // A preview of the editor over the palette of a link: its end gives the colours of the link back, and saves nothing.
+            string before = FpColormap(mandel);
+            var runtime = AppType("YAFE.UI.PaletteRuntime");
+            Assert.IsTrue((bool)runtime.GetMethod("PreviewOn").Invoke(null, new[] { Page("Cpu2D"), TestPalette("Working") }));
+            runtime.GetMethod("PreviewOff").Invoke(null, new object[] { null });
+            Assert.AreEqual(before, FpColormap(mandel));
+            Assert.AreEqual("", ColormapPref("cpu2d"));
+
+            // The palette of a link on the other page stays while its page uses it.
+            var other = TestPalette("Other Page");
+            yield return ChangeHash(LinkTo(other, "gpu2d"));
+            Assert.AreEqual(other.name, ColormapOf("Gpu2D"));
+            Assert.AreEqual(before, ColormapOf("Cpu2D"), "the CPU page keeps the colours of its link");
+        }
+
+        [UnityTest]
+        public IEnumerator ALinkToAnUnknownPaletteKeepsTheColormap() {
             // A link to a palette this device does not have, without its stops: the colormap stays.
-            logs.Clear();
             yield return OpenScene("v=1&t=cpu2d&cm=" + Uri.EscapeDataString("Unknown Palette"), "Cpu2D");
-            mandel = Find("MandelbrotCPU");
+            var mandel = Find("MandelbrotCPU");
             for (int k = 0; k < 10; k++) yield return null;
             Assert.AreNotEqual("Unknown Palette", FpColormap(mandel));
             Assert.IsTrue(Colormaps.IndexOf(FpColormap(mandel)) >= 0, "the page has a known colormap");

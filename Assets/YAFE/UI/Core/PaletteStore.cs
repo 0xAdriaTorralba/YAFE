@@ -40,6 +40,10 @@ namespace YAFE.UI {
         /// Names a palette cannot have (the built-in colormaps); set by PaletteRuntime.
         public Func<string, bool> IsReservedName;
 
+        /// Names of palettes that are not in the store but are in the colormap lists now (the palette of a link); set by
+        /// PaletteRuntime.
+        public Func<string, bool> IsNameInUse;
+
         /// After every change of the list. The arguments are the old and the new name of a renamed palette, or nulls.
         public event Action<string, string> Changed;
 
@@ -90,6 +94,10 @@ namespace YAFE.UI {
             return IsReservedName != null && IsReservedName(name);
         }
 
+        bool InUse(string name) {
+            return IsNameInUse != null && IsNameInUse(name);
+        }
+
         /// A free name made from the wanted name: "Name", "Name 2", "Name 3"...
         /// ignoreIndex is the palette that can keep its own name.
         public string UniqueName(string wanted, int ignoreIndex = -1) {
@@ -98,7 +106,7 @@ namespace YAFE.UI {
             string candidate = stem;
             for (int n = 2; n < 100000; n++) {
                 int used = IndexOf(candidate);
-                if ((used < 0 || used == ignoreIndex) && !Reserved(candidate)) return candidate;
+                if ((used < 0 || used == ignoreIndex) && !Reserved(candidate) && !InUse(candidate)) return candidate;
                 string suffix = " " + n.ToString(CultureInfo.InvariantCulture);
                 int room = PaletteGradient.MaxNameLength - suffix.Length;
                 candidate = (stem.Length > room ? stem.Substring(0, room).TrimEnd() : stem) + suffix;
@@ -115,6 +123,7 @@ namespace YAFE.UI {
             if (Reserved(name)) return Loc.T("'{0}' is the name of a built-in colormap. Use another name.", name);
             int used = IndexOf(name);
             if (used >= 0 && used != replaceIndex) return Loc.T("There is a palette with the name '{0}'. Use another name.", palettes[used].name);
+            if (used < 0 && InUse(name)) return Loc.T("There is a palette with the name '{0}'. Use another name.", name);
             if (g.Count < PaletteGradient.MinStops) return Loc.T("A palette needs 2 or more colour stops.");
             if (g.Count > PaletteGradient.MaxStops) return Loc.T("A palette can have at most {0} colour stops.", PaletteGradient.MaxStops);
             bool replace = replaceIndex >= 0 && replaceIndex < palettes.Count;

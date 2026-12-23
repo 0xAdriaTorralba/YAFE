@@ -10,7 +10,7 @@ namespace YAFE.UI {
     // approved mockups (docs/design).
     //  2D View:   FRACTAL (Family, Algorithm), ORBIT IMAGE block (Exposure, Gamma, Stop accumulation; orbit modes only),
     //             Iterations, Degree (stepper), Escape threshold.
-    //  2D Colour: COLOUR MODE swatch strip, Palette offset, Palette density, Colour cycling (play / pause),
+    //  2D Colour: COLOUR MODE swatch strip, Save palette (only for the palette of a link), Palette offset, Palette density, Colour cycling (play / pause),
     //             Inside (segmented), Edit palettes (row with a chevron).
     //  3D Shape:  TYPE picture grid, Iterations, Power (stepper), Rotate the camera.
     //  3D Light:  Soft shadows, Ambient occlusion, Fog (segmented), Colour.
@@ -51,6 +51,7 @@ namespace YAFE.UI {
                     h.noteTouchOnly = true;
                     return h;
                 }
+                case PaletteRuntime.SaveRowId: return H(15);
                 case "gpu:2D:paletteOffset": { var h = H(20); h.format = "0.00"; return h; }
                 case "gpu:2D:paletteScale": { var h = H(30); h.format = "0.000"; return h; }
                 case "gpu:2D:cycleSpeed": return H(40, style: OptionStyle.PlayPause, label: "Colour cycling");
@@ -92,6 +93,17 @@ namespace YAFE.UI {
         const int Width = 96;
         static readonly Dictionary<string, Texture2D> cache = new Dictionary<string, Texture2D>();
 
+        // Another number when the picture of a name is not valid any more (Forget).
+        public static int Version { get; private set; }
+
+        // Drops the picture of a colour mode. A row can still show it until its next update.
+        public static void Forget(string name) {
+            if (!cache.TryGetValue(name, out var tex)) return;
+            cache.Remove(name);
+            Version++;
+            if (tex != null) UnityEngine.Object.Destroy(tex, 1f);
+        }
+
         // "Smooth Ultra (gradient)" -> "Ultra", "Colormap 1 (Sin)" -> "Sin", "Orbit Trap (point)" -> "Trap point".
         public static string ShortName(string name) {
             if (string.IsNullOrEmpty(name)) return name;
@@ -129,6 +141,7 @@ namespace YAFE.UI {
             if (!PaletteRuntime.IsBuiltInName(name)) {
                 var store = PaletteStore.Instance;
                 if (store != null && store.IndexOf(name) >= 0) return 200;
+                if (PaletteRuntime.IsTemporary(name)) return 200;
             }
             string[] preferred = { "Fire", "Ultra", "Ocean", "Rainbow", "Gray" };
             for (int i = 0; i < preferred.Length; i++) if (name.IndexOf(preferred[i], StringComparison.OrdinalIgnoreCase) >= 0) return 100 + i;

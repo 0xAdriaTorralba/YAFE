@@ -59,7 +59,7 @@ namespace YAFE.UI.Toolkit {
             public TkPictureChoice choice;
             public override void Sync(bool force) {
                 var o = (DropdownOption)d;
-                choice.SetChoices(o.options != null ? o.options() : null, d.hints.thumbnail, d.hints.shortName, d.hints.rank, o.display);
+                choice.SetChoices(o.options != null ? o.options() : null, d.hints.thumbnail, d.hints.shortName, d.hints.rank, o.display, Swatches.Version);
                 choice.Select(o.get != null ? o.get() : -1);
             }
         }

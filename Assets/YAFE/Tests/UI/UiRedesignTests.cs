@@ -102,6 +102,7 @@ namespace YAFE.Tests.UI {
         [TestCase("slider:Max Iterations Slider", OptionSection.View)]
         [TestCase("dropdown:Colormap Dropdown", OptionSection.Colour)]
         [TestCase("palettes:edit", OptionSection.Colour)]
+        [TestCase("palettes:save", OptionSection.Colour)]
         [TestCase("toggle:Parallel Toggle", OptionSection.Compute)]
         [TestCase("export:resolution", OptionSection.Export)]
         [TestCase("share:view", OptionSection.Share)]
@@ -121,7 +122,8 @@ namespace YAFE.Tests.UI {
             Assert.Less(OptionSections.Rank("dropdown:Family Dropdown"), OptionSections.Rank("dropdown:Rendering Algorithm Dropdown"));
             Assert.Less(OptionSections.Rank("dropdown:Rendering Algorithm Dropdown"), OptionSections.Rank("slider:Max Iterations Slider"));
             Assert.Less(OptionSections.Rank("export:resolution"), OptionSections.Rank("button:Save Mandelbrot Button"));
-            Assert.Less(OptionSections.Rank("dropdown:Colormap Dropdown"), OptionSections.Rank("palettes:edit"));
+            Assert.Less(OptionSections.Rank("dropdown:Colormap Dropdown"), OptionSections.Rank("palettes:save"));
+            Assert.Less(OptionSections.Rank("palettes:save"), OptionSections.Rank("palettes:edit"));
         }
 
         [TestCase("slider:Max Iterations Slider", "Max iterations", "Iterations")]

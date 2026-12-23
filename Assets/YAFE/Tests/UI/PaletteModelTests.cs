@@ -535,6 +535,19 @@ namespace YAFE.Tests.UI {
             Assert.IsTrue(Sample("Copy").SameAs(store.Get(0)));
         }
 
+        // The palette of a link is in the colormap lists but not in the store.
+        [Test]
+        public void Store_DoesNotUseTheNameOfATemporaryPalette() {
+            var store = NewStore();
+            store.IsNameInUse = name => string.Equals(name, "From Link", StringComparison.OrdinalIgnoreCase);
+            string problem;
+            Assert.AreEqual(-1, store.Save(Sample("from link"), -1, out problem));
+            StringAssert.Contains("from link", problem);
+            Assert.AreEqual("From Link 2", store.UniqueName("From Link"));
+            store.IsNameInUse = null;
+            Assert.AreEqual(0, store.Save(Sample("From Link"), -1, out problem), problem);
+        }
+
         [Test]
         public void Store_RefusesPalettesItCannotKeep() {
             var store = NewStore();

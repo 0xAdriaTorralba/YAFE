@@ -90,6 +90,7 @@ namespace YAFE.Localization {
             "Inside", "Interior", "Interior",
             "Line trap angle", "Angle de la trampa lineal", "Ángulo de la trampa lineal",
             "Phoenix p", "Phoenix p", "Phoenix p",
+            "Save palette", "Desa la paleta", "Guardar paleta",
             "Edit palettes", "Edita les paletes", "Editar paletas",
             "Deep zoom", "Zoom profund", "Zoom profundo",
             "Orbit", "Òrbita", "Órbita",
@@ -305,8 +306,7 @@ namespace YAFE.Localization {
             "There are no saved palettes to export.", "No hi ha paletes desades per exportar.", "No hay paletas guardadas para exportar.",
             "There are no saved palettes yet. Press Save to keep this one.", "Encara no hi ha paletes desades. Prem «Desa» per conservar aquesta.", "Aún no hay paletas guardadas. Pulsa «Guardar» para conservar esta.",
             "The palette '{0}' of the link is not on this device; the colormap did not change.", "La paleta «{0}» de l'enllaç no és en aquest dispositiu; els colors no han canviat.", "La paleta «{0}» del enlace no está en este dispositivo; los colores no han cambiado.",
-            "The palette '{0}' of the link was added to your palettes.", "La paleta «{0}» de l'enllaç s'ha afegit a les teves paletes.", "La paleta «{0}» del enlace se ha añadido a tus paletas.",
-            "The palette of the link was not added: {0}", "No s'ha afegit la paleta de l'enllaç: {0}", "No se ha añadido la paleta del enlace: {0}",
+            "The palette '{0}' comes from the link. To keep it, use 'Save palette' in the colour options.", "La paleta «{0}» ve de l'enllaç. Per conservar-la, prem «Desa la paleta» a les opcions de color.", "La paleta «{0}» viene del enlace. Para conservarla, pulsa «Guardar paleta» en las opciones de color.",
 
             // ---- palette files ----
             "Palette files", "Fitxers de paletes", "Archivos de paletas",

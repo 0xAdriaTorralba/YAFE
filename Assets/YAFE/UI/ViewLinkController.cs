@@ -15,7 +15,8 @@ namespace YAFE.UI {
     //  - A link pasted into the address bar of the open page is applied at once (hashchange).
     //  - "Copy link to this view" in the options panel shares or copies the link.
     // The options are set in the option model of the page (PageOptions), the same way the options panel sets them, so
-    // the page, the panel and RememberSettings stay in step.
+    // the page and the panel stay in step. RememberSettings does not save the tab and the options of a shared link: they
+    // are not a choice of the user (SettingFromLink, IsLinkTab).
     public class ViewLinkController : MonoBehaviour {
 
         public const string ObjectName = "YAFE View Link";
@@ -31,6 +32,13 @@ namespace YAFE.UI {
         public string LastHash { get; private set; } = "";
         // Increases after every applied link (tests wait for it).
         public int AppliedCount { get; private set; }
+
+        // True while a shared link sets the options of its page. False for a bookmark or a place of the gallery: the user
+        // chose those in the app.
+        public static bool SettingFromLink { get; private set; }
+
+        // The page of the shared link that is applied now; null for a bookmark or a gallery place, and when it is done.
+        YafePage? sharedPage;
 
         float nextTrack;
         string openedMessage;
@@ -69,6 +77,7 @@ namespace YAFE.UI {
             if (ViewLink.TryDecode(ViewLinkBridge.TakeStartupHash(), out var link)) {
                 StartupLink = link;
                 Applying = true; // no hash tracking until the link is applied
+                sharedPage = (YafePage)link.page;
             }
             ViewLinkBridge.ListenHashChange(ObjectName, nameof(OnHashChanged));
         }
@@ -83,6 +92,12 @@ namespace YAFE.UI {
 
         public static bool OverridesSavedOptions(YafePage page) {
             return StartupLink != null && StartupLink.page == (int)page;
+        }
+
+        // True when the page is shown because of the shared link that is applied now: its own page, or the welcome page
+        // before it at start.
+        public static bool IsLinkTab(YafePage page) {
+            return Instance != null && Instance.sharedPage.HasValue && (page == Instance.sharedPage.Value || page == YafePage.Welcome);
         }
 
         // ---- applying a link ----
@@ -109,6 +124,7 @@ namespace YAFE.UI {
         public IEnumerator Apply(ViewLinkState link) {
             Applying = true;
             var page = (YafePage)link.page;
+            sharedPage = openedMessage == null ? page : (YafePage?)null;
             // Wait a few frames after the scene start, then select the page of the link.
             yield return null;
             yield return null;
@@ -121,6 +137,7 @@ namespace YAFE.UI {
                 if (Time.unscaledTime - start > PageTimeout) {
                     Debug.LogWarning("[ViewLink] page " + page + " did not get ready; link not applied");
                     Applying = false;
+                    sharedPage = null;
                     yield break;
                 }
                 yield return null;
@@ -141,18 +158,18 @@ namespace YAFE.UI {
                 yield return null;
             }
             bool ok = true;
-            // A custom palette of the link: the palette is added to the palettes of this device, so the colormap
-            // list has it. Without a usable palette the colormap of the page does not change (see PaletteRuntime).
+            // A custom palette of the link: the colormap list gets it as a temporary palette. Without a usable palette
+            // the colormap of the page does not change (see PaletteRuntime).
             string paletteNote = null;
             try {
                 paletteNote = PaletteRuntime.PrepareLink(link);
             } catch (Exception e) { ok = false; Debug.LogWarning("[ViewLink] palette: " + e); }
             try {
-                ApplyChoices(link, root);
+                SetOptions(() => ApplyChoices(link, root));
             } catch (Exception e) { ok = false; Debug.LogWarning("[ViewLink] options: " + e); }
             yield return null;
             try {
-                ApplyNumbers(link, root);
+                SetOptions(() => ApplyNumbers(link, root));
             } catch (Exception e) { ok = false; Debug.LogWarning("[ViewLink] numbers: " + e); }
             yield return null;
             try {
@@ -169,6 +186,7 @@ namespace YAFE.UI {
             LastHash = ViewLink.Encode(Read()) ?? "";
             ViewLinkBridge.ReplaceHash(LastHash);
             Applying = false;
+            sharedPage = null;
             AppliedCount++;
             Debug.Log("[ViewLink] applied link for " + page + (ok ? "" : " (with errors)") + ": " + LastHash);
             string opened = openedMessage ?? Loc.T("Opened the shared view.");
@@ -176,6 +194,11 @@ namespace YAFE.UI {
             string message = ok ? opened : Loc.T("{0} (some values were not applied).", opened.TrimEnd('.'));
             if (!string.IsNullOrEmpty(paletteNote)) message += " " + paletteNote;
             Log(message, ok ? "#75FF00" : "#FFA600");
+        }
+
+        void SetOptions(Action set) {
+            SettingFromLink = sharedPage.HasValue;
+            try { set(); } finally { SettingFromLink = false; }
         }
 
         static void SelectTab(int tab) {

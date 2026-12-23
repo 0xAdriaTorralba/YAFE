@@ -55,6 +55,7 @@ namespace YAFE.UI.Toolkit {
             BuildSettings();
             toast = Tk.Pass("Tk Toast", "tk-toast", "tk-faded");
             toastLabel = Tk.Text("");
+            toastLabel.enableRichText = false;   // a message can have a name from outside the app (a link, a file)
             toast.Add(toastLabel);
             overlayLayer.Add(toast);
             Tk.SetShown(toast, false);
