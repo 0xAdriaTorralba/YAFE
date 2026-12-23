@@ -31,7 +31,7 @@ for arg in "$@"; do
   case "$arg" in
     --no-deploy) DEPLOY=0 ;;
     --skip-tests) TESTS=0 ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
