@@ -53,7 +53,7 @@ die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 # "~" or end with ".tmp".
 no_untracked_inputs() {
   local files
-  files="$(git ls-files --others -- Assets Packages ProjectSettings)"
+  files="$(git -c core.quotePath=false ls-files --others -- Assets Packages ProjectSettings)"
   files="$(grep -vE '(^|/)(\.[^/]*|[^/]*~)(/|$)|\.tmp$' <<<"$files" || true)"
   [ -z "$files" ] || die "untracked files that Unity would build; commit them or move them away:
 $files"

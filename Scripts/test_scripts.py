@@ -113,7 +113,7 @@ class ReleaseTests(Repo):
         self.assertStopped(output, "Assets/InitTestScene.unity")
 
     def test_other_untracked_files_do_not_stop_it(self):
-        for path in ("notes.txt", "Assets/.DS_Store", "Assets/Backup~/old.cs", "Assets/copy.tmp"):
+        for path in ("notes.txt", "Assets/.DS_Store", "Assets/Backup~/old.cs", "Assets/copy.tmp", "Assets/\u00f1.tmp"):
             self.write(path, b"x")
         output = self.release()
         self.assertNotIn("untracked files", output)

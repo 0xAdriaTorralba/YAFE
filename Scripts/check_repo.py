@@ -156,11 +156,13 @@ else:
 BINARY_STARTS = (
     b"MZ",                                                          # Windows and .NET libraries
     b"\x7fELF",                                                     # Linux and Android libraries
-    b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe",    # macOS and iOS libraries, Java classes
+    b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe",                      # macOS and iOS libraries
+    b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf",                      # the same for more than one processor, Java classes
+    b"BC\xc0\xde",                                                 # LLVM bitcode
     b"!<arch>\n",                                                   # static libraries
     b"PK\x03\x04",                                                  # .aar, .jar and other zip files
     b"\x00asm",                                                     # WebAssembly
-    b"\x00\x01\x00\x00", b"OTTO", b"ttcf",                          # fonts
+    b"\x00\x01\x00\x00", b"OTTO", b"ttcf", b"true", b"wOFF", b"wOF2",   # fonts
 )
 THIRD_PARTY = "THIRD_PARTY.md"
 binaries = {}
