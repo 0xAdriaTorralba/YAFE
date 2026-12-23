@@ -364,7 +364,8 @@ namespace YAFE.Compute.Tests {
             var settings = (Fractal2DSettings)Get(mandel, "Settings");
             yield return WaitUntil(() => settings.colorMode == g.name, 5f, () => "GPU colour mode is " + settings.colorMode);
             yield return null;
-            Material m = mandel.GetComponent<RawImage>().material;
+            // The material with the fractal shader (the RawImage shows the picture that the view cache drew with it).
+            Material m = (Material)Get(mandel, "FractalMaterial");
             Assert.AreEqual((float)ColorModeKind.SmoothTexture, m.GetFloat("_ColorMode"), "palette texture mode");
             var paletteTex = (Texture2D)m.GetTexture("_PaletteTex");
             Color32[] lut = g.BuildLut();

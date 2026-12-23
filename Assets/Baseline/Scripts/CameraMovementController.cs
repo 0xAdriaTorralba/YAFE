@@ -21,6 +21,10 @@ public class CameraMovementController : MonoBehaviour
     // Zoom limit of the double-single rendering. A fractal that the perturbation path draws goes deeper: MinZoomNow.
     public const double MinZoom = 1e-13;
 
+    // The smooth movement ends when the view is within this fraction of the view size of its target (0.1 pixel of
+    // a view of 1024 pixels). See Update.
+    public const double RestFraction = 1e-4;
+
     // Origin of the position values, with many digits, for a deep view (docs/deep-zoom/DESIGN.md, section 8):
     // the view centre is origin - position. Null is 0: then the centre is -position, as before. Clamp keeps the
     // origin that the view size needs (GestureMath.Anchor): none above a size of 1e-9, and near the centre below it.
@@ -114,6 +118,15 @@ public class CameraMovementController : MonoBehaviour
         }
 
         Clamp();
+
+        // The smooth movement ends at its target. Without this the view gets nearer by smaller and smaller amounts
+        // for many seconds, and the page draws the view again for each of those frames
+        // (docs/deep-zoom/DESIGN.md, section 14).
+        if (smoothMovement && AtRest(RestFraction)){
+            smoothScale = scale;
+            smoothX = newX;
+            smoothY = newY;
+        }
 
         fractal.UpdateZoom(smoothScale);
         fractal.UpdateView(originX, originY, smoothX, smoothY);
