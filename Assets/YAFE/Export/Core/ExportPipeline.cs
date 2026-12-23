@@ -67,6 +67,15 @@ namespace YAFE.Export {
         /// True while an export runs. A destroyed owner (scene reload) frees it.
         public static bool Busy { get { return owner != null; } }
 
+        /// A video export takes the same place as an image export: one at a time. False when an export runs.
+        internal static bool Claim(UnityEngine.Object by) {
+            if (Busy) return false;
+            owner = by;
+            return true;
+        }
+
+        internal static void Release(UnityEngine.Object by) { if (owner == by) owner = null; }
+
         /// Starts the export on the pipeline's own runner object: it continues when the page of the export button
         /// closes. Play Mode only (Edit Mode code drives Run itself).
         public static Coroutine Start(ExportRequest request) {

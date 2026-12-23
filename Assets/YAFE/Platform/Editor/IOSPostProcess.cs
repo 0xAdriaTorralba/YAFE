@@ -21,18 +21,18 @@ namespace YAFE.Platform.Editor {
 
         public const string AssociatedDomain = "applinks:www.0xadriatorralba.me";
         public const string EntitlementsFile = "YAFE.entitlements";
-        public const string PhotosAddUsage = "YAFE saves the fractal images you export to Photos.";
+        public const string PhotosAddUsage = "YAFE saves the fractal images and videos you export to Photos.";
         // NativeGallery 1.9 saves with the "add photos" access only (iOS 14 and later). The read text stays because the
         // plugin also holds a media picker, which YAFE does not use.
-        public const string PhotosUsage = "YAFE uses Photos only to save the fractal images you export.";
+        public const string PhotosUsage = "YAFE uses Photos only to save the fractal images and videos you export.";
 
         // Language code, "add photos" text, read text. The first one is the development language.
         public static readonly string[][] PhotosTexts = {
             new[] { "en", PhotosAddUsage, PhotosUsage },
-            new[] { "ca", "YAFE desa a Fotos les imatges de fractals que exportes.",
-                    "YAFE només fa servir Fotos per desar les imatges de fractals que exportes." },
-            new[] { "es", "YAFE guarda en Fotos las imágenes de fractales que exportas.",
-                    "YAFE solo usa Fotos para guardar las imágenes de fractales que exportas." },
+            new[] { "ca", "YAFE desa a Fotos les imatges i els vídeos de fractals que exportes.",
+                    "YAFE només fa servir Fotos per desar les imatges i els vídeos de fractals que exportes." },
+            new[] { "es", "YAFE guarda en Fotos las imágenes y los vídeos de fractales que exportas.",
+                    "YAFE solo usa Fotos para guardar las imágenes y los vídeos de fractales que exportas." },
         };
 
 #if UNITY_IOS

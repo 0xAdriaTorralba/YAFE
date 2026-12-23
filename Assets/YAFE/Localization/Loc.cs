@@ -11,7 +11,7 @@ namespace YAFE.Localization {
     public enum Language { English = 0, Catalan = 1, Spanish = 2 }
 
     // The language of the interface (docs/design/LANGUAGES.md).
-    //  - The key of a text is its English text: Loc.T("Export image"). LocTable has one row per key with the Catalan and
+    //  - The key of a text is its English text: Loc.T("Export"). LocTable has one row per key with the Catalan and
     //    the Spanish text beside it.
     //  - A key can end with a context, "Light|fog": the part from '|' on is never shown. It separates two texts that are
     //    the same word in English and not in the other languages.

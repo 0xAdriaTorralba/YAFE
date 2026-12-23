@@ -606,6 +606,7 @@ namespace YAFE.UI.Toolkit {
         // "panel library Saved|Gallery|Palettes", "panel palette", "panel help", "export now", "export size screen|1080p|4k|8k",
         // "export view Mandelbrot|Julia", "menu more" (opens the more menu), "haptics on|off",
         // "panel settings", "language ca|es|en|system", "focus next|prev|press|left|right|up|down|clear",
+        // "video zoom|julia|power <seconds> <height> [png]", "video cancel",
         // "textsize 100..200|system", "voice 1|0" (acts as if a screen reader is on), "voicedump".
         public void Command(string text) {
             var p = (text ?? "").Trim().Split(' ');
@@ -626,6 +627,7 @@ namespace YAFE.UI.Toolkit {
                     else if (a == "size" && p.Length > 2) ExportSelection_Select(p[2]);
                     else if (a == "view" && p.Length > 2) { exportJulia = p[2] == "Julia"; exportViewChosen = true; SyncExport(); }
                     break;
+                case "video": VideoCommand(p); break;
                 case "detent": SetDetent(a == "large" ? Detent.Large : a == "closed" ? Detent.Closed : Detent.Medium); break;
                 case "mode": if (Enum.TryParse(a, out ViewMode vm)) SetMode(vm); break;
                 case "swap": SwapViews(); break;

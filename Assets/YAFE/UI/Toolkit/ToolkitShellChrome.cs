@@ -461,7 +461,7 @@ namespace YAFE.UI.Toolkit {
                 if (options.Scroll.parent == sheetBody) Tk.SetShown(options.Scroll, opts);
                 Tk.SetShown(sheetTabs, opts);
                 Tk.SetShown(sheetTitle, export || helpOn || settingsOn);
-                sheetTitle.text = Loc.T(helpOn ? "Help" : settingsOn ? "Settings" : "Export image");
+                sheetTitle.text = Loc.T(helpOn ? "Help" : settingsOn ? "Settings" : "Export");
                 Tk.SetShown(sheetClose, !pal);
                 if (land) {
                     sheet.RemoveFromClassList("tk-animate");
@@ -645,6 +645,7 @@ namespace YAFE.UI.Toolkit {
                     exportPopover.style.position = Position.Absolute;
                     exportPopover.style.left = Mathf.Clamp(a.xMax - w + 4f, 12f, ScreenPt.x - w - 12f);
                     exportPopover.style.top = a.yMax + 12f;
+                    exportPopover.style.maxHeight = Mathf.Max(160f, SafePt.yMax - a.yMax - 24f);
                 }
             }
         }
