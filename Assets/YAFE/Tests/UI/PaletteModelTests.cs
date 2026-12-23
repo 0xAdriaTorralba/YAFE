@@ -546,6 +546,10 @@ namespace YAFE.Tests.UI {
             Assert.AreEqual("From Link 2", store.UniqueName("From Link"));
             store.IsNameInUse = null;
             Assert.AreEqual(0, store.Save(Sample("From Link"), -1, out problem), problem);
+            // A saved palette with that name is not lost.
+            store.IsNameInUse = name => string.Equals(name, "From Link", StringComparison.OrdinalIgnoreCase);
+            store.Load();
+            Assert.AreEqual("From Link 2", store.NameAt(0));
         }
 
         [Test]

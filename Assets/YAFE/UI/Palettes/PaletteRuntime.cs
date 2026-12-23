@@ -115,12 +115,20 @@ namespace YAFE.UI {
             foreach (var g in linkPalettes) { names.Add(g.name); tables.Add(g.BuildLut()); }
             if (previewTable != null) { names.Add(PreviewName); tables.Add(previewTable); }
             Colormaps.SetCustomPalettes(names, tables);
+            var before = new Dictionary<string, PaletteDefinition>(StringComparer.Ordinal);
+            foreach (string name in FractalCatalog.CustomPaletteNames()) before[name] = Definition(name);
             FractalCatalog.SetCustomPalettes(names, tables);
+            // A palette with the same name and colours keeps its definition. The picture of another one is old.
+            foreach (var old in before) if (!ReferenceEquals(Definition(old.Key), old.Value)) Swatches.Forget(old.Key);
             linkCodes.Clear();
             foreach (var listener in UnityEngine.Object.FindObjectsByType<ParametersListener2D>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
                 try { listener.RefreshColormapOptions(renamedFrom, renamedTo); }
                 catch (Exception e) { Debug.LogWarning("[Palettes] " + listener.GetType().Name + " colormap list: " + e); }
             }
+        }
+
+        static PaletteDefinition Definition(string name) {
+            return FractalCatalog.FindPalette(FractalCatalog.CustomPalettePrefix + name);
         }
 
         // ---------------------------------------------------------------- pages
@@ -183,13 +191,13 @@ namespace YAFE.UI {
         /// Ends the preview. use: the colormap the page shows after it (null: the colormap from before the preview).
         public static void PreviewOff(string use = null) {
             if (previewTable == null) return;
-            string target = string.IsNullOrEmpty(use) ? previewBefore : use;
             // First the real colormap (the preview is still in the list), then the list without the preview: the page
             // keeps its colormap and is not drawn with the first colormap in between.
-            RestoringColormap = target == previewBefore;
-            try {
-                if (!UseOnPage(previewPage, target)) UseOnPage(previewPage, previewBefore);
-            } finally { RestoringColormap = false; }
+            if (string.IsNullOrEmpty(use) || !UseOnPage(previewPage, use)) {
+                RestoringColormap = true;
+                try { UseOnPage(previewPage, previewBefore); }
+                finally { RestoringColormap = false; }
+            }
             previewTable = null;
             previewBefore = null;
             Push(null, null);
@@ -230,9 +238,7 @@ namespace YAFE.UI {
             string behindPreview = previewTable != null ? previewBefore : null;
             for (int i = linkPalettes.Count - 1; i >= 0; i--) {
                 string name = linkPalettes[i].name;
-                if (name == cpu || name == gpu || name == behindPreview) continue;
-                linkPalettes.RemoveAt(i);
-                Swatches.Forget(name);   // the next palette with this name can have other colours
+                if (name != cpu && name != gpu && name != behindPreview) linkPalettes.RemoveAt(i);
             }
         }
 

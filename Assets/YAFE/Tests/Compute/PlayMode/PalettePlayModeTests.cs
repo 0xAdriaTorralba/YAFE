@@ -490,11 +490,11 @@ namespace YAFE.Compute.Tests {
 
             // The strip of colours has a swatch for every choice, also for this palette and the ones after it.
             Call(Shell(), "Command", "panel options Colour");
-            yield return null;
-            yield return null;
             var scroll = (UnityEngine.UIElements.VisualElement)Get(AppScene.ShellOptions(1), "Scroll");
             var strip = UnityEngine.UIElements.UQueryExtensions.Q(scroll, "Tk Row dropdown:Colormap Dropdown");
             Assert.IsNotNull(strip, "the strip of colours");
+            // The shell fills the rows some frames after the panel opens.
+            yield return WaitUntil(() => ((IList<int>)Get(strip, "DisplayOrder")).Count > 0, 5f, () => "the strip of colours is empty");
             CollectionAssert.AreEquivalent(System.Linq.Enumerable.Range(0, Colormaps.AllNames().Count), (IList<int>)Get(strip, "DisplayOrder"));
             Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.Flex,
                             UnityEngine.UIElements.UQueryExtensions.Q(scroll, "Tk Row palettes:save").resolvedStyle.display, "the button shows");
@@ -518,7 +518,7 @@ namespace YAFE.Compute.Tests {
             yield return OpenScene("v=1&t=cpu2d", "Cpu2D");
             var mandel = Find("MandelbrotCPU");
             var picture = AppType("YAFE.UI.Swatches").GetMethod("ColourMode");
-            object lastPicture = null;
+            var pictures = new HashSet<object>();
             for (int k = 0; k < 6; k++) {
                 // One name, other colours each time.
                 var g = new PaletteGradient("Spam");
@@ -528,9 +528,7 @@ namespace YAFE.Compute.Tests {
                 string shown = FpColormap(mandel);
                 StringAssert.StartsWith("Spam", shown);
                 CollectionAssert.AreEqual(g.BuildLut(), FractalCatalog.FindPalette("custom:" + shown).Lut, "link " + k + " shows its colours");
-                object now = picture.Invoke(null, new object[] { shown });
-                Assert.AreNotSame(lastPicture, now, "link " + k + ": the picture of the colours is new too");
-                lastPicture = now;
+                Assert.IsTrue(pictures.Add(picture.Invoke(null, new object[] { shown })), "link " + k + ": the picture of the colours is new too");
                 Assert.LessOrEqual(Colormaps.CustomNames().Length, 3, "old palettes of links go away");
             }
             Assert.AreEqual(0, PaletteStore.Instance.Count, "the saved palettes of the user do not change");
@@ -548,6 +546,43 @@ namespace YAFE.Compute.Tests {
             yield return ChangeHash(LinkTo(other, "gpu2d"));
             Assert.AreEqual(other.name, ColormapOf("Gpu2D"));
             Assert.AreEqual(before, ColormapOf("Cpu2D"), "the CPU page keeps the colours of its link");
+        }
+
+        // The palette editor over the colours of a link: only a Save makes them the setting of the user.
+        [UnityTest]
+        public IEnumerator APreviewOverALinkSavesOnlyWhatTheUserSaves() {
+            string mine = Colormaps.Names[0], first = Colormaps.Names[1], second = Colormaps.Names[2];
+            PlayerPrefs.SetString("yafe.cpu2d.colormap.name", mine);
+            var g = TestPalette("Mine Too");
+            SavePalettes(g);
+            var runtime = AppType("YAFE.UI.PaletteRuntime");
+            Action<PaletteGradient> previewOn = p => Assert.IsTrue((bool)runtime.GetMethod("PreviewOn").Invoke(null, new[] { Page("Cpu2D"), p }));
+            Action<string> previewOff = use => runtime.GetMethod("PreviewOff").Invoke(null, new object[] { use });
+
+            // A second link comes while the preview is over the colours of the first one.
+            yield return OpenScene("v=1&t=cpu2d&cm=" + Uri.EscapeDataString(first), "Cpu2D");
+            previewOn(TestPalette("Working"));
+            yield return ChangeHash("v=1&t=cpu2d&cm=" + Uri.EscapeDataString(second));
+            previewOff(null);
+            Assert.AreEqual(first, ColormapOf("Cpu2D"));
+            Assert.AreEqual(mine, ColormapPref("cpu2d"), "the end of the preview saves nothing");
+
+            // The user changes the saved palette of a link and saves it with the same name.
+            yield return ChangeHash(LinkTo(g));
+            Assert.AreEqual(mine, ColormapPref("cpu2d"));
+            var swatches = AppType("YAFE.UI.Swatches");
+            var picture = swatches.GetMethod("ColourMode");
+            object oldPicture = picture.Invoke(null, new object[] { g.name });
+            int version = (int)StaticGet(swatches, "Version");
+            var changed = PaletteStore.Instance.Find(g.name);
+            changed.Add(0.95, new Color32(1, 200, 250, 255));
+            previewOn(changed);
+            Assert.AreEqual(0, PaletteStore.Instance.Save(changed, 0, out string problem), problem);
+            previewOff(g.name);
+            Assert.AreEqual(g.name, ColormapOf("Cpu2D"));
+            Assert.AreEqual(g.name, ColormapPref("cpu2d"), "the user saved these colours");
+            Assert.AreNotSame(oldPicture, picture.Invoke(null, new object[] { g.name }), "the picture has the new colours");
+            Assert.Greater((int)StaticGet(swatches, "Version"), version, "the strip of colours is built again");
         }
 
         [UnityTest]

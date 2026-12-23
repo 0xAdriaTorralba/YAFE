@@ -236,7 +236,7 @@ namespace YAFE.UI {
             }
             foreach (var g in result.palettes) {
                 g.name = PaletteGradient.CleanName(g.name);
-                if (g.name.Length == 0 || IndexOf(g.name) >= 0 || Reserved(g.name)) g.name = UniqueName(g.name);
+                if (g.name.Length == 0 || IndexOf(g.name) >= 0 || Reserved(g.name) || InUse(g.name)) g.name = UniqueName(g.name);
                 if (Problem(g, -1) == null) palettes.Add(g);
             }
         }

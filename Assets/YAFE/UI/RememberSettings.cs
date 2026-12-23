@@ -71,18 +71,12 @@ namespace YAFE.UI {
         void TrackColormap(YafePage page, ChoiceParameter colormap, bool restoreSaved) {
             string key = Key(page, "colormap.name");
             if (restoreSaved) colormap.Select(PlayerPrefs.GetString(key, ""));
-            string fromLink = null;
             colormap.Changed += () => {
-                if (ViewLinkController.SettingFromLink) {
-                    fromLink = colormap.Selected;
-                    return;
-                }
+                // Not a choice of the user: a link, or the end of a preview, which gives the page its colormap back.
+                if (ViewLinkController.SettingFromLink || PaletteRuntime.RestoringColormap) return;
                 // The live preview of the palette editor is a temporary colormap: it is never saved, so a reload
                 // during a preview starts with the colormap from before it ([43] M4.1).
                 if (colormap.Selected == null || IsUnsaved(colormap.Selected)) return;
-                // The end of a preview gives the page the colormap of the link again.
-                if (PaletteRuntime.RestoringColormap && colormap.Selected == fromLink) return;
-                fromLink = null;
                 PlayerPrefs.SetString(key, colormap.Selected);
                 SaveNow();
             };
