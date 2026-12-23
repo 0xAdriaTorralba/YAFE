@@ -161,7 +161,7 @@ public class ExportListener : MonoBehaviour {
                 return;
             }
             Debug.LogWarning("[YAFE-Export] Photos: " + name + " not saved");
-            Log(Loc.T("The image was not saved to Photos. Allow YAFE to add photos in Settings."), ExportPipeline.ColorWarn);
+            Log(Loc.T("The image was not saved to Photos. Allow YAFE to add photos in the device settings."), ExportPipeline.ColorWarn);
         });
         return true;
     }

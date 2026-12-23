@@ -301,7 +301,7 @@ namespace YAFE.Compute.Tests {
             Set(view, "ScreenImage", (Func<Color32[]>)(() => null));
             object empty = Activator.CreateInstance(screenTiles, view, 7680, 4320);
             RunToEnd((IEnumerator)Call(empty, "Render", new byte[4 * 3 * 3]), 10000.0);
-            StringAssert.Contains("has no Nebulabrot image yet", (string)Get(empty, "Error"));
+            StringAssert.Contains("has no complete image yet", (string)Get(empty, "Error"));
         }
     }
 }

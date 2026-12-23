@@ -149,7 +149,7 @@ public class Fractal3D : Fractal
                 break;
             case "_FRACTAL_QUATJULIA":
                 raymarching.quaternionC.x = Mathf.Clamp(raymarching.quaternionC.x + 0.02f * sign, -1f, 1f);
-                LogNumber("Julia constant c", raymarching.quaternionC.x, "F2");
+                LogNumber("Julia constant c (x)", raymarching.quaternionC.x, "F2");
                 break;
             default:
                 raymarching.power = Mathf.Clamp(raymarching.power + (int)sign, 2, 20);

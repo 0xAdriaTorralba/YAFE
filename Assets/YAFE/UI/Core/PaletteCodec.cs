@@ -195,7 +195,7 @@ namespace YAFE.UI {
             if (stops == null) return null;
             object nameValue;
             string name = obj.TryGetValue("name", out nameValue) ? PaletteGradient.CleanName(nameValue as string) : "";
-            if (name.Length == 0) name = "Palette " + number.ToString(CultureInfo.InvariantCulture);
+            if (name.Length == 0) name = Loc.T("Palette {0}", number);
             var read = new List<PaletteStop>();
             foreach (object s in stops) {
                 if (read.Count >= MaxStopsRead) break;
@@ -346,7 +346,7 @@ namespace YAFE.UI {
                 }
                 if (result.palettes.Count >= MaxPalettesPerFile) { result.skipped++; continue; }
                 string name = PaletteGradient.CleanName(!string.IsNullOrEmpty(title) ? title : entryName);
-                if (name.Length == 0) name = "Gradient " + (result.palettes.Count + 1).ToString(CultureInfo.InvariantCulture);
+                if (name.Length == 0) name = Loc.T("Gradient {0}", result.palettes.Count + 1);
                 result.palettes.Add(Build(name, stops));
             }
             if (!result.Ok) result.error = Loc.T("The file has no Ultra Fractal gradient (a \"gradient:\" section with index and color values).");

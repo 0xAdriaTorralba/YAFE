@@ -190,7 +190,7 @@ namespace YAFE.Export {
             }
             Color32[] pixels = view.ScreenImage != null ? view.ScreenImage() : null;
             if (pixels == null || pixels.Length < Width * Height) {
-                Error = "the view has no " + BuddhabrotModes.NameOf(view.Mode) + " image yet";
+                Error = Loc.T("the view has no complete image yet");
                 yield break;
             }
             for (int i = 0, o = 0; i < Width * Height; i++, o += 3) {

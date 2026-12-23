@@ -100,7 +100,7 @@ namespace YAFE.Localization {
             }
         }
 
-        // The language of the system: the first one of the browser that the app has, or the one of the device. English
+        // The language of the system: the first one of the browser or of the device that the app has. English
         // when the app does not have it.
         public static Language System {
             get {
@@ -113,6 +113,11 @@ namespace YAFE.Localization {
                     }
                 } catch (Exception e) { Debug.LogWarning("[Language] browser: " + e.Message); }
                 return Language.English;
+#elif UNITY_IOS && !UNITY_EDITOR
+                // The language that iOS itself selects for the app: the first one of the list of the device that the app
+                // has, or the one of the settings page of the app. The Photos permission is in the same language.
+                try { return FromCode(YAFE_AppLanguage() ?? "") ?? Language.English; }
+                catch (Exception e) { Debug.LogWarning("[Language] device: " + e.Message); return Language.English; }
 #else
                 switch (Application.systemLanguage) {
                     case SystemLanguage.Catalan: return Language.Catalan;
@@ -126,6 +131,10 @@ namespace YAFE.Localization {
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] static extern string YAFE_Lang_Browser();
         [DllImport("__Internal")] static extern void YAFE_Lang_Set(string code, string choice);
+#endif
+
+#if UNITY_IOS && !UNITY_EDITOR
+        [DllImport("__Internal")] static extern string YAFE_AppLanguage();
 #endif
 
         // The page gets the language too: its "lang" for screen readers, and the choice for the loading screen of the

@@ -4,7 +4,8 @@ The interface is in English, Catalan and Spanish (local issue 24).
 
 ## For the user
 
-- The app starts in the language of the device, or of the browser. If the app does not have it, it starts in English.
+- The app starts in the first language of the device, or of the browser, that it has. If it has none, it starts in English.
+  On a computer (the Mac and Windows apps) only the first language of the system counts.
 - **Settings** (the gear button; on phones: More, Settings) has the choice: device language, Català, Español, English.
   The change is immediate and stays on the device. The open panel stays open.
 - The names of saved views and palettes are the words of the user: they do not change with the language.

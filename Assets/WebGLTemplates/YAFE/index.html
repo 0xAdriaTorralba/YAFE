@@ -49,13 +49,13 @@
         es: { loading: "Cargando:", starting: "Iniciando", label: "Cargando YAFE", copy: "Copia este enlace:" }
       };
       var language = "en";
-      try {
-        var tags = [localStorage.getItem("yafe.language") || ""].concat(navigator.languages || [navigator.language || ""]);
-        for (var i = 0; i < tags.length; i++) {
-          var tag = String(tags[i]).toLowerCase().split(/[-_]/)[0];
-          if (texts[tag]) { language = tag; break; }
-        }
-      } catch (e) {}
+      var saved = "";
+      try { saved = localStorage.getItem("yafe.language") || ""; } catch (e) {}   // blocked storage: no saved choice
+      var tags = [saved].concat(navigator.languages || [navigator.language || ""]);
+      for (var i = 0; i < tags.length; i++) {
+        var tag = String(tags[i]).toLowerCase().split(/[-_]/)[0];
+        if (Object.prototype.hasOwnProperty.call(texts, tag)) { language = tag; break; }
+      }
       document.documentElement.lang = language;
       loadingBar.setAttribute("aria-label", texts[language].label);
       loadingStatus.textContent = texts[language].loading + " 0 %";
