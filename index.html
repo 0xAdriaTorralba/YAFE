@@ -41,6 +41,26 @@
       var loadingStatus = document.querySelector("#unity-loading-status");
       var warningBanner = document.querySelector("#unity-warning");
 
+      // The loading screen speaks the language that the app will use: the saved choice (YAFELanguage.jslib writes it),
+      // else the first language of the browser that the app has, else English.
+      var texts = {
+        en: { loading: "Loading", starting: "Starting", label: "Loading YAFE", copy: "Copy this link:" },
+        ca: { loading: "S'està carregant:", starting: "S'està iniciant", label: "S'està carregant YAFE", copy: "Copia aquest enllaç:" },
+        es: { loading: "Cargando:", starting: "Iniciando", label: "Cargando YAFE", copy: "Copia este enlace:" }
+      };
+      var language = "en";
+      var saved = "";
+      try { saved = localStorage.getItem("yafe.language") || ""; } catch (e) {}   // blocked storage: no saved choice
+      var tags = [saved].concat(navigator.languages || [navigator.language || ""]);
+      for (var i = 0; i < tags.length; i++) {
+        var tag = String(tags[i]).toLowerCase().split(/[-_]/)[0];
+        if (Object.prototype.hasOwnProperty.call(texts, tag)) { language = tag; break; }
+      }
+      document.documentElement.lang = language;
+      loadingBar.setAttribute("aria-label", texts[language].label);
+      loadingStatus.textContent = texts[language].loading + " 0 %";
+      window.yafeTexts = texts;   // YAFEShare.jslib
+
       function unityShowBanner(msg, type) {
         function update() { warningBanner.style.display = warningBanner.children.length ? 'block' : 'none'; }
         var div = document.createElement('div');
@@ -80,7 +100,7 @@
           var percent = Math.round(100 * progress);
           progressBarFull.style.width = percent + "%";
           loadingBar.setAttribute("aria-valuenow", String(percent));
-          loadingStatus.textContent = percent >= 100 ? "Starting" : "Loading " + percent + " %";
+          loadingStatus.textContent = percent >= 100 ? texts[language].starting : texts[language].loading + " " + percent + " %";
         }).then(function (unityInstance) {
           loadingBar.style.display = "none";
           window.unityInstance = unityInstance;
