@@ -1,20 +1,24 @@
-/* Independent reference for the deep zoom of YAFE (docs/deep-zoom/DESIGN.md, section 9).
+/* Independent reference for the deep zoom of YAFE (docs/deep-zoom/DESIGN.md, sections 9 and 15).
  *
- * Calculates the Mandelbrot iteration z = z^2 + c for the centre of each pixel of an image, in fixed point
- * with GMP integers, and counts the iterations before |z| > radius, for the radius 2 and the radius 32.
+ * Calculates the iteration z = z^2 + c for the centre of each pixel of an image, in fixed point with GMP
+ * integers, and counts the iterations before |z| > radius, for the radius 2 and the radius 32.
+ * Mandelbrot plane: z starts at 0 and c is the pixel. Julia plane: z starts at the pixel and c is the seed.
  * It shares no code with the app.
  *
  * Build:  cc -O2 -o reference Scripts/deepzoom/reference.c -I/opt/homebrew/include -L/opt/homebrew/lib -lgmp -lpthread
  * Use:    reference <centre x> <centre y> <view width> <pixels> <iterations> <output file> [threads] [bits]
  *         reference -0.75 0.1 1e-30 512 2000 counts.bin
- * The centre and the width are decimal texts ("1e-30" is also valid for the width).
+ *         reference julia <seed x> <seed y> <centre x> <centre y> <view width> <pixels> <iterations> <output file> [threads] [bits]
+ *         reference julia -0.800000011920928955078125 0.156000003218650817871094 0.1 0.2 1e-30 512 2000 counts.bin
+ * The centre, the seed and the width are decimal texts ("1e-30" is also valid for the width).
  *
  * Pixel (px, py), py = 0 at the bottom row, is the point
  *     c = centre + ((px + 0.5) / pixels - 0.5) * width      (the same for y)
  * which is the mapping of the app shaders for a square view.
  *
  * Count of a pixel: z = 0; n = 0; repeat { z = z^2 + c; if |z|^2 > radius^2 stop; n = n + 1 } while n < iterations.
- * A pixel that does not escape has n = iterations.
+ * A pixel that does not escape has n = iterations. The Julia plane has the same count with z = pixel at the
+ * start and c = seed: the first test is after the first iteration, as in the app shaders.
  *
  * Output file, little endian: int32 pixels, int32 pixels, int32 iterations, then pixels * pixels int32 counts
  * for the radius 2 (row py = 0 first), then pixels * pixels int32 counts for the radius 32.
@@ -26,8 +30,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int g_pixels, g_iterations, g_bits;
+static int g_pixels, g_iterations, g_bits, g_julia;
 static mpz_t g_cx, g_cy, g_width;          /* fixed point: value * 2^bits */
+static mpz_t g_seed_x, g_seed_y;           /* Julia plane: the constant c */
 static int32_t *g_count2, *g_count32;
 static int g_next_row;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -89,9 +94,9 @@ static int parse_fixed(mpz_t out, const char *text, int bits) {
 }
 
 static void *worker(void *unused) {
-    mpz_t cx, cy, x, y, xx, yy, xy, t, limit4, limit1024;
+    mpz_t cx, cy, px_x, px_y, x, y, xx, yy, xy, t, limit4, limit1024;
     (void)unused;
-    mpz_inits(cx, cy, x, y, xx, yy, xy, t, limit4, limit1024, NULL);
+    mpz_inits(cx, cy, px_x, px_y, x, y, xx, yy, xy, t, limit4, limit1024, NULL);
     /* |z|^2 limits in fixed point. */
     mpz_set_ui(limit4, 4);
     mpz_mul_2exp(limit4, limit4, (mp_bitcnt_t)g_bits);
@@ -105,17 +110,26 @@ static void *worker(void *unused) {
         pthread_mutex_unlock(&g_lock);
         if (py >= g_pixels) break;
 
-        /* c = centre + width * (2 p + 1 - pixels) / (2 pixels) */
+        /* pixel = centre + width * (2 p + 1 - pixels) / (2 pixels) */
         mpz_mul_si(t, g_width, 2L * py + 1 - g_pixels);
         mpz_fdiv_q_ui(t, t, 2UL * (unsigned long)g_pixels);
-        mpz_add(cy, g_cy, t);
+        mpz_add(px_y, g_cy, t);
         for (px = 0; px < g_pixels; px++) {
             int n = 0, n2 = -1;
             mpz_mul_si(t, g_width, 2L * px + 1 - g_pixels);
             mpz_fdiv_q_ui(t, t, 2UL * (unsigned long)g_pixels);
-            mpz_add(cx, g_cx, t);
-            mpz_set_ui(x, 0);
-            mpz_set_ui(y, 0);
+            mpz_add(px_x, g_cx, t);
+            if (g_julia) {
+                mpz_set(x, px_x);
+                mpz_set(y, px_y);
+                mpz_set(cx, g_seed_x);
+                mpz_set(cy, g_seed_y);
+            } else {
+                mpz_set_ui(x, 0);
+                mpz_set_ui(y, 0);
+                mpz_set(cx, px_x);
+                mpz_set(cy, px_y);
+            }
             while (n < g_iterations) {
                 /* z = z^2 + c */
                 mpz_mul(xx, x, x);
@@ -139,7 +153,7 @@ static void *worker(void *unused) {
             g_count32[py * g_pixels + px] = n;
         }
     }
-    mpz_clears(cx, cy, x, y, xx, yy, xy, t, limit4, limit1024, NULL);
+    mpz_clears(cx, cy, px_x, px_y, x, y, xx, yy, xy, t, limit4, limit1024, NULL);
     return NULL;
 }
 
@@ -158,8 +172,17 @@ int main(int argc, char **argv) {
     pthread_t *ids;
     FILE *f;
 
+    const char *seed_x = NULL, *seed_y = NULL;
+
+    if (argc > 3 && strcmp(argv[1], "julia") == 0) {
+        g_julia = 1;
+        seed_x = argv[2];
+        seed_y = argv[3];
+        argv += 3;
+        argc -= 3;
+    }
     if (argc < 7) {
-        fprintf(stderr, "use: reference <centre x> <centre y> <view width> <pixels> <iterations> <output file> [threads] [bits]\n");
+        fprintf(stderr, "use: reference [julia <seed x> <seed y>] <centre x> <centre y> <view width> <pixels> <iterations> <output file> [threads] [bits]\n");
         return 2;
     }
     g_pixels = atoi(argv[4]);
@@ -170,9 +193,13 @@ int main(int argc, char **argv) {
         fprintf(stderr, "reference: a number is out of range\n");
         return 2;
     }
-    mpz_inits(g_cx, g_cy, g_width, NULL);
+    mpz_inits(g_cx, g_cy, g_width, g_seed_x, g_seed_y, NULL);
     if (!parse_fixed(g_cx, argv[1], g_bits) || !parse_fixed(g_cy, argv[2], g_bits) || !parse_fixed(g_width, argv[3], g_bits)) {
         fprintf(stderr, "reference: the centre or the width is not a decimal number\n");
+        return 2;
+    }
+    if (g_julia && (!parse_fixed(g_seed_x, seed_x, g_bits) || !parse_fixed(g_seed_y, seed_y, g_bits))) {
+        fprintf(stderr, "reference: the seed is not a decimal number\n");
         return 2;
     }
     total = (size_t)g_pixels * (size_t)g_pixels;
