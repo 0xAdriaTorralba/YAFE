@@ -41,6 +41,7 @@ namespace YAFE.UI.Toolkit {
             if (Panel == ShellPanel.Palette && !ClosePaletteEditor(false)) return;   // unsaved changes: the editor warns first
             if (Panel == ShellPanel.Welcome) MarkWelcomeSeen();
             Panel = ShellPanel.Help;   // the large sheet (SheetHeightFor); the detent of the other panels stays
+            toastUntil = 0f;   // a message of the last panel does not cover the title
             Immersive = false;
             CloseMenu();
             helpKey = "";

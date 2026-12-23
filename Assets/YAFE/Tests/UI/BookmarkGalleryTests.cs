@@ -43,8 +43,9 @@ namespace YAFE.Tests.UI {
                 Assert.AreEqual(p.name, BookmarkText.Sanitize(p.name), p.id);
                 Assert.IsFalse(string.IsNullOrEmpty(p.description), p.id);
                 Assert.LessOrEqual(p.description.Length, 90, p.id + ": one short line");
-                // The UI font has the ASCII characters only.
-                foreach (char c in p.name + p.description) Assert.IsTrue(c >= ' ' && c <= '~', p.id + ": '" + c + "'");
+                foreach (char c in p.name) Assert.IsTrue(c >= ' ' && c <= '~', p.id + ": '" + c + "'");
+                // The font has every character: the minus sign of a number is not a hyphen (a line can break after that one).
+                foreach (char c in p.description) Assert.AreEqual(c, BookmarkText.DisplayChar(c), p.id + ": '" + c + "'");
             }
         }
 

@@ -505,12 +505,12 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.IsNotNull(Get<Func<string, string, string>>(dialog, "Prompt"), "the field asks through the prompt");
             Call(dialog, "AskText");
             Assert.AreEqual("Save bookmark|Mandelbrot -0.75 + 0.1i", asked);
-            Assert.AreEqual("Vallee des hippocampes", Text("DialogText"), "the name uses the characters of the UI font");
+            Assert.AreEqual("Vallée des hippocampes", Text("DialogText"), "the accents stay");
             answer = null; // the user cancels the prompt: the text stays
             Call(dialog, "AskText");
-            Assert.AreEqual("Vallee des hippocampes", Text("DialogText"));
+            Assert.AreEqual("Vallée des hippocampes", Text("DialogText"));
             Call(bookmarks, "DialogConfirm");
-            Assert.AreEqual("Vallee des hippocampes", Store().Items[0].name);
+            Assert.AreEqual("Vallée des hippocampes", Store().Items[0].name);
         }
 
         [UnityTest]

@@ -216,7 +216,7 @@ namespace YAFE.GPU {
                 ShaderName = ShaderPhoenix,
                 MinDegree = 2, MaxDegree = 2, DefaultDegree = 2,
                 DefaultJuliaSeed = new Vector2(0.5667f, 0f),
-                Description = "z(n+1) = z(n)^2 + c + p z(n-1), p = -0.5 (shortcuts change p)."
+                Description = "z(n+1) = z(n)^2 + c + p z(n-1), p = −0.5 (shortcuts change p)."
             },
             new Family2D {
                 DisplayName = "Newton", Formula = Formula2D.Newton,
@@ -249,7 +249,7 @@ namespace YAFE.GPU {
             new Fractal3DDefinition { DisplayName = "Menger Sponge", Keyword = "_FRACTAL_MENGER", UsesIfsSlider = true, DefaultIterations = 4, BoundRadius = 1.8f,
                 Description = "Menger sponge, side 2." },
             new Fractal3DDefinition { DisplayName = "Mandelbox", Keyword = "_FRACTAL_MANDELBOX", UsesIfsSlider = true, DefaultIterations = 12, BoundRadius = 1.8f,
-                Description = "Mandelbox, scale -1.5 by default (shortcuts change it)." },
+                Description = "Mandelbox, scale −1.5 by default (shortcuts change it)." },
             new Fractal3DDefinition { DisplayName = "Quaternion Julia", Keyword = "_FRACTAL_QUATJULIA", DefaultIterations = 11, BoundRadius = 1.6f,
                 Description = "Quaternion Julia set q^2 + c, slice w = 0." },
             new Fractal3DDefinition { DisplayName = "Kaleidoscopic IFS", Keyword = "_FRACTAL_KIFS", UsesIfsSlider = true, DefaultIterations = 5, BoundRadius = 1.8f,

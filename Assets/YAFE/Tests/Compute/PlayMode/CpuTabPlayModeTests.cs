@@ -180,7 +180,7 @@ namespace YAFE.Compute.Tests {
                 mandelbrot.GetType().GetMethod("StartDraw", Type.EmptyTypes).Invoke(mandelbrot, null);
                 yield return WaitFinished(mandelbrot, 60f);
                 // The same message also goes to the console, which is checked here.
-                Assert.IsTrue(allLogs.Exists(l => l.Contains("Henriksen Algorithm needs the Polynomial family")),
+                Assert.IsTrue(allLogs.Exists(l => l.Contains("The Henriksen algorithm needs the Polynomial family")),
                               "Henriksen fallback message missing");
                 fp.GetType().GetField("family").SetValue(fp, "Polynomial");
                 fp.GetType().GetField("algorithm").SetValue(fp, "Escape Algorithm");
