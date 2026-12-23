@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.UIElements;
 using YAFE.Localization;
@@ -40,7 +41,23 @@ namespace YAFE.UI.Toolkit {
             e.AddToClassList(Hit);
             e.pickingMode = PickingMode.Position;
             e.AddManipulator(new Clickable(() => click?.Invoke()));
+            SetPress(e, () => { down?.Invoke(); click?.Invoke(); });
             if (down != null) e.RegisterCallback<PointerDownEvent>(_ => down(), TrickleDown.TrickleDown);
+        }
+
+        // What Enter does on a control with the keyboard focus (the press and the click in one step). OnClick sets it; a
+        // control with its own pointer code sets it itself.
+        static readonly ConditionalWeakTable<VisualElement, Action> presses = new ConditionalWeakTable<VisualElement, Action>();
+
+        public static void SetPress(VisualElement e, Action press) {
+            presses.Remove(e);
+            presses.Add(e, press);
+        }
+
+        public static bool Press(VisualElement e) {
+            if (e == null || !presses.TryGetValue(e, out Action a)) return false;
+            a();
+            return true;
         }
 
         // label: what the button does, in English (a key of LocTable). It is the name of the button (tooltip).
@@ -193,10 +210,11 @@ namespace YAFE.UI.Toolkit {
 
         public float Value { get { return value; } }
         public float Max { get { return max; } }
+        public string Shown { get { return Tk.Num(value, format); } }
         public bool Editing { get { return field.Editing || pfield.Editing; } }
 
         public void SetValue(float v) {
-            if (Dragging || Editing) return;
+            if (Dragging || Editing || nudged) return;
             value = v;
             Draw();
         }
@@ -217,6 +235,37 @@ namespace YAFE.UI.Toolkit {
             value = Mathf.Clamp(v, Mathf.Min(min, max), Mathf.Max(min, max));
             Draw();
             OnChange?.Invoke(value);
+            OnCommit?.Invoke();
+        }
+
+        // The arrow keys: 1 % of the track, or 10 % (big); at least 1 for whole numbers and one digit of the shown value.
+        // The value changes at once; CommitNudge ends the change as the end of a drag does.
+        public void Nudge(int dir, bool big) {
+            float t = SliderScale.Position(value, min, max, logarithmic) + dir * (big ? 0.1f : 0.01f);
+            float v = SliderScale.Value(t, min, max, logarithmic);
+            if (whole) {
+                v = Mathf.Round(v);
+                if (Mathf.Approximately(v, value)) v = value + dir;
+            }
+            NudgeTo(v);
+        }
+
+        public void NudgeToEnd(int dir) { NudgeTo(dir > 0 ? max : min); }
+
+        void NudgeTo(float v) {
+            v = Mathf.Clamp(v, Mathf.Min(min, max), Mathf.Max(min, max));
+            if (Mathf.Approximately(v, value)) return;
+            value = v;
+            Draw();
+            nudged = true;
+            OnChange?.Invoke(v);
+        }
+
+        bool nudged;
+
+        public void CommitNudge() {
+            if (!nudged) return;
+            nudged = false;
             OnCommit?.Invoke();
         }
 
@@ -244,6 +293,8 @@ namespace YAFE.UI.Toolkit {
         }
 
         void Down(PointerDownEvent e) {
+            // On a phone a screen reader sends a tap in the middle of a control that is activated: here it would be a new value.
+            if (ToolkitShell.VoiceOn && Application.isMobilePlatform) return;
             if (e.button != 0) return;
             Dragging = true;
             track.CapturePointer(e.pointerId);
@@ -312,6 +363,8 @@ namespace YAFE.UI.Toolkit {
             Tk.OnClick(this, open);
         }
 
+        public string Shown { get { return value.text; } }
+
         public void SetValue(string text) {
             if (value.text != text) value.text = text;
         }
@@ -345,6 +398,7 @@ namespace YAFE.UI.Toolkit {
     // Stepper row: label, the value and minus / plus buttons (44 pt high on touch).
     public class TkStepper : VisualElement {
         readonly Label value;
+        readonly VisualElement minus, plus;
         public Action<int> OnStep;
 
         public TkStepper(string name, string label) {
@@ -354,18 +408,28 @@ namespace YAFE.UI.Toolkit {
             value = Tk.Text("", "tk-step-val");
             Add(value);
             var box = Tk.Pass("Stepper", "tk-stepper");
-            var minus = Tk.El(name + " Minus", "tk-step");
+            minus = Tk.El(name + " Minus", "tk-step");
             minus.Add(ToolkitIcons.Icon("minus", "tk-s20"));
-            Tk.OnClick(minus, () => { ShellHaptics.Selection(); OnStep?.Invoke(-1); });
-            var plus = Tk.El(name + " Plus", "tk-step", "tk-step-plus");
+            minus.tooltip = Loc.T(label) + " −";
+            Tk.OnClick(minus, () => { if (minus.ClassListContains("tk-disabled")) return; ShellHaptics.Selection(); OnStep?.Invoke(-1); });
+            plus = Tk.El(name + " Plus", "tk-step", "tk-step-plus");
             plus.Add(ToolkitIcons.Icon("plus", "tk-s20"));
-            Tk.OnClick(plus, () => { ShellHaptics.Selection(); OnStep?.Invoke(1); });
+            plus.tooltip = Loc.T(label) + " +";
+            Tk.OnClick(plus, () => { if (plus.ClassListContains("tk-disabled")) return; ShellHaptics.Selection(); OnStep?.Invoke(1); });
             box.Add(minus);
             box.Add(plus);
             Add(box);
         }
 
+        public string Shown { get { return value.text; } }
+
         public void SetValue(string text) { if (value.text != text) value.text = text; }
+
+        // The ends of the range: a button that can do nothing is dim.
+        public void SetLimits(bool down, bool up) {
+            minus.EnableInClassList("tk-disabled", !down);
+            plus.EnableInClassList("tk-disabled", !up);
+        }
     }
 
     // Choices as pictures: a horizontal strip of swatches (colour modes) or a grid of three per line (3D types).

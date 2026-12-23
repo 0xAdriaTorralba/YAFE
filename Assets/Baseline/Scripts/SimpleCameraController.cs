@@ -226,6 +226,13 @@ public class SimpleCameraController : MonoBehaviour
         m_TargetCameraState.z = pivot.z + offset.z;
     }
 
+    // Turns the camera in its place (the keyboard; the right drag does the same).
+    public void Look(float yawDegrees, float pitchDegrees){
+        m_TargetCameraState.yaw += yawDegrees;
+        float pitch = Mathf.DeltaAngle(0f, m_TargetCameraState.pitch);
+        m_TargetCameraState.pitch = Mathf.Clamp(pitch + pitchDegrees, -MaxOrbitPitch, MaxOrbitPitch);
+    }
+
     // Moves in camera space (x right, y up, z forward).
     public void MoveLocal(Vector3 delta){
         m_TargetCameraState.Translate(delta);

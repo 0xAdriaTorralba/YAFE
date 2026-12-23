@@ -569,7 +569,7 @@ namespace YAFE.UI.Toolkit {
             bool KeyboardMode { get { return request != null && request.input && Prompt == null && !BookmarkResources.DeviceHasScreenKeyboard(); } }
 
             void Refocus() {
-                if (!KeyboardMode) return;
+                if (!KeyboardMode || shell.KeyboardFocus) return;
                 focusPending = true;
                 field.schedule.Execute(FocusField).StartingIn(30);
             }
@@ -637,7 +637,10 @@ namespace YAFE.UI.Toolkit {
             }
 
             public void SubmitKey() {
-                if (request == null || request.destructive || Time.frameCount == shownFrame) return;
+                if (request == null || Time.frameCount == shownFrame) return;
+                // Return on a button with the keyboard focus presses that button, also in a dialog that deletes.
+                if (shell.focused != null && !(shell.focused is TextField) && card.Contains(shell.focused)) { shell.FocusPress(); return; }
+                if (request.destructive) return;
                 Confirm();
             }
 

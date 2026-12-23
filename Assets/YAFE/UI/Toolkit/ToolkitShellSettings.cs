@@ -5,7 +5,7 @@ using YAFE.Localization;
 
 namespace YAFE.UI.Toolkit {
 
-    // The settings of the app: the language, and on touch screens the haptic feedback. Phones: the bottom sheet (side
+    // The settings of the app: the language, the text size, and on touch screens the haptic feedback. Phones: the bottom sheet (side
     // panel in landscape), from the more menu. iPad and desktop: a card in the middle of the screen, from the left island.
     // Every setting is saved at once; there is no button to save.
     public partial class ToolkitShell {
@@ -13,6 +13,7 @@ namespace YAFE.UI.Toolkit {
         VisualElement settingsCard, settingsButton;
         ScrollView settingsScroll;
         TkSwitchRow settingsHaptics;
+        TkStepper settingsTextSize;
         readonly List<VisualElement> languageRows = new List<VisualElement>();
 
         void BuildSettings() {
@@ -31,9 +32,15 @@ namespace YAFE.UI.Toolkit {
             AddLanguage(null, Loc.T("Device language ({0})", Loc.NameOf(Loc.System)));
             foreach (var l in new[] { Language.Catalan, Language.Spanish, Language.English }) AddLanguage(l, Loc.NameOf(l));
 
+            var access = Tk.Cap("Tk Settings Section Accessibility", "Accessibility");
+            access.style.marginTop = 16f;
+            settingsScroll.Add(access);
+            settingsTextSize = new TkStepper("Tk Settings Text Size", "Text size");
+            settingsTextSize.OnStep = d => { ShellTextSize.Step(d, FullPt.x, FullPt.y); SyncSettings(); };
+            settingsScroll.Add(settingsTextSize);
+
             settingsHaptics = new TkSwitchRow("Tk Settings Haptics", "Haptic feedback");
             settingsHaptics.AddToClassList("tk-help-switch");
-            settingsHaptics.style.marginTop = 16f;
             settingsHaptics.OnChange = SetHaptics;
             settingsScroll.Add(settingsHaptics);
 
@@ -68,6 +75,9 @@ namespace YAFE.UI.Toolkit {
                 if (!on && ck.childCount > 0) ck.Clear();
                 row.EnableInClassList("tk-sel", on);
             }
+            int size = ShellTextSize.Effective(FullPt.x, FullPt.y), limit = ShellTextSize.Limit(FullPt.x, FullPt.y);
+            settingsTextSize.SetValue(size + " %");
+            settingsTextSize.SetLimits(size > ShellTextSize.Steps[0], size < limit);
             // Only touch screens can have haptics.
             Tk.SetShown(settingsHaptics, Touch);
             settingsHaptics.Set(ShellHaptics.Enabled);
@@ -99,7 +109,7 @@ namespace YAFE.UI.Toolkit {
 
         // The sheet is as high as its rows, up to the large detent.
         float SettingsHeight(float large, float sab) {
-            float rows = languageRows.Count * 48f + (Touch ? 64f : 0f) + 28f;
+            float rows = languageRows.Count * 48f + (Touch ? 96f : 48f) + 28f + 36f;
             return Mathf.Min(large, 16f + 52f + rows + 20f + sab);
         }
 
