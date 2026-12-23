@@ -22,6 +22,7 @@ namespace YAFE.UI {
     // The help of a page as data ([43] phase 2b M4). The UI Toolkit shell shows it in its help sheet (phones) or help
     // card (iPad, desktop): F hides the controls (U too), a tap shows or hides them, a press and hold picks the Julia
     // constant.
+    // The texts are keys of LocTable; the shell shows them in the language in use.
     // Touch screens get the touch gestures first; keyboard and mouse follow (a touch laptop has both).
     public static class HelpTopics {
 
@@ -101,7 +102,7 @@ namespace YAFE.UI {
             var s = new HelpSection("Shortcuts");
             foreach (var e in Shortcuts.Table) {
                 if (e.action == UiAction.ResetView && page == YafePage.Gpu3D) { s.Row("R", "Reset the camera"); continue; }
-                string keys = e.action == UiAction.Help && page != YafePage.Gpu3D ? e.label + " or H" : e.label;
+                string keys = e.action == UiAction.Help && page != YafePage.Gpu3D ? "F1 or H" : e.label;
                 string text = e.description;
                 if (e.action == UiAction.ToggleControls) { keys = "F"; text = "Hide all controls (Esc or F shows them again; U also works)"; }
                 else if (e.action == UiAction.Bookmarks) text = "Open the saved views";

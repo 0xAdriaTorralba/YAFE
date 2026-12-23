@@ -9,6 +9,15 @@ static NSString* YAFEString(const char* s) {
     return (s != NULL && s[0] != '\0') ? [NSString stringWithUTF8String:s] : nil;
 }
 
+// ---------------------------------------------------------------- Language
+
+// The language of the app that iOS selected ("ca", "es", "en"): the first one of the device list that the app has. Il2cpp
+// frees the string.
+extern "C" char* YAFE_AppLanguage(void) {
+    NSString* code = [[NSBundle mainBundle] preferredLocalizations].firstObject;
+    return code != nil ? strdup(code.UTF8String) : NULL;
+}
+
 // ---------------------------------------------------------------- Haptics
 
 static UISelectionFeedbackGenerator* yafeSelection;

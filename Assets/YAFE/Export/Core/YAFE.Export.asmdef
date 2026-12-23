@@ -3,7 +3,8 @@
     "rootNamespace": "YAFE.Export",
     "references": [
         "YAFE.GPU",
-        "YAFE.Compute"
+        "YAFE.Compute",
+        "YAFE.Localization"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -3,6 +3,7 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using YAFE.Numerics;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
@@ -170,9 +171,9 @@ namespace YAFE.UI {
             Applying = false;
             AppliedCount++;
             Debug.Log("[ViewLink] applied link for " + page + (ok ? "" : " (with errors)") + ": " + LastHash);
-            string opened = openedMessage ?? "Opened the shared view.";
+            string opened = openedMessage ?? Loc.T("Opened the shared view.");
             openedMessage = null;
-            string message = ok ? opened : opened.TrimEnd('.') + " (some values were not applied).";
+            string message = ok ? opened : Loc.T("{0} (some values were not applied).", opened.TrimEnd('.'));
             if (!string.IsNullOrEmpty(paletteNote)) message += " " + paletteNote;
             Log(message, ok ? "#75FF00" : "#FFA600");
         }
@@ -384,9 +385,9 @@ namespace YAFE.UI {
         // "shared", "copied", "prompt" or "cancelled" (from the browser or ViewLinkBridge).
         public void OnShareResult(string result) {
             switch (result) {
-                case "copied": Log("Link to this view copied to the clipboard.", "#75FF00"); break;
-                case "shared": Log("Link to this view shared.", "#75FF00"); break;
-                case "prompt": Log("Copy the link to this view from the dialog.", "#FFA600"); break;
+                case "copied": Log(Loc.T("Link to this view copied to the clipboard."), "#75FF00"); break;
+                case "shared": Log(Loc.T("Link to this view shared."), "#75FF00"); break;
+                case "prompt": Log(Loc.T("Copy the link to this view from the dialog."), "#FFA600"); break;
             }
         }
 

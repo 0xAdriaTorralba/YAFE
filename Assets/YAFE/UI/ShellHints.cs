@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using YAFE.GPU;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
@@ -104,6 +105,13 @@ namespace YAFE.UI {
             if (n.StartsWith("Smooth ", StringComparison.Ordinal)) n = n.Substring(7);
             n = n.Replace(" (gradient)", "");
             return n;
+        }
+
+        // The short name in the language in use. A saved palette keeps the name that the user gave it.
+        public static string ShownName(string name) {
+            string n = ShortName(name);
+            bool own = name != null && (name.StartsWith(FractalCatalog.CustomPalettePrefix, StringComparison.Ordinal) || !PaletteRuntime.IsBuiltInName(name));
+            return own ? n : Loc.T(n);
         }
 
         // Display rank of a colour mode (GPU colour modes and CPU colormaps): gradients first (Fire, Ultra, Ocean, Rainbow,

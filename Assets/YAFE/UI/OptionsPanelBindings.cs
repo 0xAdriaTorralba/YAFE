@@ -4,6 +4,7 @@ using System.Linq;
 using UnityEngine;
 using YAFE.Export;
 using YAFE.GPU;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
@@ -76,7 +77,9 @@ namespace YAFE.UI {
             Func<bool> henriksen = () => FractalCatalog.IsHenriksen(o.Algorithm.Selected);
             Func<bool> notHenriksen = () => !henriksen();
             list.Add(Choice("Rendering Algorithm Dropdown", "Algorithm", o.Algorithm));
-            list.Add(Choice("Colormap Dropdown", "Colormap", o.Colormap));
+            var colormap = Choice("Colormap Dropdown", "Colormap", o.Colormap);
+            colormap.display = Swatches.ShownName;
+            list.Add(colormap);
             list.Add(Choice("Family Dropdown", "Family", o.Family));
             var iterations = Number("Max Iterations Slider", "Max iterations", o.Iterations);
             // The range of the GPU page has three factors of 10: on a linear track, 10 to 1000 are one tenth of it.
@@ -117,7 +120,9 @@ namespace YAFE.UI {
             list.Add(Number("Degree Slider", "Degree", o.Power, () => type().UsesPower));
             list.Add(Number("IFS Slider", "IFS iterations", o.IfsIterations, () => type().UsesIfsSlider));
             list.Add(Choice("Resolution Dropdown", "Resolution", o.Resolution));
-            list.Add(Choice("Detail Dropdown", "Detail", o.Detail));
+            var detail = Choice("Detail Dropdown", "Detail", o.Detail);
+            detail.display = d => Loc.T(d + "|detail");
+            list.Add(detail);
             list.Add(Switch("Automatic Cam Toggle", "Automatic camera rotation", o.Rotation));
             var export = root.GetComponentInChildren<ExportListener3DScene>(true);
             if (export != null) list.Add(Export("Save Button", "Save image", export.Export, () => !ExportPipeline.Busy));

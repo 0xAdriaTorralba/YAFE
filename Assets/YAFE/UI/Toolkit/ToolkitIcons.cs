@@ -28,6 +28,7 @@ namespace YAFE.UI.Toolkit {
             { "move", "L 12 3 12 21; L 3 12 21 12; P 9 6 12 3 15 6; P 9 18 12 21 15 18; P 6 9 3 12 6 15; P 18 9 21 12 18 15" },
             { "hold", "C 12 12 3; C 12 12 7.5" },
             { "tap", "D 12 12 2.2; C 12 12 6" },
+            { "settings", "C 12 12 6; C 12 12 2; L 18.6 12 21 12; L 16.67 16.67 18.36 18.36; L 12 18.6 12 21; L 7.33 16.67 5.64 18.36; L 5.4 12 3 12; L 7.33 7.33 5.64 5.64; L 12 5.4 12 3; L 16.67 7.33 18.36 5.64" },
         };
 
         static readonly Dictionary<string, Texture2D> cache = new Dictionary<string, Texture2D>();

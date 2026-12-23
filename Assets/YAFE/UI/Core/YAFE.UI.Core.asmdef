@@ -3,7 +3,8 @@
     "rootNamespace": "YAFE.UI",
     "references": [
         "YAFE.Platform",
-        "YAFE.Numerics"
+        "YAFE.Numerics",
+        "YAFE.Localization"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

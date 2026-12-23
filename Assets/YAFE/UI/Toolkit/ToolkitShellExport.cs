@@ -4,6 +4,7 @@ using System.Globalization;
 using UnityEngine;
 using UnityEngine.UIElements;
 using YAFE.Export;
+using YAFE.Localization;
 
 namespace YAFE.UI.Toolkit {
 
@@ -35,15 +36,15 @@ namespace YAFE.UI.Toolkit {
 
         void BuildExport() {
             exportView = Tk.Pass("Tk Export View", "tk-export");
-            exportViewCap = Tk.Text("View", "tk-elab");
+            exportViewCap = Tk.Text(Loc.T("View"), "tk-elab");
             exportView.Add(exportViewCap);
             exportViews = new TkSegmented("Tk Export Views", new[] { "Mandelbrot", "Julia" }, null, "Tk Export View");
             exportViews.Changed += i => { exportJulia = i == 1; exportViewChosen = true; SyncExport(); };
             exportView.Add(exportViews);
-            exportView.Add(Tk.Text("Size", "tk-elab", "tk-elab-gap"));
+            exportView.Add(Tk.Text(Loc.T("Size"), "tk-elab", "tk-elab-gap"));
             exportSizes = Tk.Pass("Tk Export Sizes");
             exportView.Add(exportSizes);
-            exportFormatCap = Tk.Text("Format", "tk-elab", "tk-elab-gap");
+            exportFormatCap = Tk.Text(Loc.T("Format"), "tk-elab", "tk-elab-gap");
             exportView.Add(exportFormatCap);
             exportFormats = new TkSegmented("Tk Export Formats", new[] { "PNG", "JPG" }, null, "Tk Export Format");
             exportFormats.Changed += PickFormat;
@@ -78,8 +79,8 @@ namespace YAFE.UI.Toolkit {
                 var row = Tk.Pass("Tk Export Size " + p.Id, "tk-radio");
                 var ck = Tk.Pass("Check", "tk-ck");
                 row.Add(ck);
-                row.Add(Tk.Text(ShortLabel(p), "tk-rname"));
-                row.Add(Tk.Text(can ? Dims(p) : "desktop app only", "tk-px"));
+                row.Add(Tk.Text(ShownLabel(p), "tk-rname"));
+                row.Add(Tk.Text(can ? Dims(p) : Loc.T("desktop app only"), "tk-px"));
                 if (can) {
                     string id = p.Id;
                     Tk.OnClick(row, () => {
@@ -100,10 +101,13 @@ namespace YAFE.UI.Toolkit {
             return i > 0 ? p.Label.Substring(0, i) : p.Label;
         }
 
+        // "Screen" in the language in use; "1080p", "4K" and "8K" are the same in all.
+        static string ShownLabel(ExportPreset p) { return p.IsScreen ? Loc.T("Screen") : ShortLabel(p); }
+
         string Dims(ExportPreset p) {
             if (!p.IsScreen) return p.Width.ToString(CultureInfo.InvariantCulture) + " × " + p.Height.ToString(CultureInfo.InvariantCulture);
             Vector2Int s = ScreenExportSize();
-            return s.x > 0 ? s.x.ToString(CultureInfo.InvariantCulture) + " × " + s.y.ToString(CultureInfo.InvariantCulture) : "as shown";
+            return s.x > 0 ? s.x.ToString(CultureInfo.InvariantCulture) + " × " + s.y.ToString(CultureInfo.InvariantCulture) : Loc.T("as shown");
         }
 
         string SizeSignature() { return Page + "|" + Class + "|" + ExportSelection.Platform + "|" + (exportJulia ? "j" : "m") + "|" + Dims(ExportPresets.Screen); }
@@ -148,9 +152,9 @@ namespace YAFE.UI.Toolkit {
 
         // The page can export now: the view is complete and no export runs.
         bool ExportReady(bool say) {
-            if (ExportPipeline.Busy) { if (say) ShowToast("An export is already running."); return false; }
+            if (ExportPipeline.Busy) { if (say) ShowToast(Loc.T("An export is already running.")); return false; }
             var ready = ExportButton()?.interactable;
-            if (ready != null && !ready()) { if (say) ShowToast("The image is still being drawn. Export when it is complete."); return false; }
+            if (ready != null && !ready()) { if (say) ShowToast(Loc.T("The image is still being drawn. Export when it is complete.")); return false; }
             return true;
         }
 
@@ -175,7 +179,7 @@ namespace YAFE.UI.Toolkit {
             exportButton = Tk.El("Tk Export", "tk-ib", Tk.Hit);
             exportButton.Add(ToolkitIcons.Icon("export", "tk-s20"));
             exportButton.pickingMode = PickingMode.Position;
-            exportButton.tooltip = "Export (hold or right-click for the options)";
+            exportButton.tooltip = Loc.T("Export (hold or right-click for the options)");
             exportButton.RegisterCallback<PointerDownEvent>(ExportDown);
             exportButton.RegisterCallback<PointerUpEvent>(ExportUp);
             exportButton.RegisterCallback<PointerCaptureOutEvent>(_ => { exportPressed = false; exportButton.RemoveFromClassList("tk-pressed"); });
@@ -269,10 +273,10 @@ namespace YAFE.UI.Toolkit {
                 exportFormats.Select(f.get != null ? f.get() : 0, false);
             }
             string what = sel.IsScreen ? "" : ShortLabel(sel) + " ";
-            string text = "Export " + what + (d2 ? FormatName() : "PNG");
+            string text = Loc.T("Export {0}", what + (d2 ? FormatName() : "PNG"));
             if (exportGoLabel.text != text) exportGoLabel.text = text;
             exportGo.EnableInClassList("tk-disabled", ExportPipeline.Busy || ExportButton() == null);
-            string note = sel.IsScreen ? "Saves the image as it is on the screen." : "Drawn in tiles. You can keep exploring while it runs.";
+            string note = Loc.T(sel.IsScreen ? "Saves the image as it is on the screen." : "Drawn in tiles. You can keep exploring while it runs.");
             if (exportNote.text != note) exportNote.text = note;
         }
     }

@@ -1,6 +1,7 @@
 using UnityEngine;
 using YAFE.GPU;
 using YAFE.UI;
+using YAFE.Localization;
 
 // Parameters of the 2D GPU page. The lists of names come from YAFE.GPU.FractalCatalog. Every change shows at once.
 //
@@ -83,7 +84,7 @@ public class FractalParametersListenerGPU : ParametersListener2D
         string algorithm = Options.Algorithm.Selected;
         bool henriksen = FractalCatalog.IsHenriksen(algorithm);
         if (henriksen && !FractalCatalog.FindFamily(fractalMandelbrot.Settings.family).SupportsHenriksen){
-            LogsController.UpdateLogs(new string[] {"Henriksen algorithm is only available for the Polynomial family."}, "#FFA600");
+            LogsController.UpdateLogs(new string[] {Loc.T("The Henriksen algorithm is only for the Polynomial family.")}, "#FFA600");
             // The fractals already use the escape algorithm (this family has no Henriksen):
             // nothing changes, so keep the current degree instead of the Henriksen restore below.
             Options.Algorithm.SelectSilently(FractalCatalog.AlgorithmEscape);
@@ -113,7 +114,7 @@ public class FractalParametersListenerGPU : ParametersListener2D
         if (family.Formula != Formula2D.Polynomial){
             fractalJulia.UpdateSeed(family.DefaultJuliaSeed.x, family.DefaultJuliaSeed.y);
         }
-        Log(family.DisplayName + ": " + family.Description);
+        Log(Loc.T(family.DisplayName) + ": " + Loc.T(family.Description));
     }
 
     void Update(){
@@ -130,48 +131,52 @@ public class FractalParametersListenerGPU : ParametersListener2D
         if (Input.GetKeyDown(KeyCode.Z)){
             DeepZoomMode mode = fractalMandelbrot.CycleDeepZoomMode();
             fractalJulia.SetDeepZoomMode(mode);
-            Log("Deep zoom: " + mode + (fractalMandelbrot.PerturbationActive ? " (perturbation active)"
-                : fractalMandelbrot.DeepZoomActive ? " (double-single active)" : " (float)"));
+            Log(Loc.T(fractalMandelbrot.PerturbationActive ? "Deep zoom: {0} (perturbation in use)"
+                : fractalMandelbrot.DeepZoomActive ? "Deep zoom: {0} (double precision in use)" : "Deep zoom: {0} (not in use now)", Loc.T(mode.ToString())));
         }
         if (Input.GetKeyDown(KeyCode.LeftBracket) || Input.GetKeyDown(KeyCode.RightBracket)){
             float delta = Input.GetKeyDown(KeyCode.LeftBracket) ? -0.05f : 0.05f;
             SetPaletteBoth(s.paletteOffset + delta, s.paletteScale, s.cycleSpeed);
-            Log("Palette offset: " + fractalMandelbrot.Settings.paletteOffset.ToString("F2"));
+            Log(Loc.T("Palette offset") + ": " + Num(fractalMandelbrot.Settings.paletteOffset, "F2"));
         }
         if (Input.GetKeyDown(KeyCode.Comma) || Input.GetKeyDown(KeyCode.Period)){
             float factor = Input.GetKeyDown(KeyCode.Comma) ? 1f / 1.25f : 1.25f;
             SetPaletteBoth(s.paletteOffset, s.paletteScale * factor, s.cycleSpeed);
-            Log("Palette density: " + fractalMandelbrot.Settings.paletteScale.ToString("F3"));
+            Log(Loc.T("Palette density") + ": " + Num(fractalMandelbrot.Settings.paletteScale, "F3"));
         }
         if (Input.GetKeyDown(KeyCode.C)){
             cycleSpeedIndex = (cycleSpeedIndex + 1) % cycleSpeeds.Length;
             SetPaletteBoth(s.paletteOffset, s.paletteScale, cycleSpeeds[cycleSpeedIndex]);
-            Log("Palette cycle speed: " + cycleSpeeds[cycleSpeedIndex]);
+            Log(Loc.T("Colour cycling") + ": " + Num(cycleSpeeds[cycleSpeedIndex], "0.##"));
         }
         if (Input.GetKeyDown(KeyCode.I)){
             InsideMode inside = (InsideMode)(((int)s.inside + 1) % 3);
             fractalMandelbrot.SetInsideMode(inside);
             fractalJulia.SetInsideMode(inside);
-            Log("Inside colouring: " + inside);
+            Log(Loc.T("Inside colour") + ": " + Loc.T(inside == InsideMode.SolidColor ? "Solid colour" : inside.ToString()));
         }
         if (Input.GetKeyDown(KeyCode.T)){
             float angle = s.trapAngleDegrees + 15f;
             fractalMandelbrot.SetTrapAngle(angle);
             fractalJulia.SetTrapAngle(angle);
-            Log("Line trap angle: " + fractalMandelbrot.Settings.trapAngleDegrees + " deg");
+            Log(Loc.T("Line trap angle") + ": " + Num(fractalMandelbrot.Settings.trapAngleDegrees, "0") + "°");
         }
         if (Input.GetKeyDown(KeyCode.O) || Input.GetKeyDown(KeyCode.P)){
             float delta = Input.GetKeyDown(KeyCode.O) ? -0.05f : 0.05f;
             Vector2 p = new Vector2(Mathf.Clamp(s.phoenixP.x + delta, -1f, 1f), s.phoenixP.y);
             fractalMandelbrot.SetPhoenixP(p);
             fractalJulia.SetPhoenixP(p);
-            Log("Phoenix p: " + p.x.ToString("F2"));
+            Log("Phoenix p: " + Num(p.x, "F2"));
         }
     }
 
     private void SetPaletteBoth(float offset, float scale, float speed){
         fractalMandelbrot.SetPalette(offset, scale, speed);
         fractalJulia.SetPalette(offset, scale, speed);
+    }
+
+    private static string Num(float v, string format){
+        return v.ToString(format, System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static void Log(string message){

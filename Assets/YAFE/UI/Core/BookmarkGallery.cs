@@ -52,7 +52,7 @@ namespace YAFE.UI {
             },
             new GalleryPlace {
                 id = "mini-mandelbrot", name = "Mini-Mandelbrot",
-                description = "Mandelbrot set: the period-3 copy on the real axis, near -1.75.",
+                description = "Mandelbrot set: the period-3 copy on the real axis, near −1.75.",
                 x = -1.7625, y = 0.0, half = 0.04, cr = -1.7549, ci = 0.0, iterations = 400
             },
             new GalleryPlace {
@@ -62,7 +62,7 @@ namespace YAFE.UI {
             },
             new GalleryPlace {
                 id = "douady-rabbit", name = "Douady rabbit", julia = true,
-                description = "Julia set of c = -0.1226 + 0.7449i: three regions meet at each point.",
+                description = "Julia set of c = −0.1226 + 0.7449i: three regions meet at each point.",
                 x = 0.0, y = 0.0, half = 1.5, cr = -0.122561, ci = 0.744862, iterations = 400
             },
             new GalleryPlace {
@@ -72,12 +72,12 @@ namespace YAFE.UI {
             },
             new GalleryPlace {
                 id = "siegel-disk", name = "Siegel disk", julia = true,
-                description = "Julia set of c = -0.3905 - 0.5868i: rotation by the golden mean.",
+                description = "Julia set of c = −0.3905 − 0.5868i: rotation by the golden mean.",
                 x = 0.0, y = 0.0, half = 1.5, cr = -0.390541, ci = -0.586788, iterations = 1000
             },
             new GalleryPlace {
                 id = "basilica", name = "Basilica", julia = true,
-                description = "Julia set of c = -1: the centre of the period-2 disc.",
+                description = "Julia set of c = −1: the centre of the period-2 disc.",
                 x = 0.0, y = 0.0, half = 1.7, cr = -1.0, ci = 0.0, iterations = 300
             },
             new GalleryPlace {

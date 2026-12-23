@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using UnityEngine;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
@@ -112,11 +113,11 @@ namespace YAFE.UI {
         public static PaletteParseResult Parse(string text, string fileName) {
             var result = new PaletteParseResult();
             if (string.IsNullOrEmpty(text) || text.Trim().Length == 0) {
-                result.error = "The file is empty.";
+                result.error = Loc.T("The file is empty.");
                 return result;
             }
             if (text.Length > MaxTextLength) {
-                result.error = "The file is too large (limit 2 MB).";
+                result.error = Loc.T("The file is too large (limit 2 MB).");
                 return result;
             }
             if (text[0] == '\uFEFF') text = text.Substring(1);
@@ -134,7 +135,7 @@ namespace YAFE.UI {
             var map = ParseMap(text, baseName);
             if (map.Ok) return map;
             if (head.Length > 0 && (head[0] == '{' || head[0] == '[')) return ParseJson(text);
-            map.error = "This is not a palette file (YAFE .json, Fractint .map or Ultra Fractal .ugr).";
+            map.error = Loc.T("This is not a palette file (YAFE .json, Fractint .map or Ultra Fractal .ugr).");
             return map;
         }
 
@@ -161,7 +162,7 @@ namespace YAFE.UI {
             try {
                 root = new JsonReader(text).ReadDocument();
             } catch (FormatException e) {
-                result.error = "The JSON text is not valid: " + e.Message;
+                result.error = Loc.T("The JSON text is not valid: {0}", e.Message);
                 return result;
             }
             IList<object> list = null;
@@ -174,7 +175,7 @@ namespace YAFE.UI {
                 list = root as IList<object>;
             }
             if (list == null) {
-                result.error = "The JSON text has no \"palettes\" list.";
+                result.error = Loc.T("The JSON text has no \"palettes\" list.");
                 return result;
             }
             foreach (object item in list) {
@@ -182,7 +183,7 @@ namespace YAFE.UI {
                 var g = ReadPalette(item as Dictionary<string, object>, result.palettes.Count + 1);
                 if (g != null) result.palettes.Add(g); else result.skipped++;
             }
-            if (!result.Ok) result.error = "The file has no usable palette (a palette needs a name and 2 or more stops).";
+            if (!result.Ok) result.error = Loc.T("The file has no usable palette (a palette needs a name and 2 or more stops).");
             return result;
         }
 
@@ -194,7 +195,7 @@ namespace YAFE.UI {
             if (stops == null) return null;
             object nameValue;
             string name = obj.TryGetValue("name", out nameValue) ? PaletteGradient.CleanName(nameValue as string) : "";
-            if (name.Length == 0) name = "Palette " + number.ToString(CultureInfo.InvariantCulture);
+            if (name.Length == 0) name = Loc.T("Palette {0}", number);
             var read = new List<PaletteStop>();
             foreach (object s in stops) {
                 if (read.Count >= MaxStopsRead) break;
@@ -266,11 +267,11 @@ namespace YAFE.UI {
                 entries.Add(new Color32((byte)r, (byte)g, (byte)b, 255));
             }
             if (entries.Count < 2) {
-                result.error = "The file has no colour lines (a .map file has one \"R G B\" line for each colour).";
+                result.error = Loc.T("The file has no colour lines (a .map file has one \"R G B\" line for each colour).");
                 return result;
             }
             string clean = PaletteGradient.CleanName(name);
-            result.palettes.Add(PaletteGradient.FromEntries(clean.Length > 0 ? clean : "Imported map", entries, MapTolerance));
+            result.palettes.Add(PaletteGradient.FromEntries(clean.Length > 0 ? clean : Loc.T("Imported map"), entries, MapTolerance));
             return result;
         }
 
@@ -345,10 +346,10 @@ namespace YAFE.UI {
                 }
                 if (result.palettes.Count >= MaxPalettesPerFile) { result.skipped++; continue; }
                 string name = PaletteGradient.CleanName(!string.IsNullOrEmpty(title) ? title : entryName);
-                if (name.Length == 0) name = "Gradient " + (result.palettes.Count + 1).ToString(CultureInfo.InvariantCulture);
+                if (name.Length == 0) name = Loc.T("Gradient {0}", result.palettes.Count + 1);
                 result.palettes.Add(Build(name, stops));
             }
-            if (!result.Ok) result.error = "The file has no Ultra Fractal gradient (a \"gradient:\" section with index and color values).";
+            if (!result.Ok) result.error = Loc.T("The file has no Ultra Fractal gradient (a \"gradient:\" section with index and color values).");
             return result;
         }
 
@@ -434,7 +435,7 @@ namespace YAFE.UI {
             }
 
             FormatException Error(string what) {
-                return new FormatException(what + " at character " + (i + 1).ToString(CultureInfo.InvariantCulture));
+                return new FormatException(Loc.T("{0} at character {1}", Loc.T(what), i + 1));
             }
 
             void SkipSpace() {
@@ -453,7 +454,7 @@ namespace YAFE.UI {
                 if (Word("true")) return true;
                 if (Word("false")) return false;
                 if (Word("null")) return null;
-                throw Error("unexpected character '" + c + "'");
+                throw Error("unexpected character");
             }
 
             bool Word(string w) {

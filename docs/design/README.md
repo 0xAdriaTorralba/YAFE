@@ -5,6 +5,7 @@ The approved direction of the new interface (gate G1, issue 44) and the notes of
 - [DIRECTION.md](DIRECTION.md): the direction: tokens, type, layout per size class, controls, motion.
 - [CHECKLIST.md](CHECKLIST.md): the automatic checks of the mockups (touch targets, clipped text, safe areas).
 - [CONTRAST.md](CONTRAST.md): WCAG contrast of the token pairs.
+- [LANGUAGES.md](LANGUAGES.md): English, Catalan and Spanish: how the texts work and how to add one.
 - [FEASIBILITY.md](FEASIBILITY.md): what UI Toolkit can do, and how the fractal views stay under the panel.
 - [sheets/](sheets/): contact sheets of the mockups (phone, iPad, desktop) and two side-by-side comparisons.
 

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using UnityEngine;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
@@ -41,7 +42,7 @@ namespace YAFE.UI {
         // Returns the message for the status line.
         public static string Export(string fileName, string text, out bool failed) {
             failed = YAFE_Palette_Download(fileName, text) != 1;
-            return failed ? "The browser did not start the download." : "Download started: " + fileName;
+            return failed ? Loc.T("The browser did not start the download.") : Loc.T("Download started: {0}", fileName);
         }
 #else
         public static bool InBrowser { get { return false; } }
@@ -52,10 +53,10 @@ namespace YAFE.UI {
 #if UNITY_STANDALONE || UNITY_EDITOR
         public static void FinishImport(string gameObject, string method, Action<string, string> onText, Action<string> onMessage) {
             var filters = new[] {
-                new SFB.ExtensionFilter("Palette files", "json", "map", "ugr", "upr", "txt"),
-                new SFB.ExtensionFilter("All files", "*")
+                new SFB.ExtensionFilter(Loc.T("Palette files"), "json", "map", "ugr", "upr", "txt"),
+                new SFB.ExtensionFilter(Loc.T("All files"), "*")
             };
-            string[] paths = SFB.StandaloneFileBrowser.OpenFilePanel("Import palettes", "", filters, false);
+            string[] paths = SFB.StandaloneFileBrowser.OpenFilePanel(Loc.T("Import palettes"), "", filters, false);
             if (paths == null || paths.Length == 0 || string.IsNullOrEmpty(paths[0])) return;   // cancelled
             string text;
             string error = ReadFile(paths[0], out text);
@@ -65,27 +66,27 @@ namespace YAFE.UI {
         public static string Export(string fileName, string text, out bool failed) {
             failed = false;
             string stem = Path.GetFileNameWithoutExtension(fileName);
-            string path = SFB.StandaloneFileBrowser.SaveFilePanel("Export palettes", "", stem, "json");
+            string path = SFB.StandaloneFileBrowser.SaveFilePanel(Loc.T("Export palettes"), "", stem, "json");
             if (string.IsNullOrEmpty(path)) return null;   // cancelled
             try {
                 File.WriteAllText(path, text);
-                return "Exported to " + path;
+                return Loc.T("Exported to {0}", path);
             } catch (Exception e) {
                 failed = true;
-                return "The file could not be written: " + e.Message;
+                return Loc.T("The file could not be written: {0}", e.Message);
             }
         }
 #else
         public static void FinishImport(string gameObject, string method, Action<string, string> onText, Action<string> onMessage) {
             string text = GUIUtility.systemCopyBuffer;
-            if (string.IsNullOrEmpty(text)) onMessage("Copy the text of a palette file first: the import reads the clipboard.");
+            if (string.IsNullOrEmpty(text)) onMessage(Loc.T("Copy the text of a palette file first: the import reads the clipboard."));
             else onText("clipboard", text);
         }
 
         public static string Export(string fileName, string text, out bool failed) {
             failed = false;
             GUIUtility.systemCopyBuffer = text;
-            return "The palette text is in the clipboard.";
+            return Loc.T("The palette text is in the clipboard.");
         }
 #endif
 #endif
@@ -95,16 +96,17 @@ namespace YAFE.UI {
             text = null;
             try {
                 var info = new FileInfo(path);
-                if (!info.Exists) return "The file does not exist.";
-                if (info.Length > MaxFileBytes) return "The file is too large (limit 2 MB).";
+                if (!info.Exists) return Loc.T("The file does not exist.");
+                if (info.Length > MaxFileBytes) return Loc.T("The file is too large (limit 2 MB).");
                 text = File.ReadAllText(path);
                 return null;
             } catch (Exception e) {
-                return "The file could not be read: " + e.Message;
+                return Loc.T("The file could not be read: {0}", e.Message);
             }
         }
 
-        // Splits the message of the browser file input ("F<name>\n<text>" or "E<message>").
+        // Splits the message of the browser file input ("F<name>\n<text>" or "E<message>"). The error is a key (LocTable):
+        // YAFEPaletteFiles.jslib writes it in English.
         public static bool TrySplitBrowserFile(string payload, out string fileName, out string text, out string error) {
             fileName = null; text = null; error = null;
             if (string.IsNullOrEmpty(payload)) { error = "The browser sent no file."; return false; }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
 using UnityEngine.UIElements;
+using YAFE.Localization;
 
 namespace YAFE.UI.Toolkit {
 
@@ -41,18 +42,17 @@ namespace YAFE.UI.Toolkit {
         // ---- build ----
 
         void BuildPaletteEditor() {
-            paletteHook = new PaletteHook(this);
+            if (paletteHook == null) paletteHook = new PaletteHook(this);
             PaletteRuntime.ShellEditor = paletteHook;
 
             paletteHead = Tk.Pass("Tk Palette Head", "tk-palhead");
             var back = Tk.El("Tk Palette Back", "tk-back");
             back.Add(ToolkitIcons.Icon("chevl", "tk-s20"));
-            back.Add(Tk.Text("Colour"));
+            back.Add(Tk.Text(Loc.T("Colour")));
             Tk.OnClick(back, () => ClosePaletteEditor(true));
             paletteHead.Add(back);
-            paletteHead.Add(Tk.Text("Edit palette", "tk-paltitle"));
-            paletteMenuButton = Tk.IconButton("Tk Palette Menu", "more", () => OpenPaletteMenu(paletteMenuButton));
-            paletteMenuButton.tooltip = "Palette menu";
+            paletteHead.Add(Tk.Text(Loc.T("Edit palette"), "tk-paltitle"));
+            paletteMenuButton = Tk.IconButton("Tk Palette Menu", "more", "Palette menu", () => OpenPaletteMenu(paletteMenuButton));
             paletteHead.Add(paletteMenuButton);
 
             paletteScroll = new ScrollView(ScrollViewMode.Vertical) { name = "Tk Palette Scroll" };
@@ -66,12 +66,12 @@ namespace YAFE.UI.Toolkit {
 
             var nameRow = Tk.El("Tk Palette Name Row", "tk-row");
             nameRow.pickingMode = PickingMode.Ignore;
-            nameRow.Add(Tk.Text("Name", "tk-lab"));
+            nameRow.Add(Tk.Text(Loc.T("Name"), "tk-lab"));
             paletteName = new TkValueField("Tk Palette Name");
             paletteName.AddToClassList("tk-left");
             paletteName.maxLength = PaletteGradient.MaxNameLength;
             paletteName.Submit = t => { Guard(() => paletteSession.SetName(t)); };
-            nameRow.Add(FieldBox(paletteName, 150f, "Name of the palette", () => paletteSession.Working.name, t => paletteSession.SetName(t)));
+            nameRow.Add(FieldBox(paletteName, 150f, Loc.T("Name of the palette"), () => paletteSession.Working.name, t => paletteSession.SetName(t)));
             paletteScroll.Add(nameRow);
 
             paletteBar = Tk.El("Tk Palette Bar", "tk-gbar", Tk.Hit);
@@ -87,27 +87,27 @@ namespace YAFE.UI.Toolkit {
 
             var stopRow = Tk.El("Tk Palette Stop Row", "tk-row", "tk-stoprow");
             stopRow.pickingMode = PickingMode.Ignore;
-            stopRow.Add(Tk.IconButton("Tk Palette Prev", "chevl", () => Guard(() => paletteSession.SelectNext(-1))));
+            stopRow.Add(Tk.IconButton("Tk Palette Prev", "chevl", "Previous stop", () => Guard(() => paletteSession.SelectNext(-1))));
             var mid = Tk.Pass("Middle", "tk-stopmid");
-            paletteStopLabel = Tk.Text("Stop 1 of 2 at", "tk-stoplab");
+            paletteStopLabel = Tk.Text("", "tk-stoplab");
             mid.Add(paletteStopLabel);
             palettePosition = new TkValueField("Tk Palette Position");
             palettePosition.Submit = ApplyPosition;
-            mid.Add(FieldBox(palettePosition, 64f, "Position of the colour stop (0 to 1)",
+            mid.Add(FieldBox(palettePosition, 64f, Loc.T("Position of the colour stop (0 to 1)"),
                 () => PaletteCodec.PositionText(paletteSession.SelectedStop.position), ApplyPosition));
             stopRow.Add(mid);
-            stopRow.Add(Tk.IconButton("Tk Palette Next", "chevr", () => Guard(() => paletteSession.SelectNext(1))));
+            stopRow.Add(Tk.IconButton("Tk Palette Next", "chevr", "Next stop", () => Guard(() => paletteSession.SelectNext(1))));
             paletteScroll.Add(stopRow);
 
             var colourRow = Tk.El("Tk Palette Colour Row", "tk-row");
             colourRow.pickingMode = PickingMode.Ignore;
             paletteSwatch = Tk.Pass("Tk Palette Swatch", "tk-swatchbig");
             colourRow.Add(paletteSwatch);
-            colourRow.Add(Tk.Text("Colour", "tk-lab"));
+            colourRow.Add(Tk.Text(Loc.T("Colour"), "tk-lab"));
             paletteHex = new TkValueField("Tk Palette Hex");
             paletteHex.maxLength = 9;
             paletteHex.Submit = ApplyHex;
-            colourRow.Add(FieldBox(paletteHex, 96f, "Colour of the stop (#RRGGBB)",
+            colourRow.Add(FieldBox(paletteHex, 96f, Loc.T("Colour of the stop (#RRGGBB)"),
                 () => PaletteGradient.ToHex(paletteSession.SelectedStop.Color), ApplyHex));
             paletteScroll.Add(colourRow);
 
@@ -186,7 +186,7 @@ namespace YAFE.UI.Toolkit {
                 if (i >= 0) paletteSession.SelectPalette(i);
             } else if (!wasOpen && !paletteSession.HasUnsavedWork) {
                 paletteSession.Open(PaletteRuntime.ColormapOf(Page));
-                if (paletteSession.Status.Length == 0) paletteSession.Say((Touch ? "Tap" : "Click") + " the gradient to add a colour stop. Drag a stop to move it.", false);
+                if (paletteSession.Status.Length == 0) paletteSession.Say(Loc.T(Touch ? "Tap the gradient to add a colour stop. Drag a stop to move it." : "Click the gradient to add a colour stop. Drag a stop to move it."), false);
             }
             Panel = ShellPanel.Palette;
             if (!wasOpen) SheetDetent = Detent.Medium;   // the 64 % sheet, also after the large library sheet
@@ -224,7 +224,7 @@ namespace YAFE.UI.Toolkit {
                 string n = paletteSession.Working.name;
                 PaletteRuntime.PreviewOff(n);   // the page keeps the colours, now as the saved palette
                 previewVersion = -1;
-                if (PaletteRuntime.UseOnPage(palettePage, n)) paletteSession.Say("Saved '" + n + "'. The page uses it now.", false);
+                if (PaletteRuntime.UseOnPage(palettePage, n)) paletteSession.Say(Loc.T("Saved '{0}'. The page uses it now.", n), false);
             });
         }
 
@@ -237,7 +237,7 @@ namespace YAFE.UI.Toolkit {
                     if (percent) v /= 100.0;
                     paletteSession.MoveSelected(PaletteGradient.ToPosition(Math.Min(1.0, Math.Max(0.0, v))));
                 } else if (s.Length > 0) {
-                    paletteSession.Say("Write the position as a number from 0 to 1 (for example 0.25).", true);
+                    paletteSession.Say(Loc.T("Write the position as a number from 0 to 1 (for example 0.25)."), true);
                 }
             });
         }
@@ -248,7 +248,7 @@ namespace YAFE.UI.Toolkit {
                     var old = paletteSession.SelectedStop.Color;
                     if (old.r != c.r || old.g != c.g || old.b != c.b) paletteSession.SetSelectedColor(c);
                 } else if (!string.IsNullOrEmpty(text) && text.Trim().Length > 0) {
-                    paletteSession.Say("Write the colour as #RRGGBB (for example #FF8800).", true);
+                    paletteSession.Say(Loc.T("Write the colour as #RRGGBB (for example #FF8800)."), true);
                 }
             });
         }
@@ -270,8 +270,8 @@ namespace YAFE.UI.Toolkit {
             var store = paletteSession.Store;
             var names = store.Names();
             int selected = paletteSession.StoreIndex;
-            if (names.Count == 0) { paletteSession.Say("There are no saved palettes yet. Press Save to keep this one.", false); paletteShown = -1; return; }
-            OpenMenu(anchor, names, selected, i => Guard(() => paletteSession.SelectPalette(i)));
+            if (names.Count == 0) { paletteSession.Say(Loc.T("There are no saved palettes yet. Press Save to keep this one."), false); paletteShown = -1; return; }
+            OpenMenu(anchor, names, selected, i => Guard(() => paletteSession.SelectPalette(i)), null, null, n => n);
         }
 
         void OpenPaletteMenu(VisualElement anchor) {
@@ -299,7 +299,7 @@ namespace YAFE.UI.Toolkit {
 
         void ExportPalette(bool all) {
             Guard(() => {
-                if (all && paletteSession.Store.Count == 0) { paletteSession.Say("There are no saved palettes to export.", true); return; }
+                if (all && paletteSession.Store.Count == 0) { paletteSession.Say(Loc.T("There are no saved palettes to export."), true); return; }
                 string message = PaletteFiles.Export(paletteSession.ExportFileName(all), paletteSession.ExportJson(all), out bool failed);
                 if (message != null) paletteSession.Say(message, failed);
             });
@@ -413,7 +413,7 @@ namespace YAFE.UI.Toolkit {
             paletteShown = paletteSession.Version;
             var s = paletteSession;
             var g = s.Working;
-            paletteChoice.SetValue(s.IsNew ? g.name + " (new)" : g.name);
+            paletteChoice.SetValue(s.IsNew ? Loc.T("{0} (new)", g.name) : g.name);
             paletteName.Show(g.name);
             var lut = g.BuildLut();
             if (paletteBarTex == null) paletteBarTex = new Texture2D(lut.Length, 1, TextureFormat.RGBA32, false) { name = "tk-palette-bar", wrapMode = TextureWrapMode.Clamp };
@@ -438,7 +438,7 @@ namespace YAFE.UI.Toolkit {
                 h.Q("Mark").style.backgroundColor = (Color)g[i].Color;
             }
             var stop = s.SelectedStop;
-            paletteStopLabel.text = "Stop " + (s.Selected + 1).ToString(CultureInfo.InvariantCulture) + " of " + g.Count.ToString(CultureInfo.InvariantCulture) + " at";
+            paletteStopLabel.text = Loc.T("Stop {0} of {1} at", s.Selected + 1, g.Count);
             palettePosition.Show(PaletteCodec.PositionText(stop.position));
             paletteHex.Show(PaletteGradient.ToHex(stop.Color));
             paletteSwatch.style.backgroundColor = (Color)stop.Color;
@@ -462,7 +462,7 @@ namespace YAFE.UI.Toolkit {
                 paletteToastShown = status;
                 if (status.Length > 0) ShowToast(status, s.StatusIsWarning);
             }
-            paletteStatus.text = s.Dirty ? "Not saved" : "";
+            paletteStatus.text = s.Dirty ? Loc.T("Not saved") : "";
             paletteStatus.EnableInClassList("tk-warn", s.Dirty);
         }
 
@@ -515,7 +515,7 @@ namespace YAFE.UI.Toolkit {
             public void OnBrowserFile(string payload) {
                 shell.Guard(() => {
                     if (PaletteFiles.TrySplitBrowserFile(payload, out string fileName, out string text, out string error)) shell.paletteSession.Import(fileName, text);
-                    else shell.paletteSession.Say("Import: " + error, true);
+                    else shell.paletteSession.Say(Loc.T("Import: {0}", Loc.T(error)), true);
                 });
             }
         }

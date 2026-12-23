@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using System;
 using YAFE.Compute;
 using YAFE.Export;
+using YAFE.Localization;
 
 
 /// <summary>
@@ -268,7 +269,7 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
         bool wasRunning = rp.drawingThread != null && !rp.finished;
         StopRender();
         if (wasRunning){
-            LogsController.UpdateLogs(new string[] {FractalName + " drawing corroutine stopped."}, "#FFA600");
+            LogsController.UpdateLogs(new string[] {Loc.T("{0} drawing stopped", FractalName)}, "#FFA600");
         }
         rp.finished = false;
         if (!isActiveAndEnabled){
@@ -343,9 +344,9 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
     }
 
     private IEnumerator RenderRoutine(KernelParams p, int serial){
-        LogsController.UpdateLogs(new string[] {FractalName + " drawing corroutine started."}, "#ffffffff");
+        LogsController.UpdateLogs(new string[] {Loc.T("Drawing {0}", FractalName)}, "#ffffffff");
         if (p.Algorithm == FractalAlgorithm.Henriksen && !FractalKernel.SupportsHenriksen(p.Family)){
-            string note = "Henriksen Algorithm needs the Polynomial family; " + fp.family + " uses the Escape Algorithm.";
+            string note = Loc.T("The Henriksen algorithm needs the Polynomial family; {0} uses the escape algorithm.", Loc.T(fp.family));
             Debug.Log("[YAFE] " + note);
             LogsController.UpdateLogs(new string[] {note}, "#FFA600");
         }
@@ -421,7 +422,7 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
                 }
                 WebWorkerRenderer.Cancel(job);   // releases the JS buffer of a failed or stalled job
                 Debug.LogWarning("[YAFE] Web Worker render failed (state " + state + "); falling back to the single-thread renderer.");
-                LogsController.UpdateLogs(new string[] {FractalName + ": Web Worker render failed, using one thread."}, "#FFA600");
+                LogsController.UpdateLogs(new string[] {Loc.T("{0}: the Web Workers failed; one thread goes on.", FractalName)}, "#FFA600");
             }
         }else if (rp.parallel && ManagedThreadsAvailable){
             ParallelRenderJob job = new ParallelRenderJob(p, pixels, ParallelRenderJob.DefaultRowsPerBand, steps).Start();
@@ -450,7 +451,7 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
             parallelJob = null;
             if (job.Error != null){
                 Debug.LogException(job.Error);
-                LogsController.UpdateLogs(new string[] {FractalName + " parallel render failed: " + job.Error.GetBaseException().Message}, "#FF0000");
+                LogsController.UpdateLogs(new string[] {Loc.T("{0} failed: {1}", FractalName, job.Error.GetBaseException().Message)}, "#FF0000");
                 yield break;
             }
             if (!job.Succeeded){
@@ -516,8 +517,7 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
         Debug.Log("[YAFE] " + FractalName + " render " + p.Width + "x" + p.Height + " iters=" + p.MaxIters +
                   " backend=" + backend + " ms=" + LastRenderMs.ToString("F1") +
                   " firstImageMs=" + LastFirstImageMs.ToString("F1") + " passes=" + string.Join("/", steps));
-        string firstNote = firstImageBlock > 1 ? ", first image after " + (LastFirstImageMs/1000.0).ToString("F2") + "s" : "";
-        LogsController.UpdateLogs(new string[] {FractalName + " drawing corroutine finished successfully in " + (LastRenderMs/1000.0).ToString("F2") + "s! (" + backend + firstNote + ")"}, "#75FF00");
+        LogsController.UpdateLogs(new string[] {Loc.T("{0} drawn in {1} s", FractalName, (LastRenderMs/1000.0).ToString("F2", System.Globalization.CultureInfo.InvariantCulture))}, "#75FF00");
     }
 
     // ---------------------------------------------------------------- orbit images
@@ -612,7 +612,7 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
     /// </summary>
     private IEnumerator BuddhabrotRoutine(KernelParams k, BuddhabrotMode mode, int serial){
         string modeName = BuddhabrotModes.NameOf(mode);
-        LogsController.UpdateLogs(new string[] {FractalName + " " + modeName + " accumulation started."}, "#ffffffff");
+        LogsController.UpdateLogs(new string[] {Loc.T("Drawing {0}", modeName)}, "#ffffffff");
         System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
         EnsureTexture(k.Width, k.Height);
         // A cancelled ParallelRenderJob can still finish its current row into the pixel buffer.
@@ -687,7 +687,7 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
                 if (state != BuddhabrotWebWorkers.JobState.Running || stalled){
                     Debug.LogWarning("[YAFE] " + modeName + ": Web Worker job #" + web + (stalled ? " stalled" : " ended (state " + state + ")") +
                                      "; the main thread goes on.");
-                    LogsController.UpdateLogs(new string[] {FractalName + ": Web Workers failed, " + modeName + " goes on on one thread."}, "#FFA600");
+                    LogsController.UpdateLogs(new string[] {Loc.T("{0}: the Web Workers failed; one thread goes on.", modeName)}, "#FFA600");
                     BuddhabrotWebWorkers.Cancel(web);
                     web = 0;
                     buddhaWebJob = 0;
@@ -698,7 +698,7 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
             }
             if (job != null && job.Error != null && stop == null){
                 Debug.LogException(job.Error);
-                LogsController.UpdateLogs(new string[] {FractalName + " " + modeName + " failed: " + job.Error.GetBaseException().Message}, "#FF0000");
+                LogsController.UpdateLogs(new string[] {Loc.T("{0} failed: {1}", modeName, job.Error.GetBaseException().Message)}, "#FF0000");
                 stop = "failed";
             }
 
@@ -856,9 +856,10 @@ public abstract class FractalCPU : Fractal, IOrbitExportSource
                   " backend=" + backend + " ms=" + LastRenderMs.ToString("F1") + " firstImageMs=" + LastFirstImageMs.ToString("F1") +
                   " samples=" + image.Samples + " noise=" + image.Noise.ToString("F4") + " target=" + buddhabrotTargetNoise.ToString("F4") +
                   " stop=" + stop + " images=" + BuddhabrotImageCount + " maxFrameMs=" + maxFrameMs.ToString("F1"));
-        string ended = stop == "converged" ? "converged" : stop == "time limit" ? "reached the time limit" : stop == "stopped" ? "stopped" : "failed";
-        LogsController.UpdateLogs(new string[] {FractalName + " " + modeName + " " + ended + " after " + (LastRenderMs/1000.0).ToString("F2") + "s (" +
-                                                image.Samples.ToString("N0") + " samples, " + backend + ")."},
+        string ended = stop == "converged" ? "{0} drawn in {1} s ({2})" : stop == "time limit" ? "{0}: time limit after {1} s ({2})"
+                     : stop == "stopped" ? "{0} stopped after {1} s ({2})" : "{0} failed after {1} s ({2})";
+        LogsController.UpdateLogs(new string[] {Loc.T(ended, modeName, (LastRenderMs/1000.0).ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+                                                      YAFE.UI.StatusText.Samples(image.Samples))},
                                   stop == "converged" ? "#75FF00" : "#FFA600");
     }
 

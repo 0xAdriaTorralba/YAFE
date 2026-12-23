@@ -2,6 +2,7 @@
     "name": "YAFE.UI.Toolkit.PlayModeTests",
     "rootNamespace": "YAFE.Tests.UI.Toolkit.PlayMode",
     "references": [
+        "YAFE.Localization",
         "UnityEngine.TestRunner",
         "UnityEngine.UI",
         "YAFE.UI.Core",

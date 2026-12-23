@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
@@ -107,19 +108,19 @@ namespace YAFE.UI {
 
         /// Why the palette cannot be saved at this index (-1 = as a new palette), or null when it can.
         public string Problem(PaletteGradient g, int replaceIndex) {
-            if (g == null) return "There is no palette.";
+            if (g == null) return Loc.T("There is no palette.");
             string name = PaletteGradient.CleanName(g.name);
-            if (name.Length == 0) return "Give the palette a name.";
-            if (!string.Equals(name, g.name, StringComparison.Ordinal)) return "The name has characters that cannot be used.";
-            if (Reserved(name)) return "'" + name + "' is the name of a built-in colormap. Use another name.";
+            if (name.Length == 0) return Loc.T("Give the palette a name.");
+            if (!string.Equals(name, g.name, StringComparison.Ordinal)) return Loc.T("The name has characters that cannot be used.");
+            if (Reserved(name)) return Loc.T("'{0}' is the name of a built-in colormap. Use another name.", name);
             int used = IndexOf(name);
-            if (used >= 0 && used != replaceIndex) return "There is a palette with the name '" + palettes[used].name + "'. Use another name.";
-            if (g.Count < PaletteGradient.MinStops) return "A palette needs 2 or more colour stops.";
-            if (g.Count > PaletteGradient.MaxStops) return "A palette can have at most " + PaletteGradient.MaxStops + " colour stops.";
+            if (used >= 0 && used != replaceIndex) return Loc.T("There is a palette with the name '{0}'. Use another name.", palettes[used].name);
+            if (g.Count < PaletteGradient.MinStops) return Loc.T("A palette needs 2 or more colour stops.");
+            if (g.Count > PaletteGradient.MaxStops) return Loc.T("A palette can have at most {0} colour stops.", PaletteGradient.MaxStops);
             bool replace = replaceIndex >= 0 && replaceIndex < palettes.Count;
-            if (!replace && palettes.Count >= MaxPalettes) return "The palette list is full (" + MaxPalettes + " palettes). Delete a palette first.";
+            if (!replace && palettes.Count >= MaxPalettes) return Loc.T("The palette list is full ({0} palettes). Delete a palette first.", MaxPalettes);
             int total = TotalStops - (replace ? palettes[replaceIndex].Count : 0) + g.Count;
-            if (total > MaxTotalStops) return "The palettes have too many colour stops together (limit " + MaxTotalStops + ").";
+            if (total > MaxTotalStops) return Loc.T("The palettes have too many colour stops together (limit {0}).", MaxTotalStops);
             return null;
         }
 

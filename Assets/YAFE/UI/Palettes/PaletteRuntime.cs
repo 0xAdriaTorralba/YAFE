@@ -7,6 +7,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using YAFE.Compute;
 using YAFE.GPU;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
@@ -226,7 +227,7 @@ namespace YAFE.UI {
                 }
                 string missing = link.colormap;
                 link.colormap = null;   // the colormap of the page stays
-                return "The palette '" + missing + "' of the link is not on this device; the colormap did not change.";
+                return Loc.T("The palette '{0}' of the link is not on this device; the colormap did not change.", missing);
             }
             if (existing >= 0 && store.Get(existing).SameStopsAs(fromLink)) {
                 link.colormap = store.NameAt(existing);
@@ -242,10 +243,10 @@ namespace YAFE.UI {
             string problem;
             if (store.Save(fromLink, -1, out problem) < 0) {
                 link.colormap = null;
-                return "The palette of the link was not added: " + problem;
+                return Loc.T("The palette of the link was not added: {0}", problem);
             }
             link.colormap = fromLink.name;
-            return "The palette '" + fromLink.name + "' of the link was added to your palettes.";
+            return Loc.T("The palette '{0}' of the link was added to your palettes.", fromLink.name);
         }
     }
 

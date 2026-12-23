@@ -3,6 +3,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using UnityEngine;
+using YAFE.Localization;
 
 namespace YAFE.Export {
 
@@ -86,7 +87,7 @@ namespace YAFE.Export {
         /// Coroutine body. runner owns the export (Busy follows its lifetime).
         public static IEnumerator Run(MonoBehaviour runner, ExportRequest request) {
             if (Busy) {
-                Say(request, "An export is already running.", ColorWarn);
+                Say(request, Loc.T("An export is already running."), ColorWarn);
                 if (request.Renderer != null) request.Renderer.Dispose();
                 yield break;
             }
@@ -107,10 +108,11 @@ namespace YAFE.Export {
                     rgb = null;
                 }
                 if (rgb == null) {
-                    Finish(request, result, false, "Not enough memory for a " + size + " image (" + Mb(bytes) + " MB). Choose a smaller export resolution.");
+                    Finish(request, result, false, Loc.T("Not enough memory for a {0} image ({1} MB). Choose a smaller size.", size, Mb(bytes)));
                     yield break;
                 }
-                Say(request, "Exporting " + size + " " + Ext(request.Format) + " (" + renderer.Description + ")...", ColorInfo);
+                string note = renderer is OrbitScreenTiles screen ? screen.Notice : null;
+                Say(request, Loc.T("Exporting {0} {1}…", size, Ext(request.Format)) + (note != null ? " " + note : ""), ColorInfo);
                 UnityEngine.Debug.Log("[YAFE-Export] start " + size + " " + request.Format + " " + renderer.Description +
                                       " heap=" + result.HeapBefore);
 
@@ -123,13 +125,13 @@ namespace YAFE.Export {
                         more = steps.MoveNext();
                     } catch (Exception e) {
                         UnityEngine.Debug.LogException(e);
-                        Finish(request, result, false, "Export failed: " + e.Message);
+                        Finish(request, result, false, Loc.T("Export failed: {0}", e.Message));
                         yield break;
                     }
                     if (!more) break;
                     if (renderer.Progress >= nextReport && renderer.Progress < 1f) {
                         if (render.Elapsed.TotalSeconds > 1.0) {
-                            Say(request, "Exporting " + size + ": " + Mathf.FloorToInt(renderer.Progress * 100f) + "%", ColorInfo);
+                            Say(request, Loc.T("Exporting {0}: {1} %", size, Mathf.FloorToInt(renderer.Progress * 100f)), ColorInfo);
                         }
                         while (nextReport <= renderer.Progress) nextReport += 0.25f;
                     }
@@ -137,13 +139,13 @@ namespace YAFE.Export {
                 }
                 result.RenderMs = render.Elapsed.TotalMilliseconds;
                 if (renderer.Error != null) {
-                    Finish(request, result, false, "Export failed: " + renderer.Error);
+                    Finish(request, result, false, Loc.T("Export failed: {0}", renderer.Error));
                     yield break;
                 }
 
                 if (result.RenderMs > 500.0) {
                     // One frame so the line is on screen before the encoder blocks the main thread.
-                    Say(request, "Encoding " + size + " " + Ext(request.Format) + "...", ColorInfo);
+                    Say(request, Loc.T("Encoding {0} {1}…", size, Ext(request.Format)), ColorInfo);
                     yield return null;
                     yield return null;
                 }
@@ -153,13 +155,13 @@ namespace YAFE.Export {
                     file = ExportEncoder.Encode(rgb, renderer.Width, renderer.Height, request.Format);
                 } catch (Exception e) {
                     UnityEngine.Debug.LogException(e);
-                    Finish(request, result, false, "Encoding failed: " + e.Message);
+                    Finish(request, result, false, Loc.T("Encoding failed: {0}", e.Message));
                     yield break;
                 }
                 rgb = null;
                 result.EncodeMs = encode.Elapsed.TotalMilliseconds;
                 if (file == null || file.Length == 0) {
-                    Finish(request, result, false, "Encoding failed.");
+                    Finish(request, result, false, Loc.T("Encoding failed."));
                     yield break;
                 }
                 result.EncodedBytes = file.LongLength;
@@ -174,16 +176,16 @@ namespace YAFE.Export {
                     }
                 } catch (Exception e) {
                     UnityEngine.Debug.LogException(e);
-                    Finish(request, result, false, "Could not save " + request.FileName + ": " + e.Message);
+                    Finish(request, result, false, Loc.T("Could not save {0}: {1}", request.FileName, e.Message));
                     yield break;
                 }
                 result.TotalMs = total.Elapsed.TotalMilliseconds;
                 if (!saved) {
-                    Finish(request, result, false, "The image was not saved.");
+                    Finish(request, result, false, Loc.T("The image was not saved."));
                     yield break;
                 }
-                Finish(request, result, true, "Image exported: " + request.FileName + " (" + size + ", " +
-                       Mb(file.LongLength) + " MB, " + (result.TotalMs / 1000.0).ToString("F1", CultureInfo.InvariantCulture) + " s)");
+                Finish(request, result, true, Loc.T("Image exported: {0} ({1}, {2} MB, {3} s)", request.FileName, size,
+                       Mb(file.LongLength), (result.TotalMs / 1000.0).ToString("F1", CultureInfo.InvariantCulture)));
             } finally {
                 renderer.Dispose();
                 if (owner == runner) owner = null;
