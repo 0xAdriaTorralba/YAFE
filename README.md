@@ -32,6 +32,7 @@ Find the Final Degree Project memory [here](http://diposit.ub.edu/dspace/handle/
 - **Accessibility:** all actions with the keyboard, a visible focus, texts with 4.5:1 or more, and a text size setting ([what is covered](docs/design/ACCESSIBILITY.md)).
 - **Palette editor:** make your own colour gradients. They apply on the CPU and the GPU pages. Import and export JSON, Fractint `.map` and Ultra Fractal gradients.
 - **Export images:** Screen, 1080p, 4K and 8K (16K on desktop), rendered in tiles. PNG or JPG.
+- **Make a video:** a zoom to the view on the screen (also a deep one), or a loop of the Julia constant or of the power of the Mandelbulb. In the desktop and iPhone apps, not in the browser ([details](docs/design/VIDEO.md)).
 
 ### Interface
 - One interface for every screen size, built with Unity UI Toolkit: a phone layout with a nav bar, a toolbar and sheets, and an iPad and desktop layout with floating islands, a library sidebar and an inspector. Notes: [docs/design/README.md](docs/design/README.md).
