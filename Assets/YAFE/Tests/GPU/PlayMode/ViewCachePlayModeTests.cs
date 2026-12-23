@@ -153,6 +153,31 @@ namespace YAFE.GPU.PlayModeTests {
         }
 
         [UnityTest]
+        public IEnumerator AViewThatIsNotActive_KeepsNoTextures_AndDrawsAgainWhenActive() {
+            GpuTestGuard.RequireGraphicsDevice();
+            yield return AppScene.Open(AppScene.Gpu2D);
+            Component fractal = Find("MandelbrotGPU");
+            yield return Rest(fractal);
+            var image = fractal.GetComponent<RawImage>();
+            ViewCache cache = Cache(fractal);
+            var texture = (RenderTexture)cache.Shown;
+            Assert.IsTrue(texture.IsCreated());
+
+            fractal.gameObject.SetActive(false);
+            Assert.IsNull(Cache(fractal), "a view that is not active has no cache");
+            Assert.AreEqual(ViewCache.Phase.Empty, cache.State);
+            Assert.IsNull(cache.Shown);
+            Assert.IsFalse(texture.IsCreated(), "the texture of the picture is released");
+            Assert.AreSame(Get<Material>(fractal, "FractalMaterial"), image.material, "the image has the fractal material again");
+            yield return null;
+
+            fractal.gameObject.SetActive(true);
+            yield return Rest(fractal);
+            Assert.AreEqual(ViewCache.ShaderName, image.material.shader.name, "the active view shows the cache again");
+            Assert.Greater(Cache(fractal).Draws, 0);
+        }
+
+        [UnityTest]
         public IEnumerator SmoothMovement_ComesToRest_AndThenNothingIsDrawn() {
             GpuTestGuard.RequireGraphicsDevice();
             yield return AppScene.Open(AppScene.Gpu2D);

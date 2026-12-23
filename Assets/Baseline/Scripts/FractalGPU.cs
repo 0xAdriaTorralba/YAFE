@@ -143,6 +143,12 @@ public abstract class FractalGPU : Fractal
         ShowDirect();
     }
 
+    // A view that is not active keeps no textures: its RawImage has the fractal material again. The first frame
+    // of the active view makes the cache again.
+    void OnDisable(){
+        ShowDirect();
+    }
+
     // The RawImage shows the texture of the view cache.
     private bool ShowCache(){
         if (showMaterial == null){

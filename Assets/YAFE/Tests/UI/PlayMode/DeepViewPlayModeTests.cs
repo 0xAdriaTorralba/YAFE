@@ -335,6 +335,8 @@ namespace YAFE.Tests.UI.PlayMode {
 
         // Smooth movement: the drawn view goes to the target view by 5 % of the rest in each frame. The origin of
         // the camera changes, disappears and appears during that movement, and the drawn view does not jump.
+        // The last step puts the view on its target, from 1e-4 of the view size at most
+        // (CameraMovementController.RestFraction; docs/deep-zoom/DESIGN.md, section 14).
         [UnityTest]
         public IEnumerator SmoothMovement_ADeepViewDoesNotJump_WhenTheOriginChanges() {
             GpuTestGuard.RequireGraphicsDevice();
@@ -356,19 +358,29 @@ namespace YAFE.Tests.UI.PlayMode {
             double all = Math.Abs(Diff(goalX, x0));
             Assert.AreEqual(1600e-30, all, 1e-36);
             double rest = all;
+            double restFraction = (double)camera.GetType().GetField("RestFraction").GetRawConstantValue();
+            Assert.AreEqual(1e-4, restFraction);
+            int lastStep = 0;
             for (int frame = 1; frame <= 760; frame++) {
                 yield return null;
                 Drawn(fractal, out DeepNumber x, out DeepNumber y, out double size);
                 double now = Math.Abs(Diff(goalX, x));
                 Assert.AreEqual(1e-30, size, "frame " + frame);
                 Assert.AreEqual(0.0, Diff(y, y0), 1e-42, "frame " + frame + ": the view moves along x only");
-                if (rest > 1e-40) {
+                if (rest > 0.0) {
                     Assert.Less(now, rest, "frame " + frame + ": the view goes to the target");
-                    Assert.GreaterOrEqual(now, 0.949 * rest - 1e-42, "frame " + frame + ": 5 % of the rest, not a jump");
+                    if (now == 0.0) {
+                        // The last step: the step of 5 % brought the view within the rest fraction of the size.
+                        Assert.LessOrEqual(0.949 * rest, restFraction * size, "frame " + frame + ": the last step is small");
+                        lastStep = frame;
+                    } else {
+                        Assert.GreaterOrEqual(now, 0.949 * rest - 1e-42, "frame " + frame + ": 5 % of the rest, not a jump");
+                    }
                 }
                 rest = now;
             }
-            Assert.LessOrEqual(rest, 1e-12 * 1e-30, "the view is at the target");
+            Assert.AreEqual(0.0, rest, "the view is at the target");
+            Assert.Greater(lastStep, 300, "the movement was smooth up to its last step");
             Assert.IsTrue(Get<bool>(fractal, "PerturbationActive"));
 
             // 2. A zoom out to a width of 1e-3: the origin goes away. The drawn centre stays at the deep centre,

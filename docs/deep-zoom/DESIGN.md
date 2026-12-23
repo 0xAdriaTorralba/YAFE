@@ -553,13 +553,24 @@ view that does not change is the same for each frame, so most of that work gives
   texture of the palette, or the time while the palette cycles (then each frame is a change).
 - The cache has the pixels of the screen: its size is the view on the screen in whole pixels, and a texel
   centre is a pixel centre. So the complete picture is the picture that the fractal shader drew directly
-  before.
+  before. The canvas of the scene is "pixel perfect": the image draws the rectangle of
+  `Graphic.GetPixelAdjustedRect`, not always the rectangle of its `RectTransform`, so the cache takes its
+  pixels from that rectangle.
 - A change draws a preview at once, in the same frame. The preview has as many pixels as the budget of one
   frame allows; the image stretches it over the view. When the budget allows all the pixels, the preview is
   the complete picture, and that is all: this is the normal zoom, one draw for each change as before.
 - After 0.15 s without a change, the complete picture replaces a smaller preview. The cache draws it in strips
   of rows from the top, one strip for each frame, each within the budget. A new change stops the strips and
   draws a new preview.
+- A strip is the draw of the whole picture, cut to the rows of the strip by a scissor rectangle. So each pixel
+  gets the value that one draw of the whole picture gives. (The first version drew a smaller rectangle with
+  its own texture coordinates. Those differ in the last bit of a float, and near the set that changes the
+  colour of pixels: see the results.)
+- While the palette cycles, a draw of the cache gets the phase of its frame as the palette offset (offset +
+  time x speed, with `Time.timeSinceLevelLoad`), as the export does. The draws of the cache are not in the
+  rendering of a camera, and the shader time `_Time` did not move in them in the tests of the editor.
+- Memory: each active view keeps one texture of its size on the screen (4 bytes for each pixel), and one more
+  of that size while a costly view shows a preview. A view that is not active keeps none (`OnDisable`).
 - The budget is a number of cost units for one frame, for all views together (`ViewCacheBudget`). One unit is
   one iteration of one pixel; an iteration of a deep view counts as 4 (the model of the export tiles). The
   budget learns from the frame times: it gets smaller at once when a frame with a draw is much longer than a
@@ -580,6 +591,9 @@ view that does not change is the same for each frame, so most of that work gives
   bottom after the gesture.
 - A cheap view (the normal zoom) is complete in each frame, as before.
 - With palette cycling on, a costly view stays at the resolution of the preview: each frame is a change.
+- A device that needs more than about 42 ms for a frame with the draw of a view (16.7 ms for the page, and
+  1.5 times that for the draw) gets a smaller budget. So a slow device can also show a preview of a normal
+  view during a gesture, and the complete picture after it.
 
 ### Bars (fixed before the results)
 
