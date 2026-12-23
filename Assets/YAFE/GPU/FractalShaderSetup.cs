@@ -71,6 +71,30 @@ namespace YAFE.GPU {
             return last;
         }
 
+        /// True when these settings and the other ones give the same picture: each value is equal. The view
+        /// cache (ViewCache) draws a view again only when this is false. A new field must be in this
+        /// comparison (a test changes each public field and expects false).
+        /// The palette texture and the shader time are not settings: the view cache looks at them itself.
+        public bool SameImage(Fractal2DSettings o) {
+            if (o == null) return false;
+            return family == o.family && julia == o.julia && henriksen == o.henriksen && degree == o.degree
+                && colorMode == o.colorMode && deepZoom == o.deepZoom
+                && zoom == o.zoom && panX == o.panX && panY == o.panY
+                && SameNumber(originX, o.originX) && SameNumber(originY, o.originY)
+                && seedX == o.seedX && seedY == o.seedY
+                && iterations == o.iterations && threshold == o.threshold && detail == o.detail && aspect == o.aspect
+                && paletteOffset == o.paletteOffset && paletteScale == o.paletteScale && cycleSpeed == o.cycleSpeed
+                && inside == o.inside && insideColor.Equals(o.insideColor)
+                && trapPoint.Equals(o.trapPoint) && trapAngleDegrees == o.trapAngleDegrees && trapScale == o.trapScale
+                && phoenixP.Equals(o.phoenixP);
+        }
+
+        // The numbers do not change, so the same object is the same number.
+        static bool SameNumber(DeepNumber a, DeepNumber b) {
+            if (ReferenceEquals(a, b)) return true;
+            return !ReferenceEquals(a, null) && !ReferenceEquals(b, null) && a.Equals(b);
+        }
+
         // The reference orbit of the perturbation path. This object owns it: see ReleaseOrbit.
         [NonSerialized] internal ReferenceOrbit orbit;
 
@@ -241,6 +265,12 @@ namespace YAFE.GPU {
                 Debug.LogError("YAFE: shader '" + name + "' not found. It must be in Graphics Settings > Always Included Shaders.");
             }
             return shader;
+        }
+
+        /// The palette of the colour mode of these settings: Apply gives its values and its texture to the
+        /// material. A custom palette with new colours has a new definition (FractalCatalog.SetCustomPalettes).
+        public static PaletteDefinition Palette(Fractal2DSettings s) {
+            return FractalCatalog.FindPalette(FractalCatalog.FindColorMode(s.colorMode).PaletteName);
         }
 
         public static Material CreateMaterial(Fractal2DSettings s) {

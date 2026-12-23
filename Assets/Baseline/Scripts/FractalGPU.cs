@@ -10,10 +10,32 @@ using YAFE.Numerics;
 // receives it as floats, plus a double-single copy of the centre for the deep zoom path.
 // A deep view (docs/deep-zoom/DESIGN.md) also has an origin with many digits: the centre is origin - pan.
 // Shader, keywords and uniforms come from YAFE.GPU.FractalShaderSetup / FractalCatalog.
+// The page does not draw the fractal for each frame: the view keeps its picture in a texture (YAFE.GPU.ViewCache)
+// and draws it again only when the view changes (docs/deep-zoom/DESIGN.md, section 14).
 public abstract class FractalGPU : Fractal
 {
+    /// False: each 2D GPU view draws its fractal directly for each frame, as before the view cache.
+    public static bool UseViewCache = true;
+
     protected RawImage image;
     protected Material material;
+
+    // The picture of the view in a texture, and the material that shows it on the RawImage.
+    private ViewCache cache;
+    private ViewCacheBudget budget;         // it stays while the view is hidden
+    private Material showMaterial;
+    private bool showsCache;
+    private readonly Vector3[] corners = new Vector3[4];
+
+    /// The material with the fractal shader and the settings of this view. The RawImage shows the picture that
+    /// the view cache drew with it, or this material directly (UseViewCache false, or no cache).
+    public Material FractalMaterial { get { return material; } }
+
+    /// The view cache, or null while the RawImage shows the fractal material directly.
+    public ViewCache Cache { get { return showsCache ? cache : null; } }
+
+    /// True when the page shows the complete picture of the view (not a preview with less resolution).
+    public bool ImageComplete { get { return !showsCache || cache.Complete; } }
 
     // Renderers whose scene material was replaced by the runtime material (export quads).
     private readonly List<Renderer> sharedRenderers = new List<Renderer>();
@@ -50,6 +72,8 @@ public abstract class FractalGPU : Fractal
         }
         rp.tex2D = new Texture2D(rp.pwidth, rp.pheight);
         this.rp.finished = true;
+        budget = ViewCacheBudget.ForAView();
+        gameObject.AddComponent<FractalGPUFrame>().Fractal = this;
     }
 
     /// The export (ExportListener) reads the RenderTexture of an "Auxiliar Renderer" camera, which
@@ -86,17 +110,122 @@ public abstract class FractalGPU : Fractal
             r.sharedMaterials = mats;
         }
         sharedRenderers.Clear();
-        if (image != null && image.material == material) image.material = sceneMaterial;
+        if (image != null && (image.material == material || (showMaterial != null && image.material == showMaterial))){
+            image.material = sceneMaterial;
+        }
         if (material != null){
             if (Application.isPlaying) Destroy(material); else DestroyImmediate(material);
             material = null;
         }
+        if (showMaterial != null){
+            if (Application.isPlaying) Destroy(showMaterial); else DestroyImmediate(showMaterial);
+            showMaterial = null;
+        }
+        if (cache != null){
+            cache.Release();
+            cache = null;
+        }
+        showsCache = false;
         settings.ReleaseOrbit();
     }
 
     void Update(){
         this.rp.viewPortWidth = this.rp.xmax - this.rp.xmin;
         this.rp.viewPortHeight = this.rp.ymax - this.rp.ymin;
+    }
+
+    // The picture of the view for this frame. FractalGPUFrame calls it after every Update (camera, gestures,
+    // options) and after the layout of the page, so the view has the rectangle that the canvas renders.
+    internal void DrawFrame(){
+        if (UseViewCache && material != null && image != null && image.isActiveAndEnabled
+            && PixelBox(out int width, out int height, out Rect uv)){
+            if (cache == null) cache = new ViewCache { Budget = budget };
+            if (cache.Step(material, settings, width, height, uv, Time.unscaledTimeAsDouble, Time.frameCount,
+                           Time.unscaledDeltaTime, Time.timeSinceLevelLoad)
+                && ShowCache()) return;
+        }
+        ShowDirect();
+    }
+
+    // A view that is not active keeps no textures: its RawImage has the fractal material again. The first frame
+    // of the active view makes the cache again.
+    void OnDisable(){
+        ShowDirect();
+    }
+
+    // The RawImage shows the texture of the view cache.
+    private bool ShowCache(){
+        if (showMaterial == null){
+            Shader shader = FractalShaderSetup.FindShader(ViewCache.ShaderName);
+            if (shader == null) return false;
+            showMaterial = new Material(shader);
+            showMaterial.name = "YAFE view cache";
+            showMaterial.hideFlags = HideFlags.DontSave;
+        }
+        cache.ApplyShown(showMaterial);
+        if (!showsCache){
+            showsCache = true;
+            image.material = showMaterial;
+        }
+        // The UI can render with a copy of the material (a mask): the copy needs the values too.
+        Material rendering = image.materialForRendering;
+        if (rendering != null && rendering != showMaterial) cache.ApplyShown(rendering);
+        return true;
+    }
+
+    // The RawImage shows the fractal material: the fractal shader runs for each frame, as before the view cache.
+    private void ShowDirect(){
+        if (cache != null){
+            cache.Release();
+            cache = null;
+        }
+        if (!showsCache) return;
+        showsCache = false;
+        if (image != null && material != null){
+            image.material = material;
+            Redraw();
+        }
+    }
+
+    // The view on the screen in whole pixels, and the texture coordinates of the fractal shader at the corners of
+    // that rectangle of pixels (RawImage.uvRect, the visible part of the square view, at the edges of the
+    // RawImage). False when the view has no size or is not a rectangle parallel to the screen.
+    private bool PixelBox(out int width, out int height, out Rect uv){
+        width = height = 0;
+        uv = default(Rect);
+        Canvas canvas = image.canvas;
+        if (canvas == null) return false;
+        canvas = canvas.rootCanvas;
+        if (canvas.renderMode == RenderMode.WorldSpace) return false;
+        Camera cam = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+        // The rectangle that the RawImage draws: a canvas with "pixel perfect" moves its edges to pixel edges
+        // (Graphic.GetPixelAdjustedRect), so it is not always the rectangle of the RectTransform.
+        Rect drawn = image.GetPixelAdjustedRect();
+        Transform t = image.rectTransform;
+        corners[0] = t.TransformPoint(new Vector3(drawn.xMin, drawn.yMin, 0f));     // lower left
+        corners[1] = t.TransformPoint(new Vector3(drawn.xMin, drawn.yMax, 0f));     // upper left
+        corners[2] = t.TransformPoint(new Vector3(drawn.xMax, drawn.yMax, 0f));     // upper right
+        corners[3] = t.TransformPoint(new Vector3(drawn.xMax, drawn.yMin, 0f));     // lower right
+        Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
+        Vector2 b = RectTransformUtility.WorldToScreenPoint(cam, corners[1]);
+        Vector2 c = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);
+        Vector2 d = RectTransformUtility.WorldToScreenPoint(cam, corners[3]);
+        const float slack = 0.01f;
+        if (Mathf.Abs(b.x - a.x) > slack || Mathf.Abs(b.y - c.y) > slack
+            || Mathf.Abs(d.x - c.x) > slack || Mathf.Abs(d.y - a.y) > slack) return false;
+        float w = c.x - a.x, h = c.y - a.y;
+        if (!(w >= 1f) || !(h >= 1f)) return false;
+        // The pixels that the rectangle touches. An edge that is on a pixel edge (within the slack) stays there.
+        float x0 = Mathf.Floor(a.x + slack), x1 = Mathf.Ceil(c.x - slack);
+        float y0 = Mathf.Floor(a.y + slack), y1 = Mathf.Ceil(c.y - slack);
+        width = (int)(x1 - x0);
+        height = (int)(y1 - y0);
+        if (width < 1 || height < 1) return false;
+        Rect crop = image.uvRect;
+        float u0 = crop.x + (x0 - a.x) / w * crop.width, u1 = crop.x + (x1 - a.x) / w * crop.width;
+        float v0 = crop.y + (y0 - a.y) / h * crop.height, v1 = crop.y + (y1 - a.y) / h * crop.height;
+        uv = new Rect(u0, v0, u1 - u0, v1 - v0);
+        return uv.width > 0f && uv.height > 0f;
     }
 
     // BEGIN OF PROTECTED METHODS
@@ -107,7 +236,8 @@ public abstract class FractalGPU : Fractal
         if (material == null) return;
         Shader previous = material.shader;
         FractalShaderSetup.Apply(material, settings);
-        if (image != null){
+        // With the view cache the RawImage has the material that shows the cache, not the fractal material.
+        if (image != null && !showsCache){
             Material rendering = image.materialForRendering;
             if (rendering != null && rendering != material){
                 FractalShaderSetup.Apply(rendering, settings);
