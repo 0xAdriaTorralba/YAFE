@@ -571,11 +571,16 @@ view that does not change is the same for each frame, so most of that work gives
   rendering of a camera, and the shader time `_Time` did not move in them in the tests of the editor.
 - Memory: each active view keeps one texture of its size on the screen (4 bytes for each pixel), and one more
   of that size while a costly view shows a preview. A view that is not active keeps none (`OnDisable`).
-- The budget is a number of cost units for one frame, for all views together (`ViewCacheBudget`). One unit is
-  one iteration of one pixel; an iteration of a deep view counts as 4 (the model of the export tiles). The
-  budget learns from the frame times: it gets smaller at once when a frame with a draw is much longer than a
-  frame without a draw, and it grows by 25 % for each fast frame while it limits a draw. The target is a
-  frame of 33 ms. The smallest preview has 1/16 of the width and of the height.
+- Each view has a budget: a number of cost units for one frame (`ViewCacheBudget`). One unit is one iteration
+  of one pixel; an iteration of a deep view counts as 4 (the model of the export tiles). The budget learns from
+  the frame times: it gets smaller when a frame with a draw is much longer than a frame without a draw, and it
+  grows by 25 % for each fast frame while it limits a draw. The target is a frame of 33 ms. The smallest
+  preview has 1/16 of the width and of the height.
+- The frame times answer late: in the browser the page gets some frames ahead of the GPU, and then some long
+  frames come together. So after a cut the budget waits 3 frames, and above 60 % of the value that was too
+  large it grows by 4 % for each fast frame. (The first version had one budget for all views and none of these
+  two rules. A trace in the browser showed four cuts for one queue, from 3.1e9 to 4.6e7 units, and a budget of
+  5.7e9 units that the cheap Julia view had learnt at the start of a drag of the deep view.)
 - `CameraMovementController` now stops its smooth movement when the view is within 1e-4 of the view size of
   its target (0.1 pixel of a view of 1024 pixels). Before, the smooth movement changed the view by smaller
   and smaller amounts for many seconds, so the view was never at rest.
@@ -625,5 +630,42 @@ view that does not change is the same for each frame, so most of that work gives
 6. The iOS app in the simulator (no bar of the issue; the check that failed in section 13): with
    `valley_1e-30` and 10 000 iterations on screen, a drag of 1 s changes the region of the Mandelbrot view in a
    screenshot that is taken within 3 s after the drag.
+
+### Results
+
+Apple M1 Max. The Mac also ran other builds during the measurements.
+
+1. Same picture: pass. The three views have 100.000 % of equal pixels, in one draw and in strips. With the first
+   version of the strips (their own texture coordinates) `valley_1e-30` had 97.369 %, below the bar. On the
+   page, the screen with the cache and the screen with the direct drawing have 99.785 % of equal pixels.
+2. No draw at rest: pass (`ViewCacheTests`, `ViewCachePlayModeTests`).
+3. Response in the browser, `valley_1e-30` with 10 000 iterations: pass.
+
+   | Measure | Before (7ed98f9) | This work | Bar |
+   | --- | --- | --- | --- |
+   | At rest, median frame | 316.6 ms | 16.7 ms | <= 20 ms |
+   | At rest, longest frame | 666.6 ms | 16.8 ms | <= 200 ms |
+   | Click on "Mandelbrot" | 2880 ms | 87 ms | <= 200 ms |
+   | Click on "Both" | 3002 ms | 83 ms | <= 200 ms |
+   | Drag: first other picture | none in 15 s | 191 ms | <= 200 ms |
+   | During a drag, median frame | 266.7 ms | 16.7 ms | <= 50 ms |
+   | During a drag, longest frame | 350.0 ms | 66.7 ms | <= 200 ms |
+
+   The time of the drag includes the screenshots: one takes about 69 ms, and the second one showed the change.
+   5 s after the drag the picture is at rest, with its detail and without blocks.
+   Limit: at the end of a drag of this view the preview has blocks of 8 to 10 pixels. The rules for late frame
+   times made the drags smoother (longest frame of four drags: 67 ms; 150 ms before those rules), but not
+   sharper.
+4. Normal zoom: pass. Section 10 again, 7 rounds, the shader of before this work on deep zoom (4c2d8ec) and the
+   shader of now in turn: whole set 1.147 and 1.113 ms, 1e-2 1.880 and 1.899 ms, 1e-6 21.689 and 21.697 ms. In
+   the browser, the start view has a median frame of 16.7 ms at rest and during a drag, before and after. (The
+   check opens a link to the start view, because the welcome card covers the view of a page without a link.)
+5. Section 9 again: 22 of 22 images pass.
+6. iOS simulator (iPhone 18 Pro, iOS 27.3, Release, the GPU of the Mac): pass. A screenshot that ended 0.8 s
+   after the drag command shows the moved view, with the first strips on the preview: 99.9 % of the pixels of
+   the region are other pixels. 6 s later the picture is complete, and it does not change after that. Before,
+   the same drag changed nothing in 17 s (section 13).
+
+Not measured: a real phone, a slower GPU, other browsers.
 
 Not planned here: a method that skips iterations (series or bilinear approximation). It has its own issue.
