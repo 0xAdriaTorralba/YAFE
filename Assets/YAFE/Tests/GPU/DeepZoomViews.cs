@@ -9,11 +9,14 @@ using YAFE.Numerics;
 
 namespace YAFE.GPU.Tests {
 
-    /// One view of the acceptance bar of the deep zoom (docs/deep-zoom/DESIGN.md, section 9).
+    /// One view of the acceptance bar of the deep zoom (docs/deep-zoom/DESIGN.md, section 9; section 15 for the
+    /// Julia sets).
     public sealed class DeepView {
         public string Name, X, Y, Width;
         public int Iterations;
         public bool Tiled;          // drawn as 2 x 2 tiles with one reference orbit
+        public bool Julia;          // a view of the Julia set of the seed (SeedX, SeedY)
+        public float SeedX, SeedY;
 
         public override string ToString() { return Name; }
     }
@@ -26,17 +29,23 @@ namespace YAFE.GPU.Tests {
     }
 
     /// Reference counts of one view (Scripts/deepzoom/reference.c): a count of Iterations means "not escaped".
+    /// A view of a Julia set has marked pixels (docs/deep-zoom/DESIGN.md, section 15, "Marked pixels"): the count
+    /// of such a pixel changes when the pixel moves by 1e-12 of the view. Measure 1a does not use them.
     public sealed class ReferenceCounts {
         public int Width, Height, Iterations;
         public int[] Radius2, Radius32;
+        public bool[] Marked2, Marked32;
 
         public int[] For(int radius) { return radius == 2 ? Radius2 : Radius32; }
+        public bool[] MarkedFor(int radius) { return radius == 2 ? Marked2 : Marked32; }
     }
 
     /// The measures of section 9 for one image.
     public struct BarMeasures {
         public int Escaped, Inside;
+        public int Marked;              // pixels that measure 1a does not use (section 15)
         public double SameCount;        // 1a: % of the escaped pixels of the reference with the same count
+        public double SameCountAll;     // 1a with the marked pixels too (it has no limit)
         public double SameInside;       // 1b: % of the not escaped pixels of the reference that do not escape
         public int LargestGroup;        // 2: pixels
         public double LargePixels;      // 3: % of the pairs
@@ -44,8 +53,8 @@ namespace YAFE.GPU.Tests {
         public bool Pass { get { return SameCount >= 99.0 && SameInside >= 99.0 && LargestGroup <= 32 && LargePixels <= 0.1; } }
 
         public override string ToString() {
-            return string.Format(CultureInfo.InvariantCulture, "1a {0:F3} %  1b {1:F3} %  2: {2} px  3: {3:F3} %  (escaped {4}, inside {5})",
-                                 SameCount, SameInside, LargestGroup, LargePixels, Escaped, Inside);
+            return string.Format(CultureInfo.InvariantCulture, "1a {0:F3} %  1b {1:F3} %  2: {2} px  3: {3:F3} %  (escaped {4}, inside {5}, marked {6}, 1a with them {7:F3} %)",
+                                 SameCount, SameInside, LargestGroup, LargePixels, Escaped, Inside, Marked, SameCountAll);
         }
     }
 
@@ -87,6 +96,53 @@ namespace YAFE.GPU.Tests {
             View("valley", ValleyX, ValleyY, "1e-30", 10000),
         };
 
+        // The bar of the Julia sets (section 15). A seed is a pair of floats, as the page has it: a set with a
+        // large interior (the rabbit), one with almost no interior (the dendrite, c = i) and one without interior
+        // whose view is a spiral (the dust). Scripts/deepzoom/julia_points.py prints the points.
+        const float RabbitSeedX = -0.123f, RabbitSeedY = 0.745f, DustSeedX = -0.8f, DustSeedY = 0.156f;
+        const string RabbitX = "-0.276581952411925609150890492026361004989525305";
+        const string RabbitY = "0.479666056141617695810787904054194361718951343";
+        const string DendriteX = "-0.300242590220120419158909820749211388548532819";
+        const string DendriteY = "0.624810533843826586879604447443021444005234456";
+        const string DustX = "-0.527503124528051084621402242574265630187838625";
+        const string DustY = "0.075912179483787049024250523609901044905564183";
+        // The point sqrt(-i) of the dendrite (its image is the critical point 0), moved by (0.31, 0.17) widths of
+        // the 1e-20 view: all the pixels come near 0 at their first step.
+        const string FoldX = "0.707106781186547524403944362104849039284835938";
+        const string FoldY = "-0.707106781186547524399144362104849039284835938";
+
+        public static readonly DeepView[] JuliaBar = {
+            Julia("rabbit", RabbitX, RabbitY, "1e-15", 1000, RabbitSeedX, RabbitSeedY),
+            Julia("rabbit", RabbitX, RabbitY, "1e-20", 1000, RabbitSeedX, RabbitSeedY),
+            Julia("rabbit", RabbitX, RabbitY, "1e-30", 1000, RabbitSeedX, RabbitSeedY),
+            Julia("dendrite", DendriteX, DendriteY, "1e-15", 500, 0f, 1f),
+            Julia("dendrite", DendriteX, DendriteY, "1e-20", 500, 0f, 1f),
+            Julia("dendrite", DendriteX, DendriteY, "1e-30", 500, 0f, 1f),
+            Julia("dust", DustX, DustY, "1e-15", 5000, DustSeedX, DustSeedY),
+            Julia("dust", DustX, DustY, "1e-20", 5000, DustSeedX, DustSeedY),
+            Julia("dust", DustX, DustY, "1e-30", 5000, DustSeedX, DustSeedY),
+            Julia("dust", DustX, DustY, "1e-32", 5000, DustSeedX, DustSeedY),
+            new DeepView { Name = "rabbit_1e-30_tiled", X = RabbitX, Y = RabbitY, Width = "1e-30", Iterations = 1000, Tiled = true,
+                           Julia = true, SeedX = RabbitSeedX, SeedY = RabbitSeedY },
+            Julia("fold", FoldX, FoldY, "1e-15", 500, 0f, 1f),
+            Julia("fold", FoldX, FoldY, "1e-20", 500, 0f, 1f),
+        };
+
+        static DeepView Julia(string point, string x, string y, string width, int iterations, float seedX, float seedY) {
+            DeepView view = View(point, x, y, width, iterations);
+            view.Julia = true;
+            view.SeedX = seedX;
+            view.SeedY = seedY;
+            return view;
+        }
+
+        /// The view of a bar with this name.
+        public static DeepView Find(DeepView[] views, string name) {
+            DeepView view = Array.Find(views, v => v.Name == name);
+            Assert.IsNotNull(view, name);
+            return view;
+        }
+
         static DeepView View(string point, string x, string y, string width, int iterations) {
             return new DeepView { Name = point + "_" + width, X = x, Y = y, Width = width, Iterations = iterations };
         }
@@ -100,6 +156,7 @@ namespace YAFE.GPU.Tests {
                 zoom = double.Parse(view.Width, CultureInfo.InvariantCulture),
                 iterations = view.Iterations,
                 threshold = radius,             // the legacy colour mode uses the threshold as the escape radius
+                julia = view.Julia, seedX = view.SeedX, seedY = view.SeedY,
             };
         }
 
@@ -182,6 +239,7 @@ namespace YAFE.GPU.Tests {
         }
 
         /// Reads a reference file: int32 width, height, N, then the counts for the radius 2 and for the radius 32.
+        /// A marked pixel with the count c is stored as -1 - c.
         public static ReferenceCounts ReadReference(string path) {
             byte[] bytes = File.ReadAllBytes(path);
             var r = new ReferenceCounts {
@@ -193,7 +251,19 @@ namespace YAFE.GPU.Tests {
             r.Radius32 = new int[pixels];
             Buffer.BlockCopy(bytes, 12, r.Radius2, 0, 4 * pixels);
             Buffer.BlockCopy(bytes, 12 + 4 * pixels, r.Radius32, 0, 4 * pixels);
+            r.Marked2 = TakeMarks(r.Radius2);
+            r.Marked32 = TakeMarks(r.Radius32);
             return r;
+        }
+
+        static bool[] TakeMarks(int[] counts) {
+            var marked = new bool[counts.Length];
+            for (int p = 0; p < counts.Length; p++) {
+                if (counts[p] >= 0) continue;
+                marked[p] = true;
+                counts[p] = -1 - counts[p];
+            }
+            return marked;
         }
 
         /// Writes a GPU image for Scripts/deepzoom/bar.py: int32 width, height, N, then 4 float32 for each pixel.
@@ -206,27 +276,42 @@ namespace YAFE.GPU.Tests {
 
         // ---------------------------------------------------------------- measures
 
+        /// The measures of section 9 for the image of a view and a radius.
+        public static BarMeasures Measure(RawImage image, ReferenceCounts reference, int radius) {
+            return Measure(image, reference.For(radius), reference.Iterations, reference.MarkedFor(radius));
+        }
+
         /// The measures of section 9 (the same as in Scripts/deepzoom/bar.py).
-        public static BarMeasures Measure(RawImage image, int[] reference, int iterations) {
+        /// marked: null, or true for each pixel that measure 1a does not use (section 15). The other measures
+        /// use all the pixels.
+        public static BarMeasures Measure(RawImage image, int[] reference, int iterations, bool[] marked = null) {
             int w = image.Width, h = image.Height;
             Assert.AreEqual(w * h, reference.Length, "size of the reference");
             var m = new BarMeasures();
             var wrong = new bool[w * h];
-            int sameCount = 0, sameInside = 0;
+            int sameCount = 0, sameInside = 0, used = 0, sameUsed = 0;
             for (int p = 0; p < w * h; p++) {
                 int count = Mathf.RoundToInt(image.Values[4 * p]);
                 bool escaped = image.Values[4 * p + 1] > 0.5f;
+                bool use = marked == null || !marked[p];
+                if (!use) m.Marked++;
                 if (reference[p] < iterations) {
                     m.Escaped++;
-                    if (escaped && count == reference[p]) sameCount++;
-                    else wrong[p] = true;
+                    if (use) used++;
+                    if (escaped && count == reference[p]) {
+                        sameCount++;
+                        if (use) sameUsed++;
+                    } else {
+                        wrong[p] = true;
+                    }
                 } else {
                     m.Inside++;
                     if (!escaped) sameInside++;
                     else wrong[p] = true;
                 }
             }
-            m.SameCount = m.Escaped > 0 ? 100.0 * sameCount / m.Escaped : 100.0;
+            m.SameCount = used > 0 ? 100.0 * sameUsed / used : 100.0;
+            m.SameCountAll = m.Escaped > 0 ? 100.0 * sameCount / m.Escaped : 100.0;
             m.SameInside = m.Inside > 0 ? 100.0 * sameInside / m.Inside : 100.0;
             m.LargestGroup = LargestGroup(wrong, w, h);
 

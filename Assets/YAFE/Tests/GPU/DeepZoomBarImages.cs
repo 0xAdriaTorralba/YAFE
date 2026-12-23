@@ -7,8 +7,9 @@ using NUnit.Framework;
 namespace YAFE.GPU.Tests {
 
     /// Writes the 22 GPU images of the acceptance bar (docs/deep-zoom/DESIGN.md, section 9) for
-    /// Scripts/deepzoom/bar.py compare. This is not a test: it runs only when it is selected by name, and it writes
-    /// to the folder that the environment variable YAFE_DEEPZOOM_OUT names.
+    /// Scripts/deepzoom/bar.py compare, and the 26 images of the bar of the Julia sets (section 15). This is not a
+    /// test: it runs only when it is selected by name, and it writes to the folder that the environment variable
+    /// YAFE_DEEPZOOM_OUT names.
     public class DeepZoomBarImages {
 
         const int Pixels = 512;
@@ -22,6 +23,12 @@ namespace YAFE.GPU.Tests {
         [Test, Explicit("Writes the images of the measurement for high counts: set YAFE_DEEPZOOM_OUT and select the test by name.")]
         public void WriteTheImagesWithHighCounts() {
             Write(DeepZoomViews.HighCounts, "draws-high.txt");
+        }
+
+        /// The 26 images of the bar of the Julia sets (section 15), for bar.py compare ... julia.
+        [Test, Explicit("Writes the images of the bar of the Julia sets: set YAFE_DEEPZOOM_OUT and select the test by name.")]
+        public void WriteTheImagesOfTheJuliaBar() {
+            Write(DeepZoomViews.JuliaBar, "draws-julia.txt");
         }
 
         static void Write(DeepView[] views, string report) {
@@ -39,7 +46,7 @@ namespace YAFE.GPU.Tests {
                     DeepZoomViews.WriteImage(Path.Combine(folder, view.Name + ".r" + radius + ".gpu"), image, view.Iterations);
                     lines.Add(string.Format(CultureInfo.InvariantCulture,
                         "{0,-24} radius {1,2}  {2}x{2}  draw {3,8:F1} ms  orbit {4} values in {5:F2} ms, calculated {6} time(s)",
-                        view.Name, radius, size, image.DrawMilliseconds, s.Orbit.Count, s.Orbit.LastBuildMilliseconds, s.Orbit.Builds));
+                        view.Name, radius, size, image.DrawMilliseconds, s.Orbit.Last + 1, s.Orbit.LastBuildMilliseconds, s.Orbit.Builds));
                     s.ReleaseOrbit();
                 }
             }

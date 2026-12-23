@@ -264,6 +264,252 @@ namespace YAFE.GPU.Tests {
             } finally {
                 Object.DestroyImmediate(m);
             }
+            var julia = new Fractal2DSettings { julia = true, seedX = -0.8f, seedY = 0.156f, zoom = 1e-6 };
+            m = FractalShaderSetup.CreateMaterial(julia);
+            try {
+                Assert.IsNull(julia.Orbit);
+            } finally {
+                Object.DestroyImmediate(m);
+            }
+        }
+
+        [Test]
+        public void MandelbrotPlane_HasOneOrbitFromTexel0() {
+            Assert.IsFalse(s.Orbit.Julia);
+            Assert.AreEqual(0, s.Orbit.Start);
+            Assert.AreEqual(s.Orbit.Count - 1, s.Orbit.Last);
+        }
+
+        // ---------------------------------------------------------------- Julia sets (section 15)
+
+        // The texel m of the orbit texture: Re and Im, each as high part + low part.
+        static void Texel(ReferenceOrbit orbit, int m, out double re, out double im) {
+            var data = orbit.Texture.GetPixelData<float>(0);
+            re = (double)data[4 * m] + data[4 * m + 2];
+            im = (double)data[4 * m + 1] + data[4 * m + 3];
+        }
+
+        // A view of the Julia set of the seed (-0.8, 0.156) as floats (no interior: the orbit of 0 ends after
+        // 226 iterations), at the centre (0.5, 0.25), whose orbit ends after about 10 iterations.
+        Fractal2DSettings JuliaView(int iterations) {
+            s.ReleaseOrbit();
+            s = new Fractal2DSettings { julia = true, seedX = -0.8f, seedY = 0.156f, panX = -0.5, panY = -0.25, zoom = Size, iterations = iterations };
+            FractalShaderSetup.Apply(material, s);
+            return s;
+        }
+
+        [Test]
+        public void JuliaView_HasTheOrbitOfZeroAndThenTheOrbitOfTheReferencePoint() {
+            JuliaView(300);
+            ReferenceOrbit orbit = s.Orbit;
+            Assert.IsNotNull(orbit);
+            Assert.IsTrue(orbit.Julia);
+            Assert.AreEqual(-0.8f, orbit.SeedX);
+            Assert.AreEqual(0.156f, orbit.SeedY);
+            Assert.AreEqual(1, orbit.Builds, "one calculation and one upload for the two orbits");
+            Assert.AreEqual(227, orbit.Count, "the orbit of 0 for this seed (an independent calculation gives 227 values)");
+            Assert.AreEqual(orbit.Count, orbit.Start, "the second orbit comes after the first one");
+            Assert.Greater(orbit.Last, orbit.Start);
+            Assert.Less(orbit.Last - orbit.Start, 30);
+            Assert.IsTrue(orbit.Escaped, "the two orbits end before the limit");
+            Assert.AreEqual(0.5, orbit.X.ToDouble());
+            Assert.AreEqual(0.25, orbit.Y.ToDouble());
+            Assert.AreEqual(1, orbit.Rows, "2 * 301 values in one row of 2048");
+
+            // The orbit of 0: 0, c, c^2 + c.
+            double cx = -0.8f, cy = 0.156f;
+            Texel(orbit, 0, out double re, out double im);
+            Assert.AreEqual(0.0, re);
+            Assert.AreEqual(0.0, im);
+            Texel(orbit, 1, out re, out im);
+            Assert.AreEqual(cx, re);
+            Assert.AreEqual(cy, im);
+            Texel(orbit, 2, out re, out im);
+            Assert.AreEqual(cx * cx - cy * cy + cx, re, 1e-13);
+            Assert.AreEqual(2.0 * cx * cy + cy, im, 1e-13);
+            Texel(orbit, orbit.Count - 1, out re, out im);
+            Assert.Greater(re * re + im * im, 65536.0, "the last value of the orbit of 0 is above the end radius");
+
+            // The orbit of the reference point: P, P^2 + c.
+            Texel(orbit, orbit.Start, out re, out im);
+            Assert.AreEqual(0.5, re);
+            Assert.AreEqual(0.25, im);
+            Texel(orbit, orbit.Start + 1, out re, out im);
+            Assert.AreEqual(0.1875 + cx, re, 1e-13);
+            Assert.AreEqual(0.25 + cy, im, 1e-13);
+            Texel(orbit, orbit.Last, out re, out im);
+            Assert.Greater(re * re + im * im, 65536.0, "the last value of the orbit of the reference point is above the end radius");
+            Texel(orbit, orbit.Last + 1, out re, out im);
+            Assert.AreEqual(0.0, re, "nothing after the last value");
+            Assert.AreEqual(0.0, im);
+
+            // The shader gets the two orbits.
+            Assert.AreEqual((float)orbit.Count, material.GetVector("_RefInfo").z);
+            Vector4 start = material.GetVector("_RefStart");
+            Assert.AreEqual((float)orbit.Start, start.x);
+            Assert.AreEqual((float)orbit.Last, start.y);
+            Assert.AreEqual((float)FractalShaderSetup.JuliaPerturbationUnit, material.GetVector("_PerturbUnit").x);
+            Assert.AreEqual(0.0, Offset(material, false));
+
+            FractalShaderSetup.Apply(material, s);
+            Assert.AreEqual(1, orbit.Builds, "the same view does not calculate the orbits again");
+        }
+
+        [Test]
+        public void JuliaView_Pan_MovesTheReferencePointAndKeepsTheOrbitOfZero() {
+            JuliaView(300);
+            ReferenceOrbit orbit = s.Orbit;
+            int count = orbit.Count;
+            s.panX -= 1.5 * Size;
+            FractalShaderSetup.Apply(material, s);
+            Assert.AreEqual(1, orbit.Builds, "the centre is 1.5 view sizes from the reference point");
+            double unit = FractalShaderSetup.JuliaPerturbationUnit;
+            Assert.AreEqual(1.5 * Size / unit, Offset(material, false), 2e-4 * Size / unit);
+
+            s.panX -= 2.5 * Size;
+            FractalShaderSetup.Apply(material, s);
+            Assert.AreEqual(2, orbit.Builds);
+            Assert.AreEqual(-s.panX, orbit.X.ToDouble(), "the reference point is the new centre");
+            Assert.AreEqual(count, orbit.Count, "the orbit of 0 is the same");
+            Assert.AreEqual(count, orbit.Start);
+            Texel(orbit, 1, out double re, out double im);
+            Assert.AreEqual((double)-0.8f, re, "the orbit of 0 is in its place");
+            Assert.AreEqual((double)0.156f, im);
+            Texel(orbit, orbit.Start, out re, out im);
+            Assert.AreEqual(-s.panX, re, 1e-15);
+            Assert.AreEqual(0.0, Offset(material, false));
+        }
+
+        [Test]
+        public void JuliaView_AnotherSeed_CalculatesTheTwoOrbitsAgain() {
+            JuliaView(300);
+            ReferenceOrbit orbit = s.Orbit;
+            s.seedY = 0.157f;
+            FractalShaderSetup.Apply(material, s);
+            Assert.AreEqual(2, orbit.Builds);
+            Assert.AreEqual(0.157f, orbit.SeedY);
+            Texel(orbit, 1, out double re, out double im);
+            Assert.AreEqual((double)0.157f, im, "the orbit of 0 is that of the new seed");
+            Texel(orbit, orbit.Start + 1, out re, out im);
+            Assert.AreEqual(0.25 + 0.157f, im, 1e-13, "the orbit of the reference point too");
+
+            // The seed (0, 1): the orbit of 0 is 0, i, -1 + i, -i, -1 + i, ... It has no end.
+            s.seedX = 0f;
+            s.seedY = 1f;
+            FractalShaderSetup.Apply(material, s);
+            Assert.AreEqual(3, orbit.Builds);
+            Assert.AreEqual(301, orbit.Count, "Z(0) to Z(300)");
+            Assert.AreEqual(301, orbit.Start);
+            Assert.IsFalse(orbit.Escaped, "the orbit of 0 has no end");
+            Texel(orbit, 300, out re, out im);
+            Assert.AreEqual(-1.0, re);
+            Assert.AreEqual(1.0, im);
+        }
+
+        [Test]
+        public void JuliaView_OrbitsWithoutAnEnd_AreCalculatedAgainOnlyForMoreIterations() {
+            JuliaView(300);
+            ReferenceOrbit orbit = s.Orbit;
+            s.iterations = 5000;
+            FractalShaderSetup.Apply(material, s);
+            Assert.AreEqual(1, orbit.Builds, "the two orbits ended: they are good for more iterations");
+
+            // The seed -1 and the centre 0: the two orbits are 0, -1, 0, -1, ...
+            s.seedX = -1f;
+            s.seedY = 0f;
+            s.panX = 0.0;
+            s.panY = 0.0;
+            s.iterations = 300;
+            FractalShaderSetup.Apply(material, s);
+            Assert.AreEqual(2, orbit.Builds);
+            Assert.IsFalse(orbit.Escaped);
+            Assert.AreEqual(301, orbit.Count);
+            Assert.AreEqual(301, orbit.Start);
+            Assert.AreEqual(601, orbit.Last);
+            Assert.AreEqual(1, orbit.Rows);
+
+            s.iterations = 100;
+            FractalShaderSetup.Apply(material, s);
+            Assert.AreEqual(2, orbit.Builds, "fewer iterations: the orbits are long enough");
+
+            s.iterations = 5000;
+            FractalShaderSetup.Apply(material, s);
+            Assert.AreEqual(3, orbit.Builds, "more iterations: longer orbits");
+            Assert.AreEqual(5001, orbit.Count);
+            Assert.AreEqual(5001, orbit.Start);
+            Assert.AreEqual(10001, orbit.Last);
+            Assert.AreEqual(5, orbit.Rows, "2 * 5001 values in rows of 2048");
+            Assert.AreEqual(1f / 5f, material.GetVector("_RefInfo").y);
+            Texel(orbit, 10000, out double re, out double im);
+            Assert.AreEqual(-1.0, re, "Z(4999) of the second orbit");
+
+            // An orbit of the reference point that ends, with an orbit of 0 that does not: more iterations need
+            // a longer orbit of 0.
+            s.panX = -1.9;
+            s.iterations = 300;
+            FractalShaderSetup.Apply(material, s);
+            Assert.AreEqual(4, orbit.Builds, "a new reference point");
+            Assert.AreEqual(301, orbit.Count);
+            Assert.Less(orbit.Last - orbit.Start, 100, "the orbit of 1.9 ends");
+            Assert.IsFalse(orbit.Escaped);
+            s.iterations = 400;
+            FractalShaderSetup.Apply(material, s);
+            Assert.AreEqual(5, orbit.Builds, "the orbit of 0 was too short");
+            Assert.AreEqual(401, orbit.Count);
+        }
+
+        [Test]
+        public void MandelbrotPlaneAndJuliaSet_DoNotUseTheOrbitOfTheOther() {
+            var orbit = new ReferenceOrbit();
+            try {
+                orbit.Prepare(null, null, 0.3, 0.2, 1e-12, 300, out double ox, out double oy);
+                Assert.AreEqual(1, orbit.Builds);
+                Assert.IsFalse(orbit.Julia);
+                Assert.IsTrue(orbit.Covers(DeepNumber.FromDouble(0.3), DeepNumber.FromDouble(0.2), 1e-12, 300));
+                Assert.IsFalse(orbit.Covers(DeepNumber.FromDouble(0.3), DeepNumber.FromDouble(0.2), 1e-12, 300, true, 0f, 0f), "a Julia view");
+
+                // The same centre, as a view of the Julia set of the seed (0.3, 0.2).
+                orbit.Prepare(null, null, 0.3, 0.2, 1e-12, 300, true, 0.3f, 0.2f, out ox, out oy);
+                Assert.AreEqual(2, orbit.Builds);
+                Assert.IsTrue(orbit.Julia);
+                Assert.AreEqual(0.0, ox);
+                Assert.IsTrue(orbit.Covers(DeepNumber.FromDouble(0.3), DeepNumber.FromDouble(0.2), 1e-12, 300, true, 0.3f, 0.2f));
+                Assert.IsFalse(orbit.Covers(DeepNumber.FromDouble(0.3), DeepNumber.FromDouble(0.2), 1e-12, 300, true, 0.3f, 0.25f), "another seed");
+                Assert.IsFalse(orbit.Covers(DeepNumber.FromDouble(0.3), DeepNumber.FromDouble(0.2), 1e-12, 300), "the Mandelbrot plane");
+                orbit.Prepare(null, null, 0.3, 0.2, 1e-12, 300, true, 0.3f, 0.2f, out ox, out oy);
+                Assert.AreEqual(2, orbit.Builds, "the same view");
+
+                orbit.Prepare(null, null, 0.3, 0.2, 1e-12, 300, out ox, out oy);
+                Assert.AreEqual(3, orbit.Builds, "the Mandelbrot plane again");
+                Assert.IsFalse(orbit.Julia);
+                Assert.AreEqual(0, orbit.Start);
+                Assert.AreEqual(orbit.Count - 1, orbit.Last);
+            } finally {
+                orbit.Release();
+            }
+        }
+
+        // The tiled export of a Julia view: one calculation of the two orbits for all the tiles.
+        [Test]
+        public void TiledExport_OfAJuliaView_HasOneOrbitForAllItsTiles() {
+            JuliaView(300);
+            var renderer = new GpuFractalTiles(s, 64, 64, 0f, 32);
+            renderer.FrameBudgetMs = 0f;
+            var rgb = new byte[ExportGeometry.RgbBytes(64, 64)];
+            IEnumerator steps = renderer.Render(rgb);
+            try {
+                Assert.IsTrue(steps.MoveNext(), "the export stops after its first tile");
+                Assert.IsTrue(FractalShaderSetup.UsesPerturbation(renderer.Settings), "perturbation path");
+                ReferenceOrbit orbit = renderer.Settings.Orbit;
+                Assert.IsNotNull(orbit, "orbit of the export");
+                Assert.IsTrue(orbit.Julia);
+                while (steps.MoveNext()) { }
+                Assert.IsNull(renderer.Error, renderer.Error);
+                Assert.AreEqual(1, orbit.Builds);
+                Assert.IsNull(renderer.Settings.Orbit, "the export destroys its orbit");
+            } finally {
+                renderer.Dispose();
+            }
         }
     }
 }

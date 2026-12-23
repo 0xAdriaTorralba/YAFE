@@ -33,6 +33,12 @@ namespace YAFE.Tests.UI.PlayMode {
         const string SeahorseY = "0.134608961675028166056737270233057809541187496";
         const string ManyIterationsLink = "v=1&t=gpu2d&mx=" + SeahorseX + "&my=" + SeahorseY + "&mz=1e-30&it=5000";
 
+        // The dust point of the bar of the Julia sets (docs/deep-zoom/DESIGN.md, section 15), for the seed
+        // (-0.8, 0.156). In a view of 1e-20 the pixels leave between iteration 718 and iteration 2774.
+        const string JuliaX = "-0.527503124528051084621402242574265630187838625";
+        const string JuliaY = "0.075912179483787049024250523609901044905564183";
+        const string JuliaLink = "v=1&t=gpu2d&w=j&cr=-0.8&ci=0.156&jx=" + JuliaX + "&jy=" + JuliaY + "&jz=1e-20&it=5000";
+
         [SetUp]
         public void SetUp() {
             YafePrefs.DeleteAll();
@@ -459,6 +465,97 @@ namespace YAFE.Tests.UI.PlayMode {
             yield return ApplyLink(controller, "v=1&t=gpu2d&mx=" + SeahorseX + "&my=" + SeahorseY + "&mz=1e-30&it=99999");
             Assert.AreEqual(10000, Get<int>(iterations, "Value"));
             Assert.AreEqual(10000, Get<int>(Get<object>(fractal, "Settings"), "iterations"));
+        }
+
+        // A deep view of a Julia set (docs/deep-zoom/DESIGN.md, section 15): the link opens the Julia view with all
+        // the digits of its centre, the page gives them back, and a new seed puts the view back to its start.
+        [UnityTest]
+        public IEnumerator DeepLink_OfAJuliaView_OpensTheViewWithAllItsDigits_AndThePageGivesThemBack() {
+            GpuTestGuard.RequireGraphicsDevice();
+            Component controller = null;
+            yield return OpenWithLink(JuliaLink, c => controller = c);
+            for (int i = 0; i < 5; i++) yield return null;
+            Assert.AreEqual("Gpu2D", ActivePage());
+            Component fractal = Find("JuliaGPU");
+            Component camera = fractal.GetComponent("CameraMovementController");
+            Assert.IsNotNull(camera, "camera of the Julia view");
+            if (Get<double>(fractal, "MinZoom") > 1e-20) Assert.Ignore("this device has no float textures: no perturbation path");
+
+            Assert.AreEqual(1e-20, (double)Call(camera, "GetZoom"), "the view is 1e-20 wide");
+            Assert.AreEqual(1e-32, Get<double>(camera, "MinZoomNow"));
+            Assert.IsTrue(CentreX(camera) == D(JuliaX), "the centre has the 45 digits of the link: " + CentreX(camera));
+            Assert.IsTrue(CentreY(camera) == D(JuliaY), "the centre has the 45 digits of the link: " + CentreY(camera));
+            Assert.IsNotNull(Get<DeepNumber>(camera, "OriginX"), "a deep view has an origin");
+            Assert.IsTrue(Get<bool>(fractal, "PerturbationActive"), "the perturbation path draws the view");
+            object settings = Get<object>(fractal, "Settings");
+            Assert.AreEqual(5000, Get<int>(settings, "iterations"));
+            Assert.AreEqual(-0.8f, Get<float>(settings, "seedX"));
+            Assert.AreEqual(0.156f, Get<float>(settings, "seedY"));
+            object orbit = Get<object>(settings, "Orbit");
+            Assert.IsNotNull(orbit, "the deep view has its reference orbits");
+            Assert.IsTrue(Get<bool>(orbit, "Julia"));
+
+            // The Mandelbrot view of the page is not a deep view.
+            Component mandelbrot = Find("MandelbrotGPU");
+            Assert.IsFalse(Get<bool>(mandelbrot, "PerturbationActive"));
+
+            // The link of the page: the same view, with the digits that a view of this size needs.
+            yield return WaitForHash(h => h.Contains("jz=1E-20"), 5f);
+            string hash = ViewLinkBridge.GetHash();
+            StringAssert.StartsWith("v=1&t=gpu2d", hash);
+            Assert.IsTrue(ViewLink.TryDecode(hash, out ViewLinkState state), hash);
+            Assert.AreEqual(1e-20, state.jz, hash);
+            Assert.IsNotNull(state.jxDeep, hash);
+            Assert.IsNotNull(state.jyDeep, hash);
+            Assert.LessOrEqual(Math.Abs(Diff(state.jxDeep, D(JuliaX))), 1e-27, hash);
+            Assert.LessOrEqual(Math.Abs(Diff(state.jyDeep, D(JuliaY))), 1e-27, hash);
+            Assert.IsNull(state.mxDeep, hash);
+            Assert.AreEqual(-0.8f, (float)state.cr.Value, hash);
+            Assert.AreEqual(0.156f, (float)state.ci.Value, hash);
+
+            // The picture of the page is a picture of the set, not one colour and not blocks.
+            Texture2D picture = Picture(fractal, 512, out int colours);
+            Save(picture, "page_julia_dust_1e-20.png");
+            Assert.Greater(colours, 40, "the deep Julia view looks empty");
+
+            // The page link opens the same view again (a pasted link, a bookmark).
+            Call(camera, "SetPosition", 0.0, 0.0);
+            Call(camera, "SetZoom", 2.0);
+            yield return null;
+            Assert.IsNull(Get<DeepNumber>(camera, "OriginX"), "the start view has no origin");
+            yield return WaitForHash(h => h.Contains("jz=2&"), 5f);
+            StringAssert.Contains("jx=0&jy=0&jz=2&", ViewLinkBridge.GetHash());
+            yield return ApplyLink(controller, hash);
+            Assert.AreEqual(1e-20, (double)Call(camera, "GetZoom"));
+            Assert.LessOrEqual(Math.Abs(Diff(CentreX(camera), D(JuliaX))), 1e-27);
+            Assert.LessOrEqual(Math.Abs(Diff(CentreY(camera), D(JuliaY))), 1e-27);
+            Assert.IsTrue(Get<bool>(fractal, "PerturbationActive"));
+            yield return WaitForHash(h => h == hash, 5f);
+            Assert.AreEqual(hash, ViewLinkBridge.GetHash(), "the link of a view that came from a link is the same text");
+
+            // The smallest view of the Julia view is 1e-32 wide.
+            Call(camera, "SetZoom", 1e-40);
+            yield return null;
+            yield return null;
+            Assert.AreEqual(1e-32, (double)Call(camera, "GetZoom"), 1e-44, "the camera stops at 1e-32");
+
+            // A new seed: the Julia view goes back to its start view, without an origin.
+            Call(Find("InterfaceControllerGPU"), "SelectJuliaSeed", 0.0, 1.0);
+            yield return null;
+            yield return null;
+            Assert.AreEqual(2.0, (double)Call(camera, "GetZoom"));
+            Assert.IsNull(Get<DeepNumber>(camera, "OriginX"));
+            Assert.IsNull(Get<DeepNumber>(camera, "OriginY"));
+            Assert.IsFalse(Get<bool>(fractal, "PerturbationActive"));
+            Assert.AreEqual(1f, Get<float>(Get<object>(fractal, "Settings"), "seedY"));
+
+            // A fractal that the perturbation path does not draw stops at 1e-13, also when a link asks for more.
+            yield return ApplyLink(controller, "v=1&t=gpu2d&fam=Burning%20Ship&cr=-0.8&ci=0.156&jx=" + JuliaX + "&jy=" + JuliaY + "&jz=1e-20");
+            for (int i = 0; i < 3; i++) yield return null;
+            Assert.AreEqual(1e-13, Get<double>(camera, "MinZoomNow"));
+            Assert.AreEqual(1e-13, (double)Call(camera, "GetZoom"), 1e-25);
+            Assert.IsFalse(Get<bool>(fractal, "PerturbationActive"));
+            Assert.IsTrue(Get<bool>(fractal, "DeepZoomActive"), "double-single draws it");
         }
 
         // The page owns the texture of the reference orbit and destroys it with the view.

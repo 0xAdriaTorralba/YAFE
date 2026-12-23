@@ -124,12 +124,23 @@ namespace YAFE.GPU {
         /// Smooth and orbit-trap colouring need a large escape radius to be accurate.
         public const float SmoothBailout = 32f;
 
-        /// Below this view size the perturbation path draws the Mandelbrot set (docs/deep-zoom/DESIGN.md,
-        /// section 7). Double-single shows large pixels below about 1e-11.
+        /// Below this view size the perturbation path draws the Mandelbrot set and its Julia sets
+        /// (docs/deep-zoom/DESIGN.md, sections 7 and 15). Double-single shows large pixels below about 1e-11.
         public const double PerturbationThreshold = 1e-9;
 
         /// The view centre must be inside this range for the perturbation path (the numbers hold |v| < 2^32).
+        /// The seed of a Julia set has the same limit.
         const double PerturbationMaxCentre = 1e9;
+
+        /// Each part of the centre of a Julia view must be below this for the perturbation path. The loop needs
+        /// the second value of the orbit of the reference point, and an orbit that starts with a part of 256
+        /// or more (DeepOrbit.EndRadius) has only its first value. The reference point can be 2 view sizes
+        /// from the centre.
+        public const double PerturbationMaxJuliaCentre = 128.0;
+
+        /// Unit U of the deltas of a Julia view, for all view sizes: 2^-83, the unit of the Mandelbrot plane at
+        /// its smallest view (docs/deep-zoom/DESIGN.md, section 15).
+        public static readonly double JuliaPerturbationUnit = PowerOfTwo(-83);
 
         /// The smallest view size of a view that the perturbation path draws (docs/deep-zoom/DESIGN.md, section 5),
         /// and of every other view (the limit of double-single).
@@ -170,20 +181,24 @@ namespace YAFE.GPU {
             }
         }
 
-        /// True when the perturbation path draws this view: the Mandelbrot set (family Polynomial, degree 2,
-        /// escape algorithm, parameter plane) at a view size below PerturbationThreshold, with deep zoom not Off.
-        /// UsesDeepZoom is also true for such a view (a deep path is active).
+        /// True when the perturbation path draws this view: the Mandelbrot set or one of its Julia sets (family
+        /// Polynomial, degree 2, escape algorithm) at a view size below PerturbationThreshold, with deep zoom
+        /// not Off. UsesDeepZoom is also true for such a view (a deep path is active).
         public static bool UsesPerturbation(Fractal2DSettings s) {
             double size = Math.Abs(s.zoom);
             if (!(size < PerturbationThreshold) || size == 0.0) return false;
             if (!(Math.Abs(s.panX) < PerturbationMaxCentre) || !(Math.Abs(s.panY) < PerturbationMaxCentre)) return false;
+            if (s.julia) {
+                if (!(Math.Abs(s.seedX) < PerturbationMaxCentre) || !(Math.Abs(s.seedY) < PerturbationMaxCentre)) return false;
+                if (!(Math.Abs(s.CentreX) < PerturbationMaxJuliaCentre) || !(Math.Abs(s.CentreY) < PerturbationMaxJuliaCentre)) return false;
+            }
             return PerturbationAvailable(s);
         }
 
         /// True when the perturbation path draws this fractal at a small view size: all the conditions of
-        /// UsesPerturbation but the size and the centre of the view.
+        /// UsesPerturbation but the size and the centre of the view (and the seed of a Julia set).
         public static bool PerturbationAvailable(Fractal2DSettings s) {
-            if (s.deepZoom == DeepZoomMode.Off || s.julia) return false;
+            if (s.deepZoom == DeepZoomMode.Off) return false;
             var fam = FractalCatalog.FindFamily(s.family);
             if (fam.Formula != Formula2D.Polynomial || UsesHenriksen(s) || EffectiveDegree(s) != 2) return false;
             return PerturbationSupported;
@@ -328,12 +343,21 @@ namespace YAFE.GPU {
             if (UsesPerturbation(s)) ApplyPerturbation(m, s, -s.panX, -s.panY, s.zoom, s.zoom * s.aspect);
         }
 
-        /// Unit U of the deltas of the perturbation path for a view of this size: 2^(floor(log2(size)) + 24),
-        /// not below 2^-100 (docs/deep-zoom/DESIGN.md, section 5). An exact power of two.
+        /// Unit U of the deltas of the perturbation path for a view of the Mandelbrot plane of this size:
+        /// 2^(floor(log2(size)) + 24), not below 2^-100 (docs/deep-zoom/DESIGN.md, section 5). An exact power of two.
         public static double PerturbationUnit(double size) {
             long bits = BitConverter.DoubleToInt64Bits(Math.Abs(size));
             int exponent = (int)((bits >> 52) & 0x7FF) - 1023;      // floor(log2(size)) of a normal double
-            exponent = Math.Max(-100, Math.Min(0, exponent + 24));
+            return PowerOfTwo(Math.Max(-100, Math.Min(0, exponent + 24)));
+        }
+
+        /// Unit U of the deltas for a view of these settings: that of the Mandelbrot plane, or JuliaPerturbationUnit.
+        public static double PerturbationUnit(Fractal2DSettings s) {
+            return s.julia ? JuliaPerturbationUnit : PerturbationUnit(Math.Abs(s.zoom));
+        }
+
+        // 2^exponent as a double (a normal one: exponent from -1022 to 1023).
+        static double PowerOfTwo(int exponent) {
             return BitConverter.Int64BitsToDouble((long)(exponent + 1023) << 52);
         }
 
@@ -350,11 +374,13 @@ namespace YAFE.GPU {
             double size = Math.Abs(s.zoom);
             int iterations = Mathf.Max(1, s.iterations);
             if (s.orbit == null) s.orbit = new ReferenceOrbit();
-            s.orbit.Prepare(s.originX, s.originY, centreX, centreY, size, iterations, out double offsetX, out double offsetY);
+            s.orbit.Prepare(s.originX, s.originY, centreX, centreY, size, iterations, s.julia, s.seedX, s.seedY,
+                            out double offsetX, out double offsetY);
 
-            double unit = PerturbationUnit(size);
+            double unit = PerturbationUnit(s);
             m.SetTexture("_RefTex", s.orbit.Texture);
             m.SetVector("_RefInfo", new Vector4(1f / ReferenceOrbit.RowWidth, 1f / s.orbit.Rows, s.orbit.Count, 0f));
+            m.SetVector("_RefStart", new Vector4(s.orbit.Start, s.orbit.Last, 0f, 0f));
             bool grid = pixelsX > 0 && pixelsY > 0;
             double stepX = grid ? extentX / unit / pixelsX : 0.0, stepY = grid ? extentY / unit / pixelsY : 0.0;
             offsetX /= unit;

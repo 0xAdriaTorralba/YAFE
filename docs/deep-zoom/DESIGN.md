@@ -792,8 +792,11 @@ The smallest width of the Julia view is 1e-32 when the settings allow the path, 
 - A link writes `jx` and `jy` of a deep Julia view of the GPU page with the rules of `mx` and `my` (section
   8), and the decoder reads them with all their digits by the same rule: only when the text has more than 17
   significant digits. `cr` and `ci` do not change. The smallest `jz` of the GPU page is 1e-32.
-- A link of before has 17 significant digits at most in `jx` and `jy` and a `jz` of 1e-13 or more: it decodes
-  to the same values as before.
+- A link of before has 17 significant digits at most in `jx` and `jy` and a `jz` of 1e-13 or more. With a
+  `jz` of 4e-13 or more it decodes to the same values as before. One difference, found when the code was
+  written: the decoder made a `jz` below 4e-13 (the limit of the CPU page) into 4e-13, also for the GPU page,
+  whose Julia view went to 1e-13. A link of the GPU page with a `jz` from 1e-13 to 4e-13 now opens the view
+  that it was made from. `mz` had the same rule until the deep zoom of the Mandelbrot set.
 - Bookmarks store the link text, so they keep the digits.
 - A new seed puts the Julia view back to its start view, as before.
 

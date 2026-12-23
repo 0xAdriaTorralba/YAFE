@@ -267,7 +267,7 @@ namespace YAFE.UI {
             var camJ = j.GetComponent<CameraMovementController>();
             if (s.cr.HasValue && s.ci.HasValue) controller.SelectJuliaSeed(s.cr.Value, s.ci.Value); // resets the Julia view
             SetGpuWindow(camM, s.mx, s.my, s.mz, s.mxDeep, s.myDeep);
-            SetGpuWindow(camJ, s.jx, s.jy, s.jz, null, null);
+            SetGpuWindow(camJ, s.jx, s.jy, s.jz, s.jxDeep, s.jyDeep);
         }
 
         // The GPU shader subtracts the camera position: the view centre is -position.
@@ -374,7 +374,13 @@ namespace YAFE.UI {
                     s.myDeep = camM.GetCentreY();
                 }
             }
-            if (camJ != null) { s.jx = -camJ.GetPositionX(); s.jy = -camJ.GetPositionY(); s.jz = camJ.GetZoom(); }
+            if (camJ != null) {
+                s.jx = -camJ.GetPositionX(); s.jy = -camJ.GetPositionY(); s.jz = camJ.GetZoom();
+                if (!ReferenceEquals(camJ.OriginX, null) || !ReferenceEquals(camJ.OriginY, null)) {
+                    s.jxDeep = camJ.GetCentreX();
+                    s.jyDeep = camJ.GetCentreY();
+                }
+            }
             if (j != null) { var seed = j.GetSeed(); s.cr = seed.x; s.ci = seed.y; }
         }
 
