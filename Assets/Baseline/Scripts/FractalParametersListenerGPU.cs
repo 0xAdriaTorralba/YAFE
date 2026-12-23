@@ -131,8 +131,11 @@ public class FractalParametersListenerGPU : ParametersListener2D
         if (Input.GetKeyDown(KeyCode.Z)){
             DeepZoomMode mode = fractalMandelbrot.CycleDeepZoomMode();
             fractalJulia.SetDeepZoomMode(mode);
-            Log(Loc.T(fractalMandelbrot.PerturbationActive ? "Deep zoom: {0} (perturbation in use)"
-                : fractalMandelbrot.DeepZoomActive ? "Deep zoom: {0} (double precision in use)" : "Deep zoom: {0} (not in use now)", Loc.T(mode.ToString())));
+            // The text is for the two views: the Julia view can be the deep one.
+            bool perturbation = fractalMandelbrot.PerturbationActive || fractalJulia.PerturbationActive;
+            bool deep = fractalMandelbrot.DeepZoomActive || fractalJulia.DeepZoomActive;
+            Log(Loc.T(perturbation ? "Deep zoom: {0} (perturbation in use)"
+                : deep ? "Deep zoom: {0} (double precision in use)" : "Deep zoom: {0} (not in use now)", Loc.T(mode.ToString())));
         }
         if (Input.GetKeyDown(KeyCode.LeftBracket) || Input.GetKeyDown(KeyCode.RightBracket)){
             float delta = Input.GetKeyDown(KeyCode.LeftBracket) ? -0.05f : 0.05f;

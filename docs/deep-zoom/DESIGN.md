@@ -143,6 +143,8 @@ and the delta loses its digits. The shader finds that condition and corrects it 
 - Step 2, only if step 1 is clean: Julia sets of the same family. They need two reference orbits (the orbit of the
   view centre, and the orbit of 0 for rebasing). Burning Ship, Tricorn, Celtic, higher degrees, Phoenix and
   Newton are not part of this work.
+- Step 2 was done later (local issue 46): section 15. Since then the conditions above hold for the Julia
+  plane too, with two more conditions for the seed and the view centre.
 
 ## 8. View state, links and bookmarks
 
@@ -185,6 +187,8 @@ and the delta loses its digits. The shader finds that condition and corrects it 
 - The CPU page is not changed. The Julia view and the fractals without the perturbation path have the same
   camera code, so their camera also keeps an origin below a width of 1e-9. They draw the centre rounded to a
   `double`, their link has that `double`, and their smallest view is the one of before (1e-13).
+  Since section 15 the Julia view of the Mandelbrot family has the perturbation path, the digits in its link
+  and the smallest view of 1e-32.
 - The iteration limit of the page is in section 13.
 - Tests: `GestureMathOriginTests`, `ViewLinkDeepTests` (EditMode), and `DeepViewPlayModeTests`, which opens
   a link with 45 digits at 1e-30 on the page, reads the link of the page, moves the view with the gesture
@@ -317,7 +321,8 @@ so a later change cannot break it without a failed test.
 2. Reference orbit, shader path, export tiles, the reference program and the 22 images.
 3. Camera origin, gestures, links, bookmarks, zoom limit.
 4. Iteration limit of the GPU page (section 13).
-5. Julia sets: not done. The condition was "if it is clean", and it is not a small addition:
+5. Julia sets: not done in these pull requests; done later as local issue 46 (section 15). The condition was
+   "if it is clean", and it is not a small addition:
    - The rebase of section 6 puts a pixel on the start of the reference orbit. For the Mandelbrot set that
      start is the critical point 0, so a pixel that comes near 0 gets its full precision back. The reference
      orbit of a Julia view starts at the view centre. A pixel that comes near 0 then needs a second reference
