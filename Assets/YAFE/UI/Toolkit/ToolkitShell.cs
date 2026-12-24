@@ -94,6 +94,7 @@ namespace YAFE.UI.Toolkit {
         }
 
         void OnDestroy() {
+            YAFE.Platform.ScreenSleep.Keep(false);
             if (ReferenceEquals(BookmarkController.ShellSurface, library)) BookmarkController.ShellSurface = null;
             if (ReferenceEquals(PaletteRuntime.ShellEditor, paletteHook)) PaletteRuntime.ShellEditor = null;
             if (PaletteRuntime.Previewing) PaletteRuntime.PreviewOff();
@@ -223,6 +224,7 @@ namespace YAFE.UI.Toolkit {
                 SyncButtons();
                 UpdateLibrary();
                 if (Panel == ShellPanel.Export) SyncExport();
+                UpdateSleep();
             }
             SyncPalette();
             WatchExport();
@@ -231,6 +233,23 @@ namespace YAFE.UI.Toolkit {
             UpdateViews(layout, rc);
             UpdateFocus();
             UpdateVoice();
+        }
+
+        // Tests: the focus of the app (null = the real one).
+        public static bool? SimulatedFocus { get; set; }
+
+        // The screen stays on while a video is written, and in front while the colours move.
+        void UpdateSleep() {
+            YAFE.Platform.ScreenSleep.Keep(YAFE.Platform.ScreenSleep.Wanted(
+                SimulatedFocus ?? Application.isFocused, ColoursMove(), YAFE.Export.VideoExport.Running));
+        }
+
+        // Colour cycling is the only animation.
+        bool ColoursMove() {
+            if (Page != YafePage.Gpu2D) return false;
+            foreach (var f in ResponsiveLayout.Instance.GetPage(YafePage.Gpu2D).GetComponentsInChildren<FractalGPU>(false))
+                if (YAFE.GPU.FractalShaderSetup.ColoursMove(f.Settings)) return true;
+            return false;
         }
 
         // The app opens on the 2D GPU page (decision 4 of G1). On the first open it shows the Seahorse view and the
