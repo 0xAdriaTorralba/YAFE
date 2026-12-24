@@ -244,14 +244,11 @@ namespace YAFE.UI.Toolkit {
                 SimulatedFocus ?? Application.isFocused, ColoursMove(), YAFE.Export.VideoExport.Running));
         }
 
-        // Colour cycling is the only animation. The old colormaps do not move with it; the inside by palette does.
+        // Colour cycling is the only animation.
         bool ColoursMove() {
             if (Page != YafePage.Gpu2D) return false;
-            foreach (var f in ResponsiveLayout.Instance.GetPage(YafePage.Gpu2D).GetComponentsInChildren<FractalGPU>(false)) {
-                var s = f.Settings;
-                if (s.cycleSpeed != 0f && (s.inside == YAFE.GPU.InsideMode.Orbit
-                    || !YAFE.GPU.FractalCatalog.FindColorMode(s.colorMode).IsLegacy)) return true;
-            }
+            foreach (var f in ResponsiveLayout.Instance.GetPage(YafePage.Gpu2D).GetComponentsInChildren<FractalGPU>(false))
+                if (YAFE.GPU.FractalShaderSetup.ColoursMove(f.Settings)) return true;
             return false;
         }
 

@@ -225,6 +225,13 @@ namespace YAFE.GPU {
             return mode.Kind;
         }
 
+        /// The palette cycling changes the picture. The old colormaps do not use the palette (yafe_shade), but the
+        /// Newton shader gives them its cosine palette, which moves.
+        public static bool ColoursMove(Fractal2DSettings s) {
+            return s.cycleSpeed != 0f && (!FractalCatalog.FindColorMode(s.colorMode).IsLegacy
+                || FractalCatalog.FindFamily(s.family).Formula == Formula2D.Newton);
+        }
+
         /// Imaginary part of the drawn c (or z) for a view-space y. Burning Ship is drawn flipped.
         public static double ImaginaryFromView(Fractal2DSettings s, double viewY) {
             return FractalCatalog.FindFamily(s.family).FlipsImaginaryAxis && !UsesHenriksen(s) ? -viewY : viewY;

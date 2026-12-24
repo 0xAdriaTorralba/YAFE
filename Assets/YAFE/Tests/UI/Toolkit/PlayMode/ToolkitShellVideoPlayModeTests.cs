@@ -54,7 +54,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 yield return Seconds(0.5f);
                 Assert.IsFalse(ScreenKept(), "the colours stand still");
 
-                Command(shell, "video julia 5 720");
+                Command(shell, "video julia 20 720");
                 yield return Seconds(0.5f);
                 Assert.IsTrue((bool)GetStatic(VideoType(), "Running"), "the video runs");
                 Assert.IsTrue(ScreenKept(), "a video");
@@ -67,6 +67,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 yield return Seconds(0.5f);
                 Assert.IsFalse(ScreenKept(), "after the video");
             } finally {
+                VideoType().GetMethod("Cancel").Invoke(null, null);   // a failed check leaves no video running
                 if (views != null) cycle(0f);
                 SetStatic(ShellType(), "SimulatedFocus", null);
                 SetStatic(ShellType(), "VideoFolder", null);

@@ -20,7 +20,7 @@ namespace YAFE.Platform {
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Begin() { Apply(false); }
 
-        // Only these two values: on macOS a number of seconds does not end a hold that is already there.
+        // Unity supports only these two values.
         static void Apply(bool on) {
             KeepsOn = on;
             Screen.sleepTimeout = on ? SleepTimeout.NeverSleep : SleepTimeout.SystemSetting;
