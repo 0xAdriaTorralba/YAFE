@@ -7,7 +7,9 @@ namespace YAFE.UI {
     // Remembers the last tab, colormap and iteration count (PlayerPrefs) and restores them at start.
     // The multi-thread choice is stored by InterfaceController, the panel state by ResponsiveLayout.
     // The tab and the options that a shared link sets are not saved: they are not a choice of the user. A change that the
-    // user makes after the link is saved as always, one option at a time.
+    // user makes after the link is saved as always, one option at a time. A bookmark or a place of the gallery that the
+    // user opens is a choice of the user: ViewLinkController saves its page, colormap and iterations also when the page
+    // shows them already (RememberPage, RememberColormap, RememberIterations).
     public class RememberSettings : MonoBehaviour {
 
         public const string PrefTab = "yafe.tab";
@@ -41,7 +43,8 @@ namespace YAFE.UI {
             var page = layout.ActivePage;
             if (page != lastSaved) {
                 lastSaved = page;
-                if (!ViewLinkController.IsLinkTab(page)) {
+                // RememberPage saves the page of an opened bookmark before the page change shows here: one save is enough.
+                if (!ViewLinkController.IsLinkTab(page) && PlayerPrefs.GetInt(PrefTab, 0) != (int)page) {
                     PlayerPrefs.SetInt(PrefTab, (int)page);
                     SaveNow();
                 }
@@ -112,6 +115,25 @@ namespace YAFE.UI {
             string key = Key(page, "colormap.name");
             if (PlayerPrefs.GetString(key, "") == colormapName) return;
             PlayerPrefs.SetString(key, colormapName);
+            PlayerPrefs.Save();
+        }
+
+        /// Saves the iteration count as the choice of the user for the page, as RememberColormap does for the
+        /// colormap: the page shows the count already (a link set it), and the user opens a bookmark or a place of the
+        /// gallery that has it. That gives no change event. Only for an action of the user.
+        public static void RememberIterations(YafePage page, int iterations) {
+            string key = Key(page, "iterations");
+            if (PlayerPrefs.HasKey(key) && PlayerPrefs.GetFloat(key) == iterations) return;
+            PlayerPrefs.SetFloat(key, iterations);
+            PlayerPrefs.Save();
+        }
+
+        /// Saves the page as the page of the next start: a link shows the page already, and the user opens a bookmark
+        /// or a place of the gallery of that page. That gives no page change. Only for an action of the user.
+        public static void RememberPage(YafePage page) {
+            int tab = (int)page;
+            if (tab < 1 || tab > 3 || PlayerPrefs.GetInt(PrefTab, 0) == tab) return;
+            PlayerPrefs.SetInt(PrefTab, tab);
             PlayerPrefs.Save();
         }
 
