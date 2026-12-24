@@ -663,7 +663,6 @@ namespace YAFE.Compute.Tests {
             }
         }
 
-        // The row of a built-in colormap in the library that the page uses.
         // Local issue 57, point 3. A bookmark or a place of the gallery is a choice of the user: when its colormap is
         // not the one on the page, the change event makes it the setting. With the colormap of a link on the page, a
         // bookmark or a place with that same colormap gives no change event.
@@ -710,6 +709,7 @@ namespace YAFE.Compute.Tests {
             return controller != null ? (int)Get(controller, "AppliedCount") : -1;
         }
 
+        // The row of a built-in colormap in the library that the page uses.
         static UnityEngine.UIElements.VisualElement LibraryRowInUse() {
             var root = (UnityEngine.UIElements.VisualElement)Get(Shell(), "root");
             UnityEngine.UIElements.VisualElement found = null;

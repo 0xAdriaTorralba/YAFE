@@ -346,11 +346,21 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
         public IEnumerator TheViewOfThePipIsDrawnInFrontOfTheMainView() {
             Component shell = null;
             yield return OpenShell(s => shell = s);
-            yield return Resize(shell, 393f, 852f, true);
             var layout = AppType("YAFE.UI.ResponsiveLayout").GetProperty("Instance").GetValue(null);
             Assert.IsNotNull(layout, "no ResponsiveLayout");
             var pages = new[] { (RectTransform)Get(layout, "gpuPage"), (RectTransform)Get(layout, "cpuPage") };
+            // The places of the other children in the scene: on a regular screen the views do not overlap, so
+            // nothing has changed the order yet.
             var others = new Dictionary<Transform, string>();
+            foreach (var page in pages) {
+                var m = page.Find("Fractal Mandelbrot");
+                var j = page.Find("Fractal Julia");
+                Assert.IsNotNull(m, page.name + " has no Mandelbrot view");
+                Assert.IsNotNull(j, page.name + " has no Julia view");
+                Assert.Less(m.GetSiblingIndex(), j.GetSiblingIndex(), page.name + ": the order of the scene");
+                others[page] = OtherChildren(page, m, j);
+            }
+            yield return Resize(shell, 393f, 852f, true);
             foreach (string main in new[] { "Julia", "Mandelbrot", "Julia" }) {
                 Command(shell, "mode " + main);
                 yield return Frames(4);
@@ -372,10 +382,8 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                     Assert.Greater(WorldWidth(large), 3f * WorldWidth(small), where + "the main view is the large one");
                     Assert.Greater(small.GetSiblingIndex(), large.GetSiblingIndex(),
                         where + "the view of the PiP is drawn after the main view");
-                    // The other children of the page keep their places through each change.
-                    string now = OtherChildren(page, m, j);
-                    if (!others.ContainsKey(page)) others[page] = now;
-                    Assert.AreEqual(others[page], now, where + "the other children of the page keep their places");
+                    // The other children of the page keep the places that they have in the scene.
+                    Assert.AreEqual(others[page], OtherChildren(page, m, j), where + "the other children of the page keep their places");
                 }
             }
         }
