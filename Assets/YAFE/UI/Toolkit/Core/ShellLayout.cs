@@ -133,6 +133,14 @@ namespace YAFE.UI.Toolkit {
             return new Rect(visible.xMin - crop.xMin * w, visible.yMin - crop.yMin * h, w, h);
         }
 
+        // True when the view of 'cell' must be drawn in front of the view of 'other': the two cells overlap and
+        // 'cell' is the smaller one (the view under the PiP frame, over the view that covers the stage). False for
+        // cells side by side and for an empty cell.
+        public static bool InFront(Rect cell, Rect other) {
+            if (cell.width < 1f || cell.height < 1f || other.width < 1f || other.height < 1f) return false;
+            return cell.Overlaps(other) && cell.width * cell.height < other.width * other.height;
+        }
+
         // The largest square inside a cell, centred.
         public static Rect ContainSquare(Rect cell) {
             float s = Mathf.Min(cell.width, cell.height);

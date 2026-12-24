@@ -339,6 +339,62 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             Assert.IsTrue((bool)Get(shell, "JuliaShown"), "the link's Julia view is kept for the hash");
         }
 
+        // Local issue 58. On a phone the other view sits under the PiP frame, in front of the main view. The canvas
+        // draws the children of a page in their order, so the view of the PiP must come after the view that covers
+        // the screen. That holds for the Julia view as the main view too, and after each change of the main view.
+        [UnityTest]
+        public IEnumerator TheViewOfThePipIsDrawnInFrontOfTheMainView() {
+            Component shell = null;
+            yield return OpenShell(s => shell = s);
+            yield return Resize(shell, 393f, 852f, true);
+            var layout = AppType("YAFE.UI.ResponsiveLayout").GetProperty("Instance").GetValue(null);
+            Assert.IsNotNull(layout, "no ResponsiveLayout");
+            var pages = new[] { (RectTransform)Get(layout, "gpuPage"), (RectTransform)Get(layout, "cpuPage") };
+            var others = new Dictionary<Transform, string>();
+            foreach (string main in new[] { "Julia", "Mandelbrot", "Julia" }) {
+                Command(shell, "mode " + main);
+                yield return Frames(4);
+                Assert.AreEqual(main, Get(shell, "Mode").ToString());
+                Rect pip = Bounds(shell, "Tk PiP");
+                Assert.Greater(pip.width, 40f, "the PiP frame is on the screen");
+                foreach (var page in pages) {
+                    var m = page.Find("Fractal Mandelbrot") as RectTransform;
+                    var j = page.Find("Fractal Julia") as RectTransform;
+                    Assert.IsNotNull(m, page.name + " has no Mandelbrot view");
+                    Assert.IsNotNull(j, page.name + " has no Julia view");
+                    var small = main == "Julia" ? m : j;
+                    var large = main == "Julia" ? j : m;
+                    string where = page.name + ", main view " + main + ": ";
+                    Assert.AreSame(m.parent, j.parent, where + "the two views are children of the same element");
+                    Assert.IsNull(m.GetComponent<Canvas>(), where + "the Mandelbrot view has no canvas of its own");
+                    Assert.IsNull(j.GetComponent<Canvas>(), where + "the Julia view has no canvas of its own");
+                    Assert.Greater(small.localScale.x, 0f, where + "the view of the PiP is shown");
+                    Assert.Greater(WorldWidth(large), 3f * WorldWidth(small), where + "the main view is the large one");
+                    Assert.Greater(small.GetSiblingIndex(), large.GetSiblingIndex(),
+                        where + "the view of the PiP is drawn after the main view");
+                    // The other children of the page keep their places through each change.
+                    string now = OtherChildren(page, m, j);
+                    if (!others.ContainsKey(page)) others[page] = now;
+                    Assert.AreEqual(others[page], now, where + "the other children of the page keep their places");
+                }
+            }
+        }
+
+        static string OtherChildren(Transform page, Transform a, Transform b) {
+            var names = new List<string>();
+            for (int i = 0; i < page.childCount; i++) {
+                var c = page.GetChild(i);
+                if (c != a && c != b) names.Add(i + " " + c.name);
+            }
+            return string.Join(", ", names);
+        }
+
+        static float WorldWidth(RectTransform rt) {
+            var c = new Vector3[4];
+            rt.GetWorldCorners(c);
+            return Vector3.Distance(c[0], c[3]);
+        }
+
         static bool IsShownLabel(Label l) {
             return l.resolvedStyle.display == DisplayStyle.Flex && l.worldBound.width > 0f;
         }
