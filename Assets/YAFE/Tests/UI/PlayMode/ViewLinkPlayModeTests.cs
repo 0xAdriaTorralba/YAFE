@@ -283,6 +283,25 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "the link does not change the saved page");
         }
 
+        // Local issue 59. A link changes only what it names (ViewLinkState: a field that the link does not have keeps
+        // its value). So a link without a colormap keeps the colormap of the page, also when an earlier link selected
+        // it. A link that the app writes for a 2D page names the colormap of the page.
+        [UnityTest]
+        public IEnumerator ALinkWithoutAColormapKeepsTheColormapOfThePage() {
+            string mine = Colormaps.Names[0], linked = Colormaps.Names[2];
+            PlayerPrefs.SetString("yafe.cpu2d.colormap.name", mine);
+            PlayerPrefs.Save();
+            Component controller = null;
+            yield return OpenWithLink("v=1&t=cpu2d&cm=" + Uri.EscapeDataString(linked), c => controller = c);
+            var fp = Get<object>(Find("MandelbrotCPU"), "fp");
+            Assert.AreEqual(linked, Get<string>(fp, "colorMap"), "the colormap of the first link");
+            yield return Applied(controller, () => Call(controller, "OnHashChanged", "v=1&t=cpu2d&mx=-0.5&my=0&mz=1.5"), "the link");
+            Assert.AreEqual(1.5, Get<double>(Get<object>(Find("MandelbrotCPU"), "rp"), "xmax"), 1e-12, "the view of the second link");
+            Assert.AreEqual(linked, Get<string>(fp, "colorMap"), "a link without a colormap keeps the colormap of the page");
+            Assert.AreEqual(mine, PlayerPrefs.GetString("yafe.cpu2d.colormap.name"), "the setting of the user does not change");
+            StringAssert.Contains("cm=" + Uri.EscapeDataString(linked), ViewLinkBridge.GetHash(), "the link that the app writes names the colormap");
+        }
+
         // Audit YF-2: a link must not put text with a format in a message of the app.
         [UnityTest]
         public IEnumerator TheNameInALinkHasNoFormatInTheMessage() {

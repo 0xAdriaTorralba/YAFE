@@ -64,8 +64,10 @@ The shell per size class, the inspector from the option descriptors, immersive m
   3D type grid with app renders (`Resources/YafeToolkit/Types/`), steppers (Degree, Power), segmented Inside and Fog,
   colour cycling with play / pause, and an Edit palettes row. A Save palette button is under the swatch strip while the
   page shows the palette of a link: that palette is temporary until the user saves it. A bookmark or a gallery place
-  that the user opens is a choice of the user: its colormap becomes the setting, also when the page shows that
-  colormap already from a link (local issue 57).
+  that the user opens is a choice of the user: its page, its colormap and its iterations become the settings, also
+  when the page shows them already from a link (local issues 57 and 60). A link changes only what it names: a link
+  without a colormap keeps the colormap of the page, also the colormap of an earlier link (local issue 59). Each
+  link that the app writes for a 2D page names the colormap of the page.
 - The CPU orbit image rows (Exposure, Gamma, Stop accumulation) are in the View tab under ORBIT IMAGE; the read-out
   shows "Buddhabrot · 45.8 M samples".
 - Slider values are editable fields: type a value and press Return; Esc reverts.
