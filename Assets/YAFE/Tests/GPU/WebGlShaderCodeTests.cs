@@ -1,0 +1,203 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEditor.Rendering;
+using UnityEngine;
+
+namespace YAFE.GPU.Tests {
+
+    /// The GLSL that Unity generates for WebGL from the shaders of the project (local issue 55).
+    ///
+    /// The generator keeps a truth value of the HLSL code in a float variable when the value lives across a loop:
+    /// the variable gets the bits 0xFFFFFFFF for true. As a float that is a NaN, and a graphics backend can change the
+    /// bits of a NaN. Measured: the Metal backend of Chromium and of WebKit keeps 0x7FC00000 (SwiftShader keeps all
+    /// the bits). A bit AND or OR of a value with such a variable, or its bit NOT, is then wrong. The legacy colormaps
+    /// had an AND of the colour with it, and the web drew them with only the exponent and the first bit of each
+    /// channel ("Colormap 1 (Sin)": 8 colours and black).
+    ///
+    /// The uses that are right for each NaN are a comparison of the bits with zero, and an AND with a constant whose
+    /// bits are all in 0x7FC00000, the bits that the Metal backend keeps: 1.0, 0.5, 2.0 (`escaped ? 1.0 : 0.0` is an AND
+    /// with the bits of 1.0). An AND with another constant is wrong there: 0.6 gives 0.5, and -1.0 gives 1.0. An XOR is
+    /// not a use of a truth value (the double-single arithmetic has an XOR with the bits of _DSOne, which are those
+    /// of zero while the page runs).
+    ///
+    /// The limits of the check. It reads one line at a time: it does not see a truth value that the code copies to
+    /// an integer variable before the operation, and it does not see a comparison of the bits with a value that is
+    /// not zero. It calls an AND or OR of two truth values wrong, also when the code only compares the result with
+    /// zero, which is right for each NaN.
+    public class WebGlShaderCodeTests {
+
+        // The bits of a float variable: floatBitsToUint(v) or floatBitsToInt(v), with the casts around it.
+        const string Cast = @"(?:(?:u?int|[ui]vec[234])\()*";
+        const string FloatBits = Cast + @"floatBitsTo(?:Uint|Int)\([A-Za-z_][A-Za-z_0-9]*(?:\.[xyzw]+)?\)\)*";
+        // An integer constant, with the casts around it.
+        const string Constant = Cast + @"(?<constant>0[xX][0-9A-Fa-f]+|[0-9]+)[uU]?\)*";
+
+        static readonly Regex[] Hazards = {
+            new Regex(FloatBits + @"\s*[&|]\s*" + FloatBits),     // AND or OR of the bits of two float variables
+            new Regex(@"(?:~\s*|\bop_not\(\s*)" + FloatBits),      // NOT of the bits of a float variable
+        };
+
+        // AND of the bits of a float variable with a constant.
+        static readonly Regex[] AndWithConstant = {
+            new Regex(FloatBits + @"\s*&\s*" + Constant),
+            new Regex(Constant + @"\s*&\s*" + FloatBits),
+        };
+
+        /// The bits of a NaN that the Metal backend of the browsers keeps (measured in Chromium and in WebKit).
+        public const uint BitsThatStay = 0x7FC00000u;
+
+        /// The lines of the GLSL text with a bit operation that needs the exact bits of a float variable.
+        public static List<string> HazardLines(string glsl) {
+            var found = new List<string>();
+            foreach (string line in glsl.Split('\n')) {
+                if (IsHazard(line)) found.Add(line.Trim());
+            }
+            return found;
+        }
+
+        static bool IsHazard(string line) {
+            foreach (Regex hazard in Hazards) {
+                if (hazard.IsMatch(line)) return true;
+            }
+            foreach (Regex and in AndWithConstant) {
+                foreach (Match match in and.Matches(line)) {
+                    string text = match.Groups["constant"].Value;
+                    bool hex = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+                    // A constant that does not fit in 32 bits is not one that the generator writes: it counts as wrong.
+                    if (!ulong.TryParse(hex ? text.Substring(2) : text, hex ? System.Globalization.NumberStyles.HexNumber : System.Globalization.NumberStyles.None,
+                                        System.Globalization.CultureInfo.InvariantCulture, out ulong constant)) return true;
+                    if (constant > uint.MaxValue || ((uint)constant & ~BitsThatStay) != 0u) return true;
+                }
+            }
+            return false;
+        }
+
+        [Test]
+        public void TheCheck_FindsTheLineOfIssue55_AndNotTheRightUses() {
+            // The legacy colour of the web of December 2026 (the GLSL that the page gave to WebGL).
+            const string issue55 = "        u_xlat0.xyz = uintBitsToFloat(uvec3(uint(floatBitsToUint(u_xlat0.x)) & uint(floatBitsToUint(u_xlat1.x)), "
+                + "uint(floatBitsToUint(u_xlat0.y)) & uint(floatBitsToUint(u_xlat1.x)), uint(floatBitsToUint(u_xlat0.z)) & uint(floatBitsToUint(u_xlat1.x))));";
+            Assert.AreEqual(1, HazardLines(issue55).Count, "the AND of the colour with the truth value");
+            Assert.AreEqual(1, HazardLines("u_xlat3.x = uintBitsToFloat(uint(floatBitsToUint(u_xlat3.x)) & ~uint(floatBitsToUint(u_xlat1.w)));").Count, "NOT");
+            Assert.AreEqual(1, HazardLines("u_xlat3.x = uintBitsToFloat(floatBitsToUint(u_xlat3.x) | floatBitsToUint(u_xlat1.w));").Count, "OR");
+            Assert.AreEqual(1, HazardLines("u_xlat0.xyz = uintBitsToFloat(uvec3(floatBitsToUint(u_xlat0.xyz)) & uvec3(floatBitsToUint(u_xlat1.xxx)));").Count, "AND of vectors");
+            Assert.AreEqual(1, HazardLines("u_xlati2.xy = op_not(floatBitsToInt(u_xlat1.xy));").Count, "NOT with the helper of the generator");
+            // A truth value that selects a constant: the generator writes an AND with the bits of the constant. The bits
+            // 0x7FC00000 that the Metal backend keeps hold 1.0, and not 0.6 (the result is 0.5) or -1.0 (the result is 1.0).
+            Assert.AreEqual(1, HazardLines("u_xlat2.y = uintBitsToFloat(uint(uint(floatBitsToUint(u_xlat1.x)) & 1058642330u));").Count, "AND with the bits of 0.6");
+            Assert.AreEqual(1, HazardLines("u_xlat2.y = uintBitsToFloat(uint(3212836864u & uint(floatBitsToUint(u_xlat1.x))));").Count, "AND with the bits of -1.0");
+            Assert.AreEqual(1, HazardLines("u_xlat2.y = uintBitsToFloat(uint(floatBitsToUint(u_xlat1.x)) & uint(0xBF800000u));").Count, "AND with a constant in hexadecimal");
+
+            string right = string.Join("\n", new[] {
+                "    u_xlat2.y = uintBitsToFloat(uint(uint(floatBitsToUint(u_xlat1.x)) & 1065353216u));",
+                "    u_xlat2.z = uintBitsToFloat(uint(uint(floatBitsToUint(u_xlat1.x)) & 1056964608u));",
+                "                u_xlat2.x = (floatBitsToInt(u_xlat1.x) != 0) ? 1.0 : 0.75;",
+                "                if(uint(floatBitsToUint(u_xlat1.x)) == uint(0)) {",
+                "        u_xlati36 = int(uint(uint(floatBitsToUint(_DSOne)) ^ 1065353216u));",
+                "        u_xlat2.xy = uintBitsToFloat(uvec2(uint(u_xlati36) ^ uint(floatBitsToUint(u_xlat2.x)), uint(u_xlati36) ^ uint(floatBitsToUint(u_xlat2.y))));",
+                "    u_xlat1.w = float(intBitsToFloat(int(0xFFFFFFFFu)));",
+            });
+            CollectionAssert.IsEmpty(HazardLines(right));
+        }
+
+        /// Each shader of the app with each combination of its local keywords, compiled as the WebGL build compiles
+        /// it (GLSL ES 3.0).
+        [Test]
+        public void GlslForWebGl_HasNoBitOperationThatNeedsTheBitsOfATruthValue() {
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.WebGL, BuildTarget.WebGL)) {
+                Assert.Ignore("needs the WebGL module of the editor");
+            }
+            var problems = new List<string>();
+            int shaders = 0, variants = 0, withBitOperations = 0;
+            long characters = 0;
+            foreach (string guid in AssetDatabase.FindAssets("t:Shader", ShaderFolders)) {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                var shader = AssetDatabase.LoadAssetAtPath<Shader>(path);
+                Assert.IsNotNull(shader, path);
+                shaders++;
+                foreach (string[] keywords in KeywordSets(File.ReadAllText(path))) {
+                    string name = shader.name + " [" + string.Join(" ", keywords) + "]";
+                    string glsl = Glsl(shader, keywords, name);
+                    StringAssert.Contains("#version 300 es", glsl, name + ": GLSL ES 3.0 text");
+                    StringAssert.Contains("void main()", glsl, name);
+                    StringAssert.Contains("SV_Target0", glsl, name + ": the fragment stage");
+                    variants++;
+                    characters += glsl.Length;
+                    if (glsl.Contains("floatBitsTo")) withBitOperations++;
+                    foreach (string line in HazardLines(glsl)) problems.Add(name + ": " + line);
+                }
+            }
+            Debug.Log("WebGL shader code: " + shaders + " shaders, " + variants + " variants, " + characters + " characters, "
+                      + withBitOperations + " variants with bit operations, " + problems.Count + " lines with a problem");
+            Assert.GreaterOrEqual(shaders, 8, "shaders");
+            // The escape shader has 64 variants (4 formulas, 2 planes, 4 paths, with and without the orbit trap).
+            Assert.GreaterOrEqual(variants, 90, "variants");
+            // The check reads code of the kind it is for: each variant of the escape shader has bit operations (the
+            // truth value `escaped`). A later version of the generator can keep the truth values in another way. Then
+            // this number goes down with right code: read the new GLSL and write the check again for it.
+            Assert.GreaterOrEqual(withBitOperations, 64, "variants with bit operations (the form of the generated code changed?)");
+            Assert.AreEqual(0, problems.Count, string.Join("\n", problems));
+        }
+
+        // The shaders that the app draws with. The shaders of the tests are not in a build.
+        static readonly string[] ShaderFolders = { "Assets/YAFE/Shaders", "Assets/Baseline/Shaders" };
+
+        /// Each combination of the local keywords of a shader: one keyword (or none, for a name of underscores only)
+        /// from each line "#pragma multi_compile_local" or "#pragma shader_feature_local" of its text.
+        public static List<string[]> KeywordSets(string shaderText) {
+            var sets = new List<List<string>> { new List<string>() };
+            foreach (Match line in Regex.Matches(shaderText, @"^[ \t]*#pragma[ \t]+(?:multi_compile_local|shader_feature_local)[ \t]+(.+?)[ \t\r]*$", RegexOptions.Multiline)) {
+                string[] choices = line.Groups[1].Value.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                var next = new List<List<string>>();
+                foreach (List<string> set in sets) {
+                    foreach (string choice in choices) {
+                        var with = new List<string>(set);
+                        if (choice.Trim('_').Length > 0) with.Add(choice);
+                        next.Add(with);
+                    }
+                }
+                sets = next;
+            }
+            var result = new List<string[]>();
+            foreach (List<string> set in sets) result.Add(set.ToArray());
+            return result;
+        }
+
+        [Test]
+        public void KeywordSets_AreEachCombinationOfTheLocalKeywords() {
+            const string text = "// multi_compile_local in a comment\n"
+                + "            #pragma multi_compile_local _A _B\r\n"
+                + "            #pragma multi_compile_local __ _C\n"
+                + "            #pragma multi_compile_fog\n";
+            var sets = new List<string>();
+            foreach (string[] set in KeywordSets(text)) sets.Add(string.Join("+", set));
+            CollectionAssert.AreEqual(new[] { "_A", "_A+_C", "_B", "_B+_C" }, sets);
+            CollectionAssert.AreEqual(new[] { "" }, KeywordSets("no keywords").ConvertAll(set => string.Join("+", set)));
+        }
+
+        // The GLSL of the vertex stage and of the fragment stage of all the passes of the shader, for one keyword set.
+        static string Glsl(Shader shader, string[] keywords, string name) {
+            ShaderData data = ShaderUtil.GetShaderData(shader);
+            var text = new StringBuilder();
+            for (int sub = 0; sub < data.SubshaderCount; sub++) {
+                ShaderData.Subshader subshader = data.GetSubshader(sub);
+                for (int pass = 0; pass < subshader.PassCount; pass++) {
+                    foreach (ShaderType stage in new[] { ShaderType.Vertex, ShaderType.Fragment }) {
+                        ShaderData.VariantCompileInfo compiled = subshader.GetPass(pass).CompileVariant(
+                            stage, keywords, ShaderCompilerPlatform.GLES3x, BuildTarget.WebGL, true);
+                        var messages = new List<string>();
+                        foreach (ShaderMessage message in compiled.Messages) messages.Add(message.severity + ": " + message.message);
+                        Assert.IsTrue(compiled.Success, name + ", pass " + pass + ", " + stage + ": " + string.Join("; ", messages));
+                        text.Append(Encoding.UTF8.GetString(compiled.ShaderData)).Append('\n');
+                    }
+                }
+            }
+            return text.ToString();
+        }
+    }
+}
