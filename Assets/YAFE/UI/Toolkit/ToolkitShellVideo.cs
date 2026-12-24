@@ -31,7 +31,6 @@ namespace YAFE.UI.Toolkit {
         Label videoGoLabel, videoNote;
         bool exportVideo;
         int videoCount;
-        int sleepBefore;
         // iOS: a complete video that is not in Photos (yet). The panel has a button to try again, but not while Photos
         // saves it: videoSaving is the end of that time when no answer comes (the disk is full).
         string videoWaiting;
@@ -197,8 +196,6 @@ namespace YAFE.UI.Toolkit {
                 return;
             }
             Debug.Log("[Toolkit] video " + Motion + " " + w + "x" + h + " " + count + " frames, " + (images ? "png" : VideoOnPhone ? "mp4" : "mov"));
-            sleepBefore = Screen.sleepTimeout;
-            Screen.sleepTimeout = SleepTimeout.NeverSleep;
             VideoExport.Start(frames, writer, VideoFps, VideoDone);
             SyncVideo();
         }
@@ -246,7 +243,6 @@ namespace YAFE.UI.Toolkit {
         }
 
         void VideoDone(VideoResult r) {
-            Screen.sleepTimeout = sleepBefore;
             if (this == null) return;
             if (r.Cancelled) ShowToast(Loc.T("The video was stopped."));
             else if (!r.Succeeded) ShowToast(Loc.T("The video was not saved: {0}", r.Message ?? ""), true);

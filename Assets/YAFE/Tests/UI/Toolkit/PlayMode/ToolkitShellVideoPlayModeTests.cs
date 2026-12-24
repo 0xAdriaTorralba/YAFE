@@ -20,6 +20,60 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             Assert.IsFalse((bool)GetStatic(VideoType(), "Running"), "the video did not end in " + limit + " s");
         }
 
+        static bool ScreenKept() { return (bool)GetStatic(Type.GetType("YAFE.Platform.ScreenSleep, YAFE.Platform"), "KeepsOn"); }
+
+        // Local issue 63: the screen stays on while a video is written, and in front while the colours move.
+        [UnityTest, Timeout(300000)]
+        public IEnumerator Screen_StaysOn_ForAVideo_AndInFrontForMovingColours() {
+            string dir = Path.Combine(Application.temporaryCachePath, "video-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            SetStatic(ShellType(), "VideoFolder", dir);
+            SetStatic(ShellType(), "SimulatedFocus", (bool?)true);
+            Component[] views = null;
+            Action<float> cycle = speed => {
+                foreach (var v in views) v.GetType().GetMethod("SetPalette").Invoke(v, new object[] { 0f, 0.03f, speed });
+            };
+            try {
+                Component shell = null;
+                yield return OpenShell(s => shell = s);
+                yield return Seconds(0.5f);
+                views = UnityEngine.Object.FindObjectsByType(AppType("FractalGPU"), FindObjectsSortMode.None).Cast<Component>().ToArray();
+                Assert.IsNotEmpty(views);
+                foreach (var v in views) v.GetType().GetMethod("UpdateColormap").Invoke(v, new object[] { "Smooth Rainbow" });
+                Assert.IsFalse(ScreenKept(), "a still picture");
+                cycle(0.1f);
+                yield return Seconds(0.5f);
+                Assert.IsTrue(ScreenKept(), "the colours move");
+                SetStatic(ShellType(), "SimulatedFocus", (bool?)false);
+                yield return Seconds(0.5f);
+                Assert.IsFalse(ScreenKept(), "the colours move in the background");
+                SetStatic(ShellType(), "SimulatedFocus", (bool?)true);
+                yield return Seconds(0.5f);
+                Assert.IsTrue(ScreenKept(), "in front again");
+                cycle(0f);
+                yield return Seconds(0.5f);
+                Assert.IsFalse(ScreenKept(), "the colours stand still");
+
+                Command(shell, "video julia 5 720");
+                yield return Seconds(0.5f);
+                Assert.IsTrue((bool)GetStatic(VideoType(), "Running"), "the video runs");
+                Assert.IsTrue(ScreenKept(), "a video");
+                SetStatic(ShellType(), "SimulatedFocus", (bool?)false);
+                yield return Seconds(0.5f);
+                Assert.IsTrue((bool)GetStatic(VideoType(), "Running"), "the video still runs");
+                Assert.IsTrue(ScreenKept(), "a video in the background");
+                Command(shell, "video cancel");
+                yield return VideoEnd(60f);
+                yield return Seconds(0.5f);
+                Assert.IsFalse(ScreenKept(), "after the video");
+            } finally {
+                if (views != null) cycle(0f);
+                SetStatic(ShellType(), "SimulatedFocus", null);
+                SetStatic(ShellType(), "VideoFolder", null);
+                Directory.Delete(dir, true);
+            }
+        }
+
         [UnityTest, Timeout(600000)]
         public IEnumerator VideoPanel_MakesAVideo_AndStopsOne() {
             string dir = Path.Combine(Application.temporaryCachePath, "video-" + Guid.NewGuid().ToString("N"));
