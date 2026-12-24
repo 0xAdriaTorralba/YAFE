@@ -32,7 +32,37 @@ namespace YAFE.UI.Toolkit {
         public static Label Text(string text, params string[] classes) {
             var l = new Label(text) { pickingMode = PickingMode.Ignore };
             foreach (var c in classes) l.AddToClassList(c);
+            l.RegisterCallback<GeometryChangedEvent>(_ => KeepEveryLine(l));
+            l.RegisterCallback<ChangeEvent<string>>(_ => KeepEveryLine(l));
             return l;
+        }
+
+        // The layout finds the height of a text that wraps, and then puts the edges of the label on whole pixels. The
+        // label can lose a part of a pixel of its width there, and a line that filled it breaks: the text has one line
+        // more than the label, and that line is lost. Such a label gets the height that its lines need.
+        static void KeepEveryLine(Label l) {
+            if (l.panel == null || !(l.contentRect.width >= 1f) || l.resolvedStyle.whiteSpace != WhiteSpace.Normal) return;
+            float need = LinesHeight(l), extra = l.layout.height - l.contentRect.height;
+            if (need > l.contentRect.height + 1f) l.style.minHeight = need + extra;
+            else if (HasKeptHeight(l) && l.style.minHeight.value.value > need + extra + 1f) l.style.minHeight = StyleKeyword.Null;
+        }
+
+        static bool HasKeptHeight(Label l) {
+            return l.style.minHeight.keyword == StyleKeyword.Undefined && l.style.minHeight.value.value > 0f;
+        }
+
+        // A kept height can be the only thing that holds a label at its size, and then a smaller font does not change the
+        // label and KeepEveryLine does not run. For a change of the font sizes or of the scale: the labels get their own
+        // height again, and KeepEveryLine runs where that is not enough.
+        public static void ForgetKeptHeights(VisualElement root) {
+            root.Query<Label>().ForEach(l => { if (HasKeptHeight(l)) l.style.minHeight = StyleKeyword.Null; });
+        }
+
+        // The height of all the lines of a text that wraps, at the width of its label. The measure takes whole pixels and
+        // drops the rest: the 0.02 pixels are there so that a rounding error in the width does not lose a pixel.
+        public static float LinesHeight(Label l) {
+            float width = l.contentRect.width + 0.02f / Mathf.Max(l.scaledPixelsPerPoint, 0.01f);
+            return l.MeasureTextSize(l.text, width, VisualElement.MeasureMode.Exactly, 0f, VisualElement.MeasureMode.Undefined).y;
         }
 
         // Click on release inside, as a button does. 'down' runs on the pointer press (browser actions that need a

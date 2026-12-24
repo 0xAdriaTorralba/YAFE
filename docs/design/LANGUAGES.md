@@ -47,6 +47,8 @@ screen and the one of iOS.
 - `LocTests` (EditMode): each key has a text in each language with the same values; each key of the code is in the table and
   each row has a use; the font has all the characters.
 - `EveryTextFits` (PlayMode): all panels of the three pages in the three languages, on six screen sizes (320 to 1280 pt). A
-  text that is wider than its label, higher than its label or outside its control fails the test.
+  text that is wider than its label, higher than its label or outside its control fails the test. The density is fixed at 2x.
+- `EveryTextFitsAtEachDensity` (PlayMode): the same for the page Gpu2D at nine densities (1x to 3x). The edges of a label are on
+  whole pixels, so the place where a line breaks can change with the density of the display.
 - `EveryTextIsLocalised` (PlayMode): with `Loc.Pseudo` each text of the table gets marks; a text without marks fails.
 - A test run is in English on every computer (`Tests/Shared/EnglishTestRun`).

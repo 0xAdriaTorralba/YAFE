@@ -28,9 +28,10 @@ namespace YAFE.GPU.Tests {
     /// The limits of the check. It reads one line at a time: it does not see a truth value that the code copies to
     /// an integer variable before the operation, and it does not see a comparison of the bits with a value that is
     /// not zero. It calls an AND or OR of two truth values wrong, also when the code only compares the result with
-    /// zero, which is right for each NaN. It reads a vector of constants when each part is a number; in a vector
-    /// with a part that is not a number, it reads only the number next to the AND. A negative decimal number counts
-    /// as wrong (it has the sign bit); the check does not read a negative number in another form.
+    /// zero, which is right for each NaN. In a vector of constants with a part that is not a number, it reads the
+    /// numbers before that part when the vector is on the right of the AND, and only the number next to the AND when
+    /// the vector is on the left. A negative decimal number counts as wrong (it has the sign bit); the check does not
+    /// read a negative number in another form.
     public class WebGlShaderCodeTests {
 
         // The bits of a float variable: floatBitsToUint(v) or floatBitsToInt(v), with the casts around it.
@@ -39,12 +40,17 @@ namespace YAFE.GPU.Tests {
         // An integer number, with its sign when it is a negative decimal. It does not start in a name or after a
         // point (u_xlati39 has no constant 39).
         const string Number = @"(?<![A-Za-z_0-9.])(?<constant>0[xX][0-9A-Fa-f]+|-?[0-9]+)[uU]?";
-        // A complete vector of integer numbers, each with its casts: uvec3(1065353216u, uint(0u), 0u). The closing
-        // parenthesis is a part of it: in uvec2(1058642330u, 1065353216u & ...) the AND reads only the last number.
-        const string Part = @"(?:u?int\()*" + Number + @"\)*";
-        const string Vector = @"[ui]vec[234]\(\s*" + Part + @"(?:\s*,\s*" + Part + @")+\s*\)";
+        // A part of a vector: a number with its casts, and the parenthesis that closes each of them ("open" counts them):
+        // uint(0u). The part ends there: 7u * u_xlatu3 is not a number.
+        const string Part = @"(?:u?int\(\s*(?<open>))*" + Number + @"(?:\s*\)(?<-open>))*(?(open)(?!))(?=\s*[,)])";
+        // The numbers at the start of a vector: uvec3(1065353216u, uint(0u), 0u). On the left of an AND the vector must
+        // be complete: in uvec2(1058642330u, 1065353216u & ...) the AND reads only the last number.
+        const string VectorStart = @"[ui]vec[234]\(\s*" + Part + @"(?:\s*,\s*" + Part + ")+";
+        const string Vector = VectorStart + @"\s*\)";
         // An integer constant or a vector of them, with the casts around it. Each number is a capture of "constant".
-        const string Constant = "(?:" + Cast + Vector + "|" + Cast + Number + @")\)*";
+        // The vector comes first: the casts of the other pattern can take the name of the vector.
+        const string ConstantOnTheRight = "(?:" + Cast + VectorStart + "|" + Cast + Number + ")";
+        const string ConstantOnTheLeft = "(?:" + Cast + Vector + "|" + Cast + Number + @")\)*";
 
         static readonly Regex[] Hazards = {
             new Regex(FloatBits + @"\s*[&|]\s*" + FloatBits),     // AND or OR of the bits of two float variables
@@ -53,8 +59,8 @@ namespace YAFE.GPU.Tests {
 
         // AND of the bits of a float variable with a constant.
         static readonly Regex[] AndWithConstant = {
-            new Regex(FloatBits + @"\s*&\s*" + Constant),
-            new Regex(Constant + @"\s*&\s*" + FloatBits),
+            new Regex(FloatBits + @"\s*&\s*" + ConstantOnTheRight),
+            new Regex(ConstantOnTheLeft + @"\s*&\s*" + FloatBits),
         };
 
         /// The bits of a NaN that the Metal backend of the browsers keeps (measured in Chromium and in WebKit).
@@ -132,6 +138,8 @@ namespace YAFE.GPU.Tests {
             Assert.AreEqual(1, HazardLines("u_xlat2.xyz = uintBitsToFloat(floatBitsToUint(u_xlat1.xxx) & uvec3(1065353216u, 1058642330u, 0u));").Count, "0.6 in the middle");
             Assert.AreEqual(1, HazardLines("u_xlat2.xyz = uintBitsToFloat(uvec3(1058642330u, 1065353216u, 0u) & floatBitsToUint(u_xlat1.xxx));").Count, "0.6 at the start, the vector on the left");
             Assert.AreEqual(1, HazardLines("u_xlat2.xy = uintBitsToFloat(floatBitsToUint(u_xlat1.xx) & uvec2(uint(1065353216u), uint(0xBF800000u)));").Count, "-1.0 at the end, with casts");
+            // Local issue 61: a part that is not a number does not hide the numbers before it.
+            Assert.AreEqual(1, HazardLines("u_xlat2.xyz = uintBitsToFloat(floatBitsToUint(u_xlat1.xxx) & uvec3(1065353216u, 1058642330u, uint(u_xlati3)));").Count, "0.6 before a part that is not a number");
             // A negative decimal number has the sign bit: the bits of -1.0 as an int.
             Assert.AreEqual(1, HazardLines("u_xlati2 = floatBitsToInt(u_xlat1.x) & -1082130432;").Count, "-1.0 as a negative number");
             Assert.AreEqual(1, HazardLines("u_xlati2 = -1082130432 & floatBitsToInt(u_xlat1.x);").Count, "-1.0 as a negative number, on the left");
@@ -145,6 +153,10 @@ namespace YAFE.GPU.Tests {
                 // The same with the constant on the left: the AND reads only the second part, and the first part
                 // (the bits of 0.6) is a value on its own.
                 "    u_xlat2.xy = uintBitsToFloat(uvec2(1058642330u, 1065353216u & uint(floatBitsToUint(u_xlat1.x))));",
+                // The second part of this vector is not a number.
+                "    u_xlat2.xy = uintBitsToFloat(floatBitsToUint(u_xlat1.xy) & uvec2(1065353216u, 7u * u_xlatu3));",
+                // Local issue 61: the same with a cast around the second part.
+                "    u_xlat2.xy = uintBitsToFloat(uvec2(1058642330u, uint(1065353216u) & uint(floatBitsToUint(u_xlat1.x))));",
             });
             CollectionAssert.IsEmpty(HazardLines(right));
         }
