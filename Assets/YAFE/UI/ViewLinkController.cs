@@ -166,6 +166,8 @@ namespace YAFE.UI {
             } catch (Exception e) { ok = false; Debug.LogWarning("[ViewLink] palette: " + e); }
             try {
                 SetOptions(() => ApplyChoices(link, root));
+                // A bookmark or a place of the gallery is a choice of the user, a shared link is not.
+                if (!sharedPage.HasValue) RememberOpenedColormap(page, link, root);
             } catch (Exception e) { ok = false; Debug.LogWarning("[ViewLink] options: " + e); }
             yield return null;
             try {
@@ -216,6 +218,16 @@ namespace YAFE.UI {
                 var o = PageOptions.For3D(root);
                 if (o != null) Choose(o.Type, "type", s.type3D);
             }
+        }
+
+        // The colormap of an opened bookmark or place becomes the setting of the page through the change event of
+        // the choice. There is no event when the page shows that colormap already, as the colormap of a shared link
+        // (local issue 57): then this saves it. A colormap that the page does not have is not saved.
+        static void RememberOpenedColormap(YafePage page, ViewLinkState s, Transform root) {
+            if (!s.Is2D || string.IsNullOrEmpty(s.colormap)) return;
+            var o = PageOptions.For2D(root);
+            if (o == null || !string.Equals(o.Colormap.Selected, s.colormap, StringComparison.Ordinal)) return;
+            RememberSettings.RememberColormap(page, o.Colormap.Selected);
         }
 
         static void Choose(ChoiceParameter p, string what, string name) {

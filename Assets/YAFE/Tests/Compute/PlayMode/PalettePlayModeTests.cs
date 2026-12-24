@@ -664,6 +664,52 @@ namespace YAFE.Compute.Tests {
         }
 
         // The row of a built-in colormap in the library that the page uses.
+        // Local issue 57, point 3. A bookmark or a place of the gallery is a choice of the user: when its colormap is
+        // not the one on the page, the change event makes it the setting. With the colormap of a link on the page, a
+        // bookmark or a place with that same colormap gives no change event.
+        [UnityTest]
+        public IEnumerator ABookmarkWithTheColormapOfALinkMakesItTheSetting() {
+            string mine = Colormaps.Names[0], linked = Colormaps.Names[2];
+            yield return OpenALinkWithAColormapThatIsNotTheSetting(mine, linked);
+            var bookmarks = StaticGet(AppType("YAFE.UI.BookmarkController"), "Instance");
+            Assert.IsNotNull(bookmarks, "BookmarkController");
+            var store = (BookmarkStore)Get(bookmarks, "Store");
+            // Only in the memory of this scene: the test does not save the list.
+            var bookmark = store.Add("Local issue 57", "v=1&t=cpu2d&cm=" + Uri.EscapeDataString(linked), "", 0L);
+            Assert.IsNotNull(bookmark, "the bookmark");
+            Assert.AreEqual(linked, BookmarkStore.StateOf(bookmark).colormap, "the bookmark has the colormap of the link");
+            int applied = AppliedLinks();
+            Call(bookmarks, "OpenBookmark", bookmark.id);
+            yield return WaitUntil(() => AppliedLinks() > applied, 30f, () => "the bookmark was not opened");
+            Assert.AreEqual(linked, ColormapOf("Cpu2D"), "the page keeps the colormap");
+            Assert.AreEqual(linked, ColormapPref("cpu2d"), "the bookmark makes its colormap the setting of the user");
+        }
+
+        [UnityTest]
+        public IEnumerator APlaceOfTheGalleryWithTheColormapOfALinkMakesItTheSetting() {
+            string mine = Colormaps.Names[0], linked = BookmarkGallery.CpuColormap;
+            Assert.AreNotEqual(mine, linked);
+            yield return OpenALinkWithAColormapThatIsNotTheSetting(mine, linked);
+            GalleryPlace place = null;
+            foreach (var p in BookmarkGallery.Places) {
+                if (BookmarkGallery.PageFor(p, ViewLinkState.PageCpu2D) == ViewLinkState.PageCpu2D) { place = p; break; }
+            }
+            Assert.IsNotNull(place, "a place of the gallery for the CPU page");
+            var bookmarks = StaticGet(AppType("YAFE.UI.BookmarkController"), "Instance");
+            Assert.IsNotNull(bookmarks, "BookmarkController");
+            int applied = AppliedLinks();
+            Call(bookmarks, "OpenGalleryPlace", place.id);
+            yield return WaitUntil(() => AppliedLinks() > applied, 30f, () => "the place was not opened");
+            Assert.AreEqual(linked, ColormapOf("Cpu2D"), "the page keeps the colormap");
+            Assert.AreEqual(linked, ColormapPref("cpu2d"), "the place makes its colormap the setting of the user");
+        }
+
+        static int AppliedLinks() {
+            var go = GameObject.Find("YAFE View Link");
+            var controller = go != null ? go.GetComponent("ViewLinkController") : null;
+            return controller != null ? (int)Get(controller, "AppliedCount") : -1;
+        }
+
         static UnityEngine.UIElements.VisualElement LibraryRowInUse() {
             var root = (UnityEngine.UIElements.VisualElement)Get(Shell(), "root");
             UnityEngine.UIElements.VisualElement found = null;
