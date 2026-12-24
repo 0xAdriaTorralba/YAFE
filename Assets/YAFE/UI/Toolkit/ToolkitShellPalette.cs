@@ -225,7 +225,12 @@ namespace YAFE.UI.Toolkit {
                 string n = paletteSession.Working.name;
                 PaletteRuntime.PreviewOff(n);   // the page keeps the colours, now as the saved palette
                 previewVersion = -1;
-                if (PaletteRuntime.UseOnPage(palettePage, n)) paletteSession.Say(Loc.T("Saved '{0}'. The page uses it now.", n), false);
+                if (PaletteRuntime.UseOnPage(palettePage, n)) {
+                    // The page can show this palette already (a link selected it). Then no change event comes, and the
+                    // palette is saved here as the choice of the user.
+                    RememberSettings.RememberColormap(palettePage, n);
+                    paletteSession.Say(Loc.T("Saved '{0}'. The page uses it now.", n), false);
+                }
             });
         }
 

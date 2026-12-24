@@ -498,8 +498,10 @@ namespace YAFE.Compute.Tests {
             CollectionAssert.AreEquivalent(System.Linq.Enumerable.Range(0, Colormaps.AllNames().Count), (IList<int>)Get(strip, "DisplayOrder"));
             Assert.AreEqual(UnityEngine.UIElements.DisplayStyle.Flex,
                             UnityEngine.UIElements.UQueryExtensions.Q(scroll, "Tk Row palettes:save").resolvedStyle.display, "the button shows");
+            Assert.AreNotEqual(g.name, ColormapPref("cpu2d"), "the link does not change the setting");
             AppScene.RowField<Action>(save, "click")();
             Assert.AreEqual(1, PaletteStore.Instance.Count, "saved");
+            Assert.AreEqual(g.name, ColormapPref("cpu2d"), "Save palette makes the palette the setting of the user");
             Assert.IsTrue(PaletteStore.Instance.Find(g.name).SameStopsAs(g));
             Assert.AreEqual(g.name, FpColormap(mandel), "the page keeps the colours");
             CollectionAssert.AreEqual(new[] { g.name }, Colormaps.CustomNames());
@@ -583,6 +585,92 @@ namespace YAFE.Compute.Tests {
             Assert.AreEqual(g.name, ColormapPref("cpu2d"), "the user saved these colours");
             Assert.AreNotSame(oldPicture, picture.Invoke(null, new object[] { g.name }), "the picture has the new colours");
             Assert.Greater((int)StaticGet(swatches, "Version"), version, "the strip of colours is built again");
+        }
+
+        // Local issue 53: a link selects a saved palette, so the page shows it but the setting of the user is another
+        // colormap. Save in the editor, without a change, makes the palette the setting.
+        [UnityTest]
+        public IEnumerator SaveInTheEditorWithoutAChangeMakesThePaletteOfALinkTheSetting() {
+            string mine = Colormaps.Names[0];
+            PlayerPrefs.SetString("yafe.cpu2d.colormap.name", mine);
+            var g = TestPalette("Link Saved");
+            SavePalettes(g);
+            yield return OpenScene(LinkTo(g), "Cpu2D");
+            var mandel = Find("MandelbrotCPU");
+            yield return WaitUntil(() => FpColormap(mandel) == g.name, 10f, () => "colormap " + FpColormap(mandel));
+            Assert.AreEqual(1, PaletteStore.Instance.Count, "the link uses the saved palette");
+            Assert.AreEqual(mine, ColormapPref("cpu2d"), "the link does not change the setting");
+
+            yield return ClickEditRow(AppScene.Cpu2D);
+            yield return WaitUntil(EditorOpen, 5f, () => "the editor did not open");
+            var session = Session();
+            Assert.AreEqual(g.name, session.Working.name, "the editor has the palette of the page");
+            Assert.IsFalse(session.HasUnsavedWork, "no change");
+
+            Call(Shell(), "SavePalette");
+            yield return null;
+            StringAssert.Contains("The page uses it now", EditorStatus());
+            Assert.AreEqual(g.name, ColormapOf("Cpu2D"), "the page keeps the palette");
+            Assert.AreEqual(g.name, ColormapPref("cpu2d"), "Save makes the palette the setting of the user");
+            Assert.AreEqual(1, PaletteStore.Instance.Count);
+        }
+
+        // The same fault with a built-in colormap (review of the fix of local issue 53): a link selects it, and the user
+        // picks it where the page shows it as the choice. The pick gives no change event.
+        static IEnumerator OpenALinkWithAColormapThatIsNotTheSetting(string mine, string linked) {
+            PlayerPrefs.SetString("yafe.cpu2d.colormap.name", mine);
+            yield return OpenScene("v=1&t=cpu2d&cm=" + Uri.EscapeDataString(linked), "Cpu2D");
+            var mandel = Find("MandelbrotCPU");
+            yield return WaitUntil(() => FpColormap(mandel) == linked, 10f, () => "colormap " + FpColormap(mandel));
+            Assert.AreEqual(mine, ColormapPref("cpu2d"), "the link does not change the setting");
+        }
+
+        [UnityTest]
+        public IEnumerator APickInTheStripOfTheColormapOfALinkMakesItTheSetting() {
+            string mine = Colormaps.Names[0], linked = Colormaps.Names[2];
+            yield return OpenALinkWithAColormapThatIsNotTheSetting(mine, linked);
+            object strip = null;
+            yield return AppScene.WaitShellRow(AppScene.Cpu2D, "dropdown:Colormap Dropdown", r => strip = r);
+            int shown = AppScene.RowField<Func<int>>(strip, "get")();
+            Assert.AreEqual(linked, AppScene.RowField<Func<IList<string>>>(strip, "options")()[shown], "the strip shows the colormap of the link");
+            AppScene.RowField<Action<int>>(strip, "set")(shown);
+            Assert.AreEqual(linked, ColormapOf("Cpu2D"), "the page keeps the colormap");
+            Assert.AreEqual(linked, ColormapPref("cpu2d"), "the pick makes the colormap the setting of the user");
+        }
+
+        [UnityTest]
+        public IEnumerator ATapOnTheLibraryRowOfTheColormapOfALinkMakesItTheSetting() {
+            string mine = Colormaps.Names[0], linked = Colormaps.Names[2];
+            yield return OpenALinkWithAColormapThatIsNotTheSetting(mine, linked);
+            // A wide window: a narrow one has no list of palettes in the library.
+            var screen = AppType("YAFE.UI.Toolkit.ToolkitShell").GetProperty("SimulatedScreenPt", AnyStatic);
+            Assert.IsNotNull(screen, "ToolkitShell.SimulatedScreenPt");
+            screen.SetValue(null, (Vector2?)new Vector2(1280f, 800f));
+            try {
+                yield return null;
+                yield return null;
+                Call(Shell(), "Command", "panel library Palettes");
+                UnityEngine.UIElements.VisualElement row = null;
+                yield return WaitUntil(() => (row = LibraryRowInUse()) != null, 5f, () => "the library has no row in use");
+                var name = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Label>(row, null, "tk-nm");
+                Assert.IsNotNull(name, "the name of the row");
+                bool pressed = (bool)AppType("YAFE.UI.Toolkit.Tk").GetMethod("Press", AnyStatic).Invoke(null, new object[] { row });
+                Assert.IsTrue(pressed, "the row '" + name.text + "' takes a tap");
+                Assert.AreEqual(linked, ColormapOf("Cpu2D"), "the page keeps the colormap");
+                Assert.AreEqual(linked, ColormapPref("cpu2d"), "the tap makes the colormap the setting of the user");
+            } finally {
+                screen.SetValue(null, null);
+            }
+        }
+
+        // The row of a built-in colormap in the library that the page uses.
+        static UnityEngine.UIElements.VisualElement LibraryRowInUse() {
+            var root = (UnityEngine.UIElements.VisualElement)Get(Shell(), "root");
+            UnityEngine.UIElements.VisualElement found = null;
+            UnityEngine.UIElements.UQueryExtensions.Query<UnityEngine.UIElements.VisualElement>(root).ForEach(e => {
+                if (e.name != null && e.name.StartsWith("Tk Builtin Palette ", StringComparison.Ordinal) && e.ClassListContains("tk-sel")) found = e;
+            });
+            return found;
         }
 
         [UnityTest]

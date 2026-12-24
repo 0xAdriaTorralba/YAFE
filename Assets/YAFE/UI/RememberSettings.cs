@@ -101,6 +101,19 @@ namespace YAFE.UI {
             return PaletteRuntime.IsTemporary(colormapName) || string.Equals(colormapName, PaletteRuntime.PreviewName, System.StringComparison.OrdinalIgnoreCase);
         }
 
+        /// Saves the colormap as the choice of the user for the page. This is for a choice that gives no change event:
+        /// the page shows the colormap already (a link selected it) and the user keeps it: Save in the palette editor,
+        /// "Save palette", a pick of that colormap in the options or in the library. A temporary colormap is not saved.
+        /// Only for an action of the user: there is no check here for a link that is being applied or for the end of
+        /// a preview (ViewLinkController.SettingFromLink, PaletteRuntime.RestoringColormap), as the change event has.
+        public static void RememberColormap(YafePage page, string colormapName) {
+            if (string.IsNullOrEmpty(colormapName) || IsUnsaved(colormapName)) return;
+            string key = Key(page, "colormap.name");
+            if (PlayerPrefs.GetString(key, "") == colormapName) return;
+            PlayerPrefs.SetString(key, colormapName);
+            PlayerPrefs.Save();
+        }
+
         void SaveNow() {
             prefsDirty = false;
             PlayerPrefs.Save();

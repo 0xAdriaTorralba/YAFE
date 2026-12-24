@@ -792,10 +792,11 @@ The table of section 7 holds for the Julia view too. The conditions are those of
 In the other cases the page draws the Julia view with the double-single path, as before.
 The smallest width of the Julia view is 1e-32 when the settings allow the path, and 1e-13 elsewhere.
 As for the Mandelbrot plane, the smallest width does not look at the centre or at the seed. The page cannot
-make a view outside the two conditions: the camera keeps each part of the centre in [-2, 2], and a seed is a
-point of the Mandelbrot view, the first seed of a family, or a value of a link (-4 to 4). Settings that only
-code can make (a centre part of 128 or more, a seed part of 1e9 or more) have the double-single path down to
-1e-32.
+make a view outside the two conditions. The camera keeps each part of the centre in [-2, 2]. A seed is one of
+these: the seed (0, 0) of the start of the page, a point of the Mandelbrot view, the first seed of a family,
+the seed of a place of the gallery (the largest part is 1.7549), or a value of a link (-4 to 4). Settings that
+only code can make (a centre part of 128 or more, a seed part of 1e9 or more) have the double-single path down
+to 1e-32.
 
 ### Seed, links and bookmarks
 
@@ -1045,7 +1046,9 @@ two orbit traps, with the perturbation path and with the double-single path (64 
 channel). Measured: 4092, 4094 and 4081 of the 4096 pixels (99.6 % or more).
 
 An orbit with two values (a view centre or a seed far from the set: the second value is above 256). A Unity
-test draws two such views: each pixel escapes with the count 0.
+test draws two such views: each pixel escapes with the count 0. One more test, added after the review: the
+seed 300 with a view centre near i sqrt(300), where the first value of each pixel is near 0 and a pixel can go
+to the orbit of 0, which has two values. Each pixel escapes with the count 1.
 
 Tests. The two full suites at commit ae56b5d: EditMode 987 of 993 passed, and the other 6 are the tests that
 write images or measure (they run only when they are selected by name). PlayMode 177 of 178 passed, and the
@@ -1056,10 +1059,50 @@ The stored references of the Unity tests (the 13 views at 64 x 64 pixels; the ti
 random pixels of each file were calculated again with Python integers of 320 bits. No difference in the 3900
 pixels.
 
+WebGL, measured after the merge. Two local WebGL builds, no deploy: master 761e819, and the commit that
+fixes local issue 55 (see below). Browsers without a window on the Apple M1 Max: Chromium 161 (ANGLE on
+Metal) and the WebKit build 27.2 of Playwright ("Apple GPU"). The page is 1280 x 800 CSS pixels and the Julia
+view is its right half.
+
+- Views: dust at 1e-15, 1e-30 and 1e-32 (N = 5000), rabbit at 1e-30 (N = 1000), dendrite at 1e-20
+  (N = 500). No console error. The address keeps `jz` and the digits of `jx` (25 to 42 characters), also
+  after a drag.
+- Each screenshot against the 512 x 512 reference counts of the view. A sample is a reference pixel whose 5 x
+  5 neighbours have its count; the colour of the page there must be the colour of that count (the legacy
+  colormap, 4 of 255). The bar is 99 % of the samples, fixed before the first result. The colour that the
+  check accepts for a count changed after the first result with 761e819: see local issue 55 below. Measured:
+  100.000 % for each view, with 45 118 to 133 692 samples for a view and 9 to 45 different counts. The borders
+  between two counts are not samples: the Unity tests compare all the pixels.
+- Chromium with 761e819: the five views. Chromium and WebKit with the fix: dust at 1e-15 and 1e-30, rabbit at
+  1e-30 and dendrite at 1e-20. The seahorse view of the Mandelbrot plane at 1e-20 has the same result
+  (9932 samples) in the two browsers.
+- Time in Chromium with 761e819 (the Mac had other work): the picture is complete 2.8 s to 3.8 s after the
+  loading bar goes away, and 0 s to 0.8 s after a drag of 1.0 s to 1.5 s. The median frame is 16.7 ms at rest
+  and in the drag.
+
+Local issue 55, found in this check. With 761e819 the legacy colormaps of the GPU page lost most of their
+colours: "Colormap 1 (Sin)", which these views use, had two levels for each channel in the two browsers (8
+colours and black). With the full formula as the only right colour, the check above gives 0 % to 1 % of the
+samples for four of the five views of 761e819, and 82 % for the rabbit view (a pixel that does not escape is
+black with the two colours). After that first result the check got the two-level colour of a count as a second
+right colour, to compare the counts: 100.000 %. The counts were right. The cause is not in the deep path: the
+GLSL that Unity generates for WebGL kept the truth value `escaped` in a float variable as the bits 0xFFFFFFFF,
+a NaN, and made a bit AND of the legacy colour with it. Measured in a WebGL 2 program of the same shape:
+Chromium on Metal and WebKit keep the bits 0x7FC00000 of that NaN, and SwiftShader keeps all of them.
+`yafe_shade` now multiplies the colour by `escaped ? 1.0 : 0.0`, which is an AND with the bits of 1.0 and
+gives 1.0 for each NaN. The colour goes to the range 0 to 1 before the multiplication, because an infinite
+value of tan() times 0 is a NaN. That step does not change the pictures of the three legacy colormaps in the
+two browsers: 0 of the 354 000 pixels of each view differ between a build without it and a build with it. With
+the fix the check accepts only the full formula of the colour, and the numbers are those above. The other bit
+operations of the generated code are right for each NaN (an AND with the bits of 1.0, a comparison with zero)
+or do not use a truth value (the XOR with `_DSOne`). `WebGlShaderCodeTests` compiles each shader of the app
+for WebGL with each combination of its local keywords (99 variants). It fails for a bit AND or OR of the bits
+of two float variables, for a bit NOT of one, and for an AND with a constant whose bits are not all in
+0x7FC00000 (0.6 would give 0.5): 68 lines before the fix, none with it. The check reads one line at a time, so
+it does not see a truth value that the code copies to an integer variable first.
+
 Not checked:
 
-- A WebGL build with this path, and a browser. A deep view of the Mandelbrot set was drawn in a local WebGL
-  build (section 13), and the Julia block uses the same functions and the same texture. The first deep Julia
-  view in a browser is a thing to look at in the next WebGL build.
+- A browser with a window, Safari, Firefox, and a browser on a phone.
 - An iPhone or an iPad, and a GPU that is not Apple silicon.
 - The things in "What this bar does not cover".

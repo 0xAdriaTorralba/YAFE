@@ -75,13 +75,22 @@ inline float4 yafe_shade(bool escaped, float n, float2 z, float logDegree, float
     // Probe output (the tests compare iteration counts with a reference calculation).
     if (_ColorMode < -0.5) return float4(n, escaped ? 1.0 : 0.0, z.x, z.y);
     if (_ColorMode < 2.5) {
-        // Legacy colormaps: exact formula of the master shaders.
-        if (!escaped) return float4(0.0, 0.0, 0.0, 1.0);
+        // Legacy colormaps: exact formula of the master shaders. A pixel that does not escape is black.
+        // The black is a multiplication by 0, and not a choice between the colour and black. For such a choice the
+        // GLSL that Unity generates for WebGL has a bit AND of the colour with `escaped`, and it keeps `escaped`
+        // in a float variable as the bits 0xFFFFFFFF: a NaN. The Metal backend of the browsers changes the bits of
+        // a NaN, and the AND kept only the exponent and the first bit of each channel (local issue 55).
+        // `escaped ? 1.0 : 0.0` is an AND with the bits of 1.0, which gives 1.0 for each NaN.
+        // WebGlShaderCodeTests reads the generated GLSL.
+        // The colour goes to the range 0 to 1 before the multiplication: an infinite value of tan() times 0 is a
+        // NaN, and not black. A value out of that range has no place in a picture with 8 bits for each channel (the
+        // view cache, the tiles of an export, the video frames, the thumbnails), so the range does not change those.
         float3 s;
         if (_ColorMode < 0.5)      s = sin(float3(n / 4.0, n / 5.0, n / 7.0));
         else if (_ColorMode < 1.5) s = cos(float3(n / 4.0, n / 5.0, n / 7.0));
         else                       s = tan(float3(n / 4.0, n / 5.0, n / 7.0));
-        return float4(s / 4.0 + 0.75, 1.0);
+        float lit = escaped ? 1.0 : 0.0;
+        return float4(saturate(s / 4.0 + 0.75) * lit, 1.0);
     }
     if (_ColorMode > 4.5) {
         // Orbit trap colouring is defined for every pixel (inside and outside).

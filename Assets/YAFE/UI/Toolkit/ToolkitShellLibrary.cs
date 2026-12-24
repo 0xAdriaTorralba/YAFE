@@ -263,7 +263,13 @@ namespace YAFE.UI.Toolkit {
             r.Add(texts);
             r.EnableInClassList("tk-sel", inUse);
             var page = Page;
-            Tk.OnClick(r, () => { if (PaletteRuntime.UseOnPage(page, name)) { ShellHaptics.Selection(); librarySignature = -1; } });
+            Tk.OnClick(r, () => {
+                if (!PaletteRuntime.UseOnPage(page, name)) return;
+                // No change event comes when the page shows this colormap already (a link selected it).
+                RememberSettings.RememberColormap(page, name);
+                ShellHaptics.Selection();
+                librarySignature = -1;
+            });
             return r;
         }
 

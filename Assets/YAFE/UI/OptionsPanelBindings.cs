@@ -79,6 +79,10 @@ namespace YAFE.UI {
             list.Add(Choice("Rendering Algorithm Dropdown", "Algorithm", o.Algorithm));
             var colormap = Choice("Colormap Dropdown", "Colormap", o.Colormap);
             colormap.display = Swatches.ShownName;
+            // A pick of the colormap that the page shows already (a link selected it) gives no change event. It is a
+            // choice of the user all the same.
+            YafePage page = cpu ? YafePage.Cpu2D : YafePage.Gpu2D;
+            colormap.set = index => { o.Colormap.Select(index); RememberSettings.RememberColormap(page, o.Colormap.Selected); };
             list.Add(colormap);
             list.Add(Choice("Family Dropdown", "Family", o.Family));
             var iterations = Number("Max Iterations Slider", "Max iterations", o.Iterations);

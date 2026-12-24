@@ -180,7 +180,8 @@ namespace YAFE.GPU.Tests {
         /// The colours of the page, not the probe output: a smooth colour mode and the two orbit traps. The
         /// perturbation path and the double-single path draw the same picture of the view of
         /// PerturbationAndDoubleSingle_GiveTheSameCounts. So the shader variant with _PERTURB, _JULIA and
-        /// _ORBIT_TRAP compiles, and its trap and its last z are those of the other path.
+        /// _ORBIT_TRAP compiles, and the trap and the last z of its pixels are those of the other path. All the
+        /// pixels of this view escape: the test does not draw the colour of a pixel that does not escape.
         [Test]
         public void Colours_OfThePerturbationPath_AreThoseOfTheDoubleSinglePath(
                 [Values("Smooth Rainbow", "Orbit Trap (point)", "Orbit Trap (line)")] string colorMode) {
@@ -197,6 +198,7 @@ namespace YAFE.GPU.Tests {
                 Assert.AreEqual(trap, perturbation.Contains("_ORBIT_TRAP"), "orbit trap keyword");
                 var doubleSingle = new List<string>(perturbation);
                 doubleSingle[doubleSingle.IndexOf("_PERTURB")] = "_DEEP_ZOOM";
+                CollectionAssert.DoesNotContain(doubleSingle, "_PERTURB");
 
                 Color32[] a = Colours(s, perturbation.ToArray());
                 Color32[] b = Colours(s, doubleSingle.ToArray());
@@ -231,6 +233,12 @@ namespace YAFE.GPU.Tests {
             try {
                 ExportGeometry.ApplyGpuTileView(material, ExportGeometry.GpuExportView(s, Pixels, Pixels), s, Pixels, Pixels);
                 material.shaderKeywords = keywords;
+                // The material has the path keyword of this draw and not the other one (ApplyGpuTileView sets the
+                // keywords of the settings before this line). The check fails when the shader does not declare a
+                // keyword of the list; it does not show which branch of the shader the draw used.
+                foreach (string path in new[] { "_PERTURB", "_DEEP_ZOOM" }) {
+                    Assert.AreEqual(System.Array.IndexOf(keywords, path) >= 0, material.IsKeywordEnabled(path), path + " at the draw");
+                }
                 Graphics.Blit(null, target, material);
                 RenderTexture.active = target;
                 copy.ReadPixels(new Rect(0, 0, Pixels, Pixels), 0, 0, false);
@@ -244,8 +252,10 @@ namespace YAFE.GPU.Tests {
         }
 
         /// An orbit with two values: its second value is above the end radius of the orbits (256). Each pixel
-        /// escapes at its first iteration, so the shader does not read a third value. The first case is orbit B
-        /// (a view centre far from the set), the second case is the two orbits (a seed far from the set).
+        /// escapes at its first iteration. The test looks at the counts, not at the reads of the texture: the
+        /// shader reads no third value because its loop ends at the escape, before the next read (Escape2D.shader,
+        /// the Julia block of the perturbation path). The first case is orbit B (a view centre far from the set),
+        /// the second case is the two orbits (a seed far from the set).
         [TestCase(-0.8f, 0.156f, 20.0, 0.0, 227)]
         [TestCase(300f, 0f, 0.1, 0.1, 2)]
         public void OrbitWithTwoValues_EachPixelEscapesAtItsFirstIteration(
@@ -266,6 +276,35 @@ namespace YAFE.GPU.Tests {
                     if (image.Values[4 * p + 1] > 0.5f && Mathf.RoundToInt(image.Values[4 * p]) == 0) right++;
                 }
                 Assert.AreEqual(Pixels * Pixels, right, "pixels that escape with the count 0");
+            } finally {
+                s.ReleaseOrbit();
+            }
+        }
+
+        /// Pixels that can go to an orbit of 0 with two values. The seed is 300 and the view centre is the double
+        /// nearest to i sqrt(300). The first value of each pixel is then near 0 (below 1e-10) and its second value is
+        /// near 300. The orbit of 0 is 0, 300. The orbit of the reference point has three values. A pixel whose
+        /// first value is smaller than its delta goes to the start of the orbit of 0 (a rebase), and the other pixels
+        /// stay on the orbit of the reference point. The test does not see which pixels do which. On the two ways a
+        /// pixel escapes at its second iteration: the count is 1.
+        [Test]
+        public void OrbitOfZeroWithTwoValues_EachPixelEscapesAtItsSecondIteration() {
+            var s = new Fractal2DSettings {
+                julia = true, seedX = 300f, seedY = 0f,
+                panX = 0.0, panY = -17.3205080756887729,              // the view centre is -pan
+                zoom = 1e-12, iterations = 500, threshold = 2,
+            };
+            try {
+                Assert.IsTrue(FractalShaderSetup.UsesPerturbation(s), "perturbation path");
+                RawImage image = DeepZoomViews.Draw(s, Pixels, Pixels);
+                Assert.IsTrue(s.Orbit.Julia);
+                Assert.AreEqual(2, s.Orbit.Count, "values of the orbit of 0");
+                Assert.AreEqual(2, s.Orbit.Last - s.Orbit.Start, "the orbit of the reference point has three values");
+                int right = 0;
+                for (int p = 0; p < Pixels * Pixels; p++) {
+                    if (image.Values[4 * p + 1] > 0.5f && Mathf.RoundToInt(image.Values[4 * p]) == 1) right++;
+                }
+                Assert.AreEqual(Pixels * Pixels, right, "pixels that escape with the count 1");
             } finally {
                 s.ReleaseOrbit();
             }
