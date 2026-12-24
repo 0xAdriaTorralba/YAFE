@@ -43,7 +43,8 @@ namespace YAFE.UI {
             var page = layout.ActivePage;
             if (page != lastSaved) {
                 lastSaved = page;
-                if (!ViewLinkController.IsLinkTab(page)) {
+                // RememberPage saves the page of an opened bookmark before the page change shows here: one save is enough.
+                if (!ViewLinkController.IsLinkTab(page) && PlayerPrefs.GetInt(PrefTab, 0) != (int)page) {
                     PlayerPrefs.SetInt(PrefTab, (int)page);
                     SaveNow();
                 }

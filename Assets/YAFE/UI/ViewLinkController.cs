@@ -144,7 +144,8 @@ namespace YAFE.UI {
                 layout = ResponsiveLayout.Instance;
             }
             // The page of a bookmark or of a place of the gallery is the page of the next start. A page change saves
-            // it; there is no page change when a shared link shows that page already (local issue 60).
+            // it (RememberSettings.LateUpdate); there is no page change when a shared link shows that page already
+            // (local issue 60). With a page change, this saves the page first and LateUpdate then has nothing to save.
             if (!sharedPage.HasValue) RememberSettings.RememberPage(page);
             // InterfaceController.OnEnable redraws both CPU views 0.1 s after the page opens.
             yield return new WaitForSecondsRealtime(0.3f);

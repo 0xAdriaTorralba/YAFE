@@ -265,27 +265,32 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.AreEqual(3, PlayerPrefs.GetInt(tabKey), "the bookmark makes its page the page of the next start");
         }
 
-        // A shared link stays temporary also when it comes after a bookmark with other values: the settings are those
-        // of the bookmark.
+        // A shared link stays temporary also when it comes after a bookmark: the settings are those of the bookmark.
+        // The link is for another page and has other iterations, so a link that saves its page or its iterations
+        // changes a value that this test reads.
         [UnityTest]
         public IEnumerator ALinkAfterABookmarkDoesNotChangeTheSettings() {
-            const string iterationsKey = "yafe.cpu2d.iterations", tabKey = "yafe.tab";
+            GpuTestGuard.RequireGraphicsDevice();
+            const string iterationsKey = "yafe.cpu2d.iterations", linkIterationsKey = "yafe.gpu2d.iterations", tabKey = "yafe.tab";
             Component controller = null;
             yield return OpenWithLink("v=1&t=cpu2d&it=500", c => controller = c);
             yield return OpenABookmark(controller, "v=1&t=cpu2d&it=300");
             yield return new WaitForSecondsRealtime(0.8f);
             Assert.AreEqual(300f, PlayerPrefs.GetFloat(iterationsKey), "the iterations of the bookmark");
             Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "the page of the bookmark");
-            yield return Applied(controller, () => Call(controller, "OnHashChanged", "v=1&t=cpu2d&it=700"), "the link");
-            Assert.AreEqual(700, Get<int>(Get<object>(Find("MandelbrotCPU"), "fp"), "maxIters"), "the view of the link has its iterations");
+            Assert.IsFalse(PlayerPrefs.HasKey(linkIterationsKey), "the page of the link has no saved iterations before the link");
+            yield return Applied(controller, () => Call(controller, "OnHashChanged", "v=1&t=gpu2d&it=700"), "the link");
+            Assert.AreEqual("Gpu2D", ActivePage(), "the link shows its page");
             yield return new WaitForSecondsRealtime(0.8f);
-            Assert.AreEqual(300f, PlayerPrefs.GetFloat(iterationsKey), "the link does not change the saved iterations");
+            StringAssert.Contains("it=700", ViewLinkBridge.GetHash(), "the view of the link has its iterations");
             Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "the link does not change the saved page");
+            Assert.IsFalse(PlayerPrefs.HasKey(linkIterationsKey), "the link does not save its iterations");
+            Assert.AreEqual(300f, PlayerPrefs.GetFloat(iterationsKey), "the saved iterations of the page of the bookmark stay");
         }
 
-        // Local issue 59. A link changes only what it names (ViewLinkState: a field that the link does not have keeps
-        // its value). So a link without a colormap keeps the colormap of the page, also when an earlier link selected
-        // it. A link that the app writes for a 2D page names the colormap of the page.
+        // Local issue 59. A link without a colormap keeps the colormap of the page (ViewLinkState: a field that the link
+        // does not have keeps its value), also when an earlier link selected that colormap. A link that the app writes
+        // for a 2D page names the colormap of the page.
         [UnityTest]
         public IEnumerator ALinkWithoutAColormapKeepsTheColormapOfThePage() {
             string mine = Colormaps.Names[0], linked = Colormaps.Names[2];
