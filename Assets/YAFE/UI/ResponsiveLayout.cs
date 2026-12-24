@@ -197,6 +197,22 @@ namespace YAFE.UI {
             Host.ViewRects(id, out Rect rm, out Rect rj);
             PlaceView(page, "Fractal Mandelbrot", rm, viewDesign);
             PlaceView(page, "Fractal Julia", rj, viewDesign);
+            OrderViews(page.Find("Fractal Mandelbrot"), page.Find("Fractal Julia"), YAFE.UI.Toolkit.ShellLayout.InFront(rm, rj));
+        }
+
+        // The canvas draws the children of a page in their order, and the scene has the Julia view after the
+        // Mandelbrot view. On a phone one view sits under the PiP frame, over the view that covers the screen: when
+        // that is the Mandelbrot view, it takes the place of the Julia view (local issue 58: the Julia view covered
+        // it). In every other case the two views have the order of the scene. Only these two children change
+        // places; the others keep theirs.
+        static void OrderViews(Transform mandelbrot, Transform julia, bool mandelbrotInFront) {
+            if (mandelbrot == null || julia == null || mandelbrot.parent != julia.parent) return;
+            int m = mandelbrot.GetSiblingIndex(), j = julia.GetSiblingIndex();
+            if ((m > j) == mandelbrotInFront) return;
+            Transform front = mandelbrotInFront ? mandelbrot : julia, back = mandelbrotInFront ? julia : mandelbrot;
+            int first = Mathf.Min(m, j), last = Mathf.Max(m, j);
+            front.SetSiblingIndex(last);    // the children between the two move one place down...
+            back.SetSiblingIndex(first);    // ...and one place up again
         }
 
         void PlaceView(RectTransform page, string name, Rect r, float viewDesign) {

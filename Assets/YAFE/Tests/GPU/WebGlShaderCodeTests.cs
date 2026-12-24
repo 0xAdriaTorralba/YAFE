@@ -28,14 +28,23 @@ namespace YAFE.GPU.Tests {
     /// The limits of the check. It reads one line at a time: it does not see a truth value that the code copies to
     /// an integer variable before the operation, and it does not see a comparison of the bits with a value that is
     /// not zero. It calls an AND or OR of two truth values wrong, also when the code only compares the result with
-    /// zero, which is right for each NaN.
+    /// zero, which is right for each NaN. It reads a vector of constants when each part is a number; in a vector
+    /// with a part that is not a number, it reads only the number next to the AND. A negative decimal number counts
+    /// as wrong (it has the sign bit); the check does not read a negative number in another form.
     public class WebGlShaderCodeTests {
 
         // The bits of a float variable: floatBitsToUint(v) or floatBitsToInt(v), with the casts around it.
         const string Cast = @"(?:(?:u?int|[ui]vec[234])\()*";
         const string FloatBits = Cast + @"floatBitsTo(?:Uint|Int)\([A-Za-z_][A-Za-z_0-9]*(?:\.[xyzw]+)?\)\)*";
-        // An integer constant, with the casts around it.
-        const string Constant = Cast + @"(?<constant>0[xX][0-9A-Fa-f]+|[0-9]+)[uU]?\)*";
+        // An integer number, with its sign when it is a negative decimal. It does not start in a name or after a
+        // point (u_xlati39 has no constant 39).
+        const string Number = @"(?<![A-Za-z_0-9.])(?<constant>0[xX][0-9A-Fa-f]+|-?[0-9]+)[uU]?";
+        // A complete vector of integer numbers, each with its casts: uvec3(1065353216u, uint(0u), 0u). The closing
+        // parenthesis is a part of it: in uvec2(1058642330u, 1065353216u & ...) the AND reads only the last number.
+        const string Part = @"(?:u?int\()*" + Number + @"\)*";
+        const string Vector = @"[ui]vec[234]\(\s*" + Part + @"(?:\s*,\s*" + Part + @")+\s*\)";
+        // An integer constant or a vector of them, with the casts around it. Each number is a capture of "constant".
+        const string Constant = "(?:" + Cast + Vector + "|" + Cast + Number + @")\)*";
 
         static readonly Regex[] Hazards = {
             new Regex(FloatBits + @"\s*[&|]\s*" + FloatBits),     // AND or OR of the bits of two float variables
@@ -66,12 +75,17 @@ namespace YAFE.GPU.Tests {
             }
             foreach (Regex and in AndWithConstant) {
                 foreach (Match match in and.Matches(line)) {
-                    string text = match.Groups["constant"].Value;
-                    bool hex = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
-                    // A constant that does not fit in 32 bits is not one that the generator writes: it counts as wrong.
-                    if (!ulong.TryParse(hex ? text.Substring(2) : text, hex ? System.Globalization.NumberStyles.HexNumber : System.Globalization.NumberStyles.None,
-                                        System.Globalization.CultureInfo.InvariantCulture, out ulong constant)) return true;
-                    if (constant > uint.MaxValue || ((uint)constant & ~BitsThatStay) != 0u) return true;
+                    // One capture for a number, one for each part of a vector of numbers.
+                    foreach (Capture part in match.Groups["constant"].Captures) {
+                        string text = part.Value;
+                        // A negative number has the sign bit, which is not one of the bits that stay.
+                        if (text.StartsWith("-", StringComparison.Ordinal)) return true;
+                        bool hex = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+                        // A constant that does not fit in 32 bits is not one that the generator writes: it counts as wrong.
+                        if (!ulong.TryParse(hex ? text.Substring(2) : text, hex ? System.Globalization.NumberStyles.HexNumber : System.Globalization.NumberStyles.None,
+                                            System.Globalization.CultureInfo.InvariantCulture, out ulong constant)) return true;
+                        if (constant > uint.MaxValue || ((uint)constant & ~BitsThatStay) != 0u) return true;
+                    }
                 }
             }
             return false;
@@ -101,6 +115,36 @@ namespace YAFE.GPU.Tests {
                 "        u_xlati36 = int(uint(uint(floatBitsToUint(_DSOne)) ^ 1065353216u));",
                 "        u_xlat2.xy = uintBitsToFloat(uvec2(uint(u_xlati36) ^ uint(floatBitsToUint(u_xlat2.x)), uint(u_xlati36) ^ uint(floatBitsToUint(u_xlat2.y))));",
                 "    u_xlat1.w = float(intBitsToFloat(int(0xFFFFFFFFu)));",
+            });
+            CollectionAssert.IsEmpty(HazardLines(right));
+        }
+
+        /// Local issue 57, points 1 and 2: a number at the end of a name is not a constant, and each part of a vector of
+        /// constants counts.
+        [Test]
+        public void TheCheck_ReadsAConstantAsAWhole_AndEachPartOfAVectorOfConstants() {
+            // An AND of an integer variable with the bits of a float variable is outside the check (see the limits). The
+            // number at the end of the name of the variable must not change that.
+            Assert.AreEqual(0, HazardLines("u_xlat0.x = uintBitsToFloat(uint(u_xlati0) & uint(floatBitsToUint(u_xlat0.x)));").Count, "u_xlati0");
+            Assert.AreEqual(0, HazardLines("u_xlat0.x = uintBitsToFloat(uint(u_xlati39) & uint(floatBitsToUint(u_xlat0.x)));").Count, "u_xlati39");
+            Assert.AreEqual(0, HazardLines("u_xlat0.x = uintBitsToFloat(uint(floatBitsToUint(u_xlat0.x)) & uint(u_xlati39));").Count, "u_xlati39 on the right");
+            // A vector of constants: 1.0, 0.6 and 0.0. The part with the bits of 0.6 is wrong, at each place.
+            Assert.AreEqual(1, HazardLines("u_xlat2.xyz = uintBitsToFloat(floatBitsToUint(u_xlat1.xxx) & uvec3(1065353216u, 1058642330u, 0u));").Count, "0.6 in the middle");
+            Assert.AreEqual(1, HazardLines("u_xlat2.xyz = uintBitsToFloat(uvec3(1058642330u, 1065353216u, 0u) & floatBitsToUint(u_xlat1.xxx));").Count, "0.6 at the start, the vector on the left");
+            Assert.AreEqual(1, HazardLines("u_xlat2.xy = uintBitsToFloat(floatBitsToUint(u_xlat1.xx) & uvec2(uint(1065353216u), uint(0xBF800000u)));").Count, "-1.0 at the end, with casts");
+            // A negative decimal number has the sign bit: the bits of -1.0 as an int.
+            Assert.AreEqual(1, HazardLines("u_xlati2 = floatBitsToInt(u_xlat1.x) & -1082130432;").Count, "-1.0 as a negative number");
+            Assert.AreEqual(1, HazardLines("u_xlati2 = -1082130432 & floatBitsToInt(u_xlat1.x);").Count, "-1.0 as a negative number, on the left");
+            Assert.AreEqual(1, HazardLines("u_xlati2.xy = floatBitsToInt(u_xlat1.xx) & ivec2(1065353216, -1082130432);").Count, "-1.0 as a negative number in a vector");
+            string right = string.Join("\n", new[] {
+                "    u_xlat2.xyz = uintBitsToFloat(floatBitsToUint(u_xlat1.xxx) & uvec3(1065353216u, 1056964608u, 0u));",
+                "    u_xlat2.xyz = uintBitsToFloat(uvec3(1065353216u, 1056964608u, 0u) & floatBitsToUint(u_xlat1.xxx));",
+                // The second part of this vector is a value on its own: no AND reads it.
+                "    u_xlat2.xy = uintBitsToFloat(uvec2(uint(floatBitsToUint(u_xlat1.x)) & 1065353216u, 1058642330u));",
+                "    u_xlat2.x = 1.5 * float(uint(floatBitsToUint(u_xlat1.x)) & 1065353216u);",
+                // The same with the constant on the left: the AND reads only the second part, and the first part
+                // (the bits of 0.6) is a value on its own.
+                "    u_xlat2.xy = uintBitsToFloat(uvec2(1058642330u, 1065353216u & uint(floatBitsToUint(u_xlat1.x))));",
             });
             CollectionAssert.IsEmpty(HazardLines(right));
         }

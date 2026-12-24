@@ -1092,17 +1092,28 @@ Chromium on Metal and WebKit keep the bits 0x7FC00000 of that NaN, and SwiftShad
 `yafe_shade` now multiplies the colour by `escaped ? 1.0 : 0.0`, which is an AND with the bits of 1.0 and
 gives 1.0 for each NaN. The colour goes to the range 0 to 1 before the multiplication, because an infinite
 value of tan() times 0 is a NaN. That step does not change the pictures of the three legacy colormaps in the
-two browsers: 0 of the 354 000 pixels of each view differ between a build without it and a build with it. With
-the fix the check accepts only the full formula of the colour, and the numbers are those above. The other bit
+two browsers: 0 of the 354 000 pixels of each view differ between a build without it and a build with it. The
+app for iOS in a simulator (iPhone 17 Pro, iOS 27.3) draws the same pictures with a build of 761e819 and with a
+build that has the step: for "Colormap 1 (Sin)" and for "Colormap 3 (Tan)", 0 of the 3 162 132 pixels of the
+screen differ. With the fix the check accepts only the full formula of the colour, and the numbers are those
+above. The other bit
 operations of the generated code are right for each NaN (an AND with the bits of 1.0, a comparison with zero)
 or do not use a truth value (the XOR with `_DSOne`). `WebGlShaderCodeTests` compiles each shader of the app
 for WebGL with each combination of its local keywords (99 variants). It fails for a bit AND or OR of the bits
 of two float variables, for a bit NOT of one, and for an AND with a constant whose bits are not all in
 0x7FC00000 (0.6 would give 0.5): 68 lines before the fix, none with it. The check reads one line at a time, so
-it does not see a truth value that the code copies to an integer variable first.
+it does not see a truth value that the code copies to an integer variable first. It reads a constant as a whole
+number (the digits at the end of a name such as `u_xlati39` are not a constant) and each part of a vector of
+constants (`uvec3(1065353216u, 1058642330u, 0u)`). From a vector with a part that is not a number it reads only
+the number next to the AND. A negative decimal number counts as wrong, because it has the sign bit.
+
+The app for iOS, measured after the merge of the fix. A simulator build of 34a6f54 in an iPhone 17 Pro simulator
+with iOS 27.3 (1206 x 2622 pixels, Julia as the main view): dust at 1e-15 and at 1e-30 against the same
+reference counts, with the samples above the small view: 100.000 % (19 790 and 22 605 samples). The small
+Mandelbrot view was empty in these captures: local issue 58, in `docs/design/README.md`.
 
 Not checked:
 
 - A browser with a window, Safari, Firefox, and a browser on a phone.
-- An iPhone or an iPad, and a GPU that is not Apple silicon.
+- A real iPhone or iPad (the simulator check is above), and a GPU that is not Apple silicon.
 - The things in "What this bar does not cover".

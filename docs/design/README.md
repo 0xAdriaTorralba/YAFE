@@ -45,7 +45,10 @@ The shell per size class, the inspector from the option descriptors, immersive m
 - Regular (iPad, desktop, web): floating islands, sidebar (library), inspector (options; push at 1100 pt and up,
   overlay below). The inspector starts closed.
 - The fractal views are the existing uGUI views. The shell tells `ResponsiveLayout` where to place them
-  (`ResponsiveLayout.IViewHost`); the renderers do not change.
+  (`ResponsiveLayout.IViewHost`); the renderers do not change. When the two views overlap (the PiP),
+  `ResponsiveLayout` puts the small view after the other one in their page, so the small view is drawn in front
+  (`ShellLayout.InFront`). Before that the order was the order of the scene, with the Julia view in front: with
+  Julia as the main view the PiP frame was empty (local issue 58).
 - Immersive: a tap on the fractal (touch), F or U on every page (pointer). Esc exits.
 - Test hooks: `DescribeUi` answers for shell elements ("Tk ..." names), `DumpState` adds `ui`,
   `YAFE Toolkit Shell` takes `Command`, `DumpState` and `DescribeTargets` through `SendMessage`.
@@ -60,7 +63,9 @@ The shell per size class, the inspector from the option descriptors, immersive m
   `ShellHints.cs`; the uGUI panel ignores them): subheads (FRACTAL, ORBIT IMAGE), the colour-mode swatch strip, the
   3D type grid with app renders (`Resources/YafeToolkit/Types/`), steppers (Degree, Power), segmented Inside and Fog,
   colour cycling with play / pause, and an Edit palettes row. A Save palette button is under the swatch strip while the
-  page shows the palette of a link: that palette is temporary until the user saves it.
+  page shows the palette of a link: that palette is temporary until the user saves it. A bookmark or a gallery place
+  that the user opens is a choice of the user: its colormap becomes the setting, also when the page shows that
+  colormap already from a link (local issue 57).
 - The CPU orbit image rows (Exposure, Gamma, Stop accumulation) are in the View tab under ORBIT IMAGE; the read-out
   shows "Buddhabrot · 45.8 M samples".
 - Slider values are editable fields: type a value and press Return; Esc reverts.

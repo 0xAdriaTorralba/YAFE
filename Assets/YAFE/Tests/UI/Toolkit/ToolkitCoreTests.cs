@@ -75,6 +75,24 @@ namespace YAFE.Tests.UI.Toolkit {
             Assert.AreEqual(ViewMode.Mandelbrot, ShellLayout.Swap(ViewMode.Julia));
         }
 
+        // Local issue 58: the view under the PiP frame is drawn in front of the view that covers the stage.
+        [Test]
+        public void TheSmallCellThatOverlapsIsInFront() {
+            var stage = new Rect(0f, 0f, 393f, 852f);
+            var pip = new Rect(285f, 650f, 96f, 96f);
+            Assert.IsTrue(ShellLayout.InFront(pip, stage), "the PiP cell is in front of the stage");
+            Assert.IsFalse(ShellLayout.InFront(stage, pip), "the stage is not in front of the PiP cell");
+            ShellLayout.ViewCells(new Rect(0f, 0f, 1280f, 800f), true, out Rect a, out Rect b);
+            Assert.IsFalse(ShellLayout.InFront(a, b), "cells side by side: the order of the scene");
+            Assert.IsFalse(ShellLayout.InFront(b, a), "cells side by side: the order of the scene");
+            ShellLayout.ViewCells(new Rect(0f, 0f, 800f, 1280f), true, out a, out b);
+            Assert.IsFalse(ShellLayout.InFront(a, b), "stacked cells: the order of the scene");
+            Assert.IsFalse(ShellLayout.InFront(b, a), "stacked cells: the order of the scene");
+            Assert.IsFalse(ShellLayout.InFront(Rect.zero, stage), "an empty cell (the PiP is hidden) is not in front");
+            Assert.IsFalse(ShellLayout.InFront(stage, Rect.zero), "no view is in front of an empty cell");
+            Assert.IsFalse(ShellLayout.InFront(pip, new Rect(0f, 0f, 200f, 600f)), "cells that do not overlap");
+        }
+
         // ---- sheet detents ----
 
         [Test]
