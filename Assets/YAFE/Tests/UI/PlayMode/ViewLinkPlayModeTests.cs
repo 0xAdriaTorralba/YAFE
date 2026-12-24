@@ -196,6 +196,93 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "a tab that the user opens is saved");
         }
 
+        // A link that the open app gets, a bookmark that the user opens: waits until it is applied.
+        static IEnumerator Applied(Component controller, Action act, string what) {
+            int before = Get<int>(controller, "AppliedCount");
+            act();
+            float start = Time.realtimeSinceStartup;
+            while (Get<int>(controller, "AppliedCount") == before && Time.realtimeSinceStartup - start < 30f) yield return null;
+            Assert.Greater(Get<int>(controller, "AppliedCount"), before, what + " was not applied");
+        }
+
+        // A bookmark in the list of this scene only: the test does not save the list.
+        static IEnumerator OpenABookmark(Component controller, string hash) {
+            var type = Type.GetType("YAFE.UI.BookmarkController, Assembly-CSharp");
+            Assert.IsNotNull(type, "BookmarkController type not found");
+            var bookmarks = type.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static).GetValue(null);
+            Assert.IsNotNull(bookmarks, "BookmarkController");
+            var bookmark = Get<BookmarkStore>(bookmarks, "Store").Add("A test bookmark", hash, "", 0L);
+            Assert.IsNotNull(bookmark, "the bookmark");
+            yield return Applied(controller, () => Call(bookmarks, "OpenBookmark", bookmark.id), "the bookmark");
+        }
+
+        // Local issue 60. A bookmark is a choice of the user: its iterations and its page become the settings through
+        // the change events. With the iterations and the page of a link on the screen, a bookmark with the same
+        // iterations on the same page gives no change event.
+        [UnityTest]
+        public IEnumerator ABookmarkWithTheIterationsAndThePageOfALinkMakesThemTheSettings() {
+            const string iterationsKey = "yafe.cpu2d.iterations", tabKey = "yafe.tab";
+            PlayerPrefs.SetInt(tabKey, 3);
+            PlayerPrefs.SetFloat(iterationsKey, 150f);
+            PlayerPrefs.Save();
+            Component controller = null;
+            yield return OpenWithLink("v=1&t=cpu2d&it=500", c => controller = c);
+            Assert.AreEqual("Cpu2D", ActivePage());
+            var fp = Get<object>(Find("MandelbrotCPU"), "fp");
+            Assert.AreEqual(500, Get<int>(fp, "maxIters"), "the view of the link has its iterations");
+            yield return new WaitForSecondsRealtime(0.8f);   // RememberSettings writes a slider value after 0.5 s
+            Assert.AreEqual(3, PlayerPrefs.GetInt(tabKey), "the link does not change the saved page");
+            Assert.AreEqual(150f, PlayerPrefs.GetFloat(iterationsKey), "the link does not change the saved iterations");
+
+            yield return OpenABookmark(controller, "v=1&t=cpu2d&it=500");
+            Assert.AreEqual("Cpu2D", ActivePage());
+            Assert.AreEqual(500, Get<int>(fp, "maxIters"), "the page keeps the iterations");
+            yield return new WaitForSecondsRealtime(0.8f);
+            Assert.AreEqual(500f, PlayerPrefs.GetFloat(iterationsKey), "the bookmark makes its iterations the setting of the user");
+            Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "the bookmark makes its page the page of the next start");
+        }
+
+        // The same on the 3D page, which has its own saved iterations.
+        [UnityTest]
+        public IEnumerator ABookmarkOfThe3DPageWithTheIterationsOfALinkMakesThemTheSetting() {
+            GpuTestGuard.RequireGraphicsDevice();
+            const string iterationsKey = "yafe.gpu3d.iterations", tabKey = "yafe.tab";
+            PlayerPrefs.SetInt(tabKey, 1);
+            PlayerPrefs.SetFloat(iterationsKey, 100f);
+            PlayerPrefs.Save();
+            Component controller = null;
+            yield return OpenWithLink("v=1&t=gpu3d&it=300", c => controller = c);
+            Assert.AreEqual("Gpu3D", ActivePage());
+            yield return new WaitForSecondsRealtime(0.8f);
+            StringAssert.Contains("it=300", ViewLinkBridge.GetHash(), "the view of the link has its iterations");
+            Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "the link does not change the saved page");
+            Assert.AreEqual(100f, PlayerPrefs.GetFloat(iterationsKey), "the link does not change the saved iterations");
+
+            yield return OpenABookmark(controller, "v=1&t=gpu3d&it=300");
+            yield return new WaitForSecondsRealtime(0.8f);
+            StringAssert.Contains("it=300", ViewLinkBridge.GetHash(), "the page keeps the iterations");
+            Assert.AreEqual(300f, PlayerPrefs.GetFloat(iterationsKey), "the bookmark makes its iterations the setting of the user");
+            Assert.AreEqual(3, PlayerPrefs.GetInt(tabKey), "the bookmark makes its page the page of the next start");
+        }
+
+        // A shared link stays temporary also when it comes after a bookmark with other values: the settings are those
+        // of the bookmark.
+        [UnityTest]
+        public IEnumerator ALinkAfterABookmarkDoesNotChangeTheSettings() {
+            const string iterationsKey = "yafe.cpu2d.iterations", tabKey = "yafe.tab";
+            Component controller = null;
+            yield return OpenWithLink("v=1&t=cpu2d&it=500", c => controller = c);
+            yield return OpenABookmark(controller, "v=1&t=cpu2d&it=300");
+            yield return new WaitForSecondsRealtime(0.8f);
+            Assert.AreEqual(300f, PlayerPrefs.GetFloat(iterationsKey), "the iterations of the bookmark");
+            Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "the page of the bookmark");
+            yield return Applied(controller, () => Call(controller, "OnHashChanged", "v=1&t=cpu2d&it=700"), "the link");
+            Assert.AreEqual(700, Get<int>(Get<object>(Find("MandelbrotCPU"), "fp"), "maxIters"), "the view of the link has its iterations");
+            yield return new WaitForSecondsRealtime(0.8f);
+            Assert.AreEqual(300f, PlayerPrefs.GetFloat(iterationsKey), "the link does not change the saved iterations");
+            Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "the link does not change the saved page");
+        }
+
         // Audit YF-2: a link must not put text with a format in a message of the app.
         [UnityTest]
         public IEnumerator TheNameInALinkHasNoFormatInTheMessage() {

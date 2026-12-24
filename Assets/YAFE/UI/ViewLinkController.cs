@@ -143,6 +143,9 @@ namespace YAFE.UI {
                 yield return null;
                 layout = ResponsiveLayout.Instance;
             }
+            // The page of a bookmark or of a place of the gallery is the page of the next start. A page change saves
+            // it; there is no page change when a shared link shows that page already (local issue 60).
+            if (!sharedPage.HasValue) RememberSettings.RememberPage(page);
             // InterfaceController.OnEnable redraws both CPU views 0.1 s after the page opens.
             yield return new WaitForSecondsRealtime(0.3f);
 
@@ -172,6 +175,7 @@ namespace YAFE.UI {
             yield return null;
             try {
                 SetOptions(() => ApplyNumbers(link, root));
+                if (!sharedPage.HasValue) RememberOpenedIterations(page, link, root);
             } catch (Exception e) { ok = false; Debug.LogWarning("[ViewLink] numbers: " + e); }
             yield return null;
             try {
@@ -243,6 +247,15 @@ namespace YAFE.UI {
                 var o = PageOptions.For3D(root);
                 if (o != null) SetNumbers((o.Iterations, s.iterations), (o.Power, s.degree));
             }
+        }
+
+        // The same for the iterations of an opened bookmark or place (local issue 60): the change event saves them,
+        // and there is no event when the page shows that count already, as the count of a shared link. The page has
+        // the count of the bookmark now, in the range of the page.
+        static void RememberOpenedIterations(YafePage page, ViewLinkState s, Transform root) {
+            if (!s.iterations.HasValue) return;
+            NumberParameter iterations = s.Is2D ? PageOptions.For2D(root)?.Iterations : PageOptions.For3D(root)?.Iterations;
+            if (iterations != null) RememberSettings.RememberIterations(page, iterations.Value);
         }
 
         // One release after all changes: the CPU page draws its views again on a release, and once is enough.
