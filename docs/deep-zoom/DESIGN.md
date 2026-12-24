@@ -792,10 +792,11 @@ The table of section 7 holds for the Julia view too. The conditions are those of
 In the other cases the page draws the Julia view with the double-single path, as before.
 The smallest width of the Julia view is 1e-32 when the settings allow the path, and 1e-13 elsewhere.
 As for the Mandelbrot plane, the smallest width does not look at the centre or at the seed. The page cannot
-make a view outside the two conditions: the camera keeps each part of the centre in [-2, 2], and a seed is a
-point of the Mandelbrot view, the first seed of a family, or a value of a link (-4 to 4). Settings that only
-code can make (a centre part of 128 or more, a seed part of 1e9 or more) have the double-single path down to
-1e-32.
+make a view outside the two conditions. The camera keeps each part of the centre in [-2, 2]. A seed is one of
+these: the seed (0, 0) of the start of the page, a point of the Mandelbrot view, the first seed of a family,
+the seed of a place of the gallery (the largest part is 1.7549), or a value of a link (-4 to 4). Settings that
+only code can make (a centre part of 128 or more, a seed part of 1e9 or more) have the double-single path down
+to 1e-32.
 
 ### Seed, links and bookmarks
 
@@ -1045,7 +1046,9 @@ two orbit traps, with the perturbation path and with the double-single path (64 
 channel). Measured: 4092, 4094 and 4081 of the 4096 pixels (99.6 % or more).
 
 An orbit with two values (a view centre or a seed far from the set: the second value is above 256). A Unity
-test draws two such views: each pixel escapes with the count 0.
+test draws two such views: each pixel escapes with the count 0. One more test, added after the review: the
+seed 300 with a view centre near i sqrt(300), where the first value of each pixel is near 0 and a pixel can go
+to the orbit of 0, which has two values. Each pixel escapes with the count 1.
 
 Tests. The two full suites at commit ae56b5d: EditMode 987 of 993 passed, and the other 6 are the tests that
 write images or measure (they run only when they are selected by name). PlayMode 177 of 178 passed, and the
