@@ -24,7 +24,9 @@ namespace YAFE.Compute {
 
         /// <summary>Wall time of one batch that the threads aim at, in milliseconds.</summary>
         public const double TargetBatchMs = 8.0;
-        private const int FirstBatch = 128, MinBatch = 8, MaxBatch = 1 << 16;
+        /// <summary>Limits of the samples of one batch.</summary>
+        public const int MinBatch = 8, MaxBatch = 1 << 16;
+        private const int FirstBatch = 128;
 
         private sealed class Worker {
             public float[] Hist;
@@ -99,6 +101,26 @@ namespace YAFE.Compute {
             }
         }
 
+        /// <summary>Batches that the threads have started, all threads. After a <see cref="Cancel"/> a thread starts one
+        /// more batch at most.</summary>
+        public int BatchesStarted { get { return Volatile.Read(ref nextBatch) + 1; } }
+
+        /// <summary>Samples of the next batch of a thread, after a batch of <paramref name="samples"/> that took
+        /// <paramref name="ms"/> milliseconds.</summary>
+        public static int NextBatchSamples(int samples, double ms) {
+            if (ms < TargetBatchMs * 0.5 && samples < MaxBatch) return samples * 2;
+            if (ms > TargetBatchMs * 2.0 && samples > MinBatch) return Math.Max(MinBatch, (int)(samples * TargetBatchMs / ms));
+            return samples;
+        }
+
+        /// <summary>
+        /// Samples of the first batch with a new table. The table can make a sample much dearer (it moves the samples to
+        /// long orbits): the batches start small again, so one batch never runs for long (cancel, fresh snapshots).
+        /// </summary>
+        public static int BatchSamplesAfterTable(int samples) {
+            return Math.Max(MinBatch, samples / 16);
+        }
+
         /// <summary>Importance table of the next batches (null = uniform samples).</summary>
         public BuddhabrotCellTable Table { get { return Volatile.Read(ref table); } }
 
@@ -170,18 +192,15 @@ namespace YAFE.Compute {
                     uint batch = (uint)Interlocked.Increment(ref nextBatch);
                     BuddhabrotCellTable t = Volatile.Read(ref table);
                     if (t != lastTable) {
-                        // A new table can make a sample much dearer (it moves the samples to long orbits): the
-                        // batches start small again, so one batch never runs for long (cancel, fresh snapshots).
                         lastTable = t;
-                        batchSamples = Math.Max(MinBatch, batchSamples / 16);
+                        batchSamples = BatchSamplesAfterTable(batchSamples);
                     }
                     watch.Restart();
                     long hits = BuddhabrotKernel.RunBatch(in p, t, batch, batchSamples, hist, orbitX, orbitY, cellCost, cellHits);
                     double ms = watch.Elapsed.TotalMilliseconds;
                     Interlocked.Add(ref w.Samples, batchSamples);
                     Interlocked.Add(ref w.Hits, hits);
-                    if (ms < TargetBatchMs * 0.5 && batchSamples < MaxBatch) batchSamples *= 2;
-                    else if (ms > TargetBatchMs * 2.0 && batchSamples > MinBatch) batchSamples = Math.Max(MinBatch, (int)(batchSamples * TargetBatchMs / ms));
+                    batchSamples = NextBatchSamples(batchSamples, ms);
                 }
             } catch (Exception e) {
                 Interlocked.CompareExchange(ref error, e, null);

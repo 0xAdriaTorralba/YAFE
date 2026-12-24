@@ -662,40 +662,82 @@ namespace YAFE.Compute.Tests {
 
         // ---- desktop threads ----
 
+        // The sampler threads have a low priority: on a busy machine they can wait for seconds for a core (local issue
+        // 56). The tests of the job wait for a state and count batches; this time only ends a test that hangs.
+        const double HangSeconds = 120.0;
+
+        static void WaitFor(Func<bool> done, string what) {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (!done()) {
+                if (watch.Elapsed.TotalSeconds > HangSeconds) Assert.Fail(what + " (waited " + HangSeconds + " s)");
+                Thread.Sleep(1);
+            }
+        }
+
+        // Waits until both halves have samples, and the job at least so many.
+        static void WaitForSamples(BuddhabrotJob job, BuddhabrotImage image, long samples) {
+            WaitFor(() => {
+                Assert.IsNull(job.Error);
+                if (job.Samples < samples) return false;
+                job.Collect(image);
+                return image.SamplesA > 0 && image.SamplesB > 0;
+            }, "the job did not count " + samples + " samples in both halves");
+        }
+
+        // The time of a cancel is the time of the batches in progress. The size of a batch follows its time, so a batch
+        // is short on a slow machine too.
+        [Test]
+        public void Job_BatchSizeFollowsTheTimeOfABatch() {
+            const double target = BuddhabrotJob.TargetBatchMs;
+            const int min = BuddhabrotJob.MinBatch, max = BuddhabrotJob.MaxBatch;
+            Assert.LessOrEqual(target, 10.0, "a cancel must not take long");
+            Assert.AreEqual(256, BuddhabrotJob.NextBatchSamples(128, target * 0.4), "a short batch doubles");
+            Assert.AreEqual(128, BuddhabrotJob.NextBatchSamples(128, target), "a batch of the right time stays");
+            Assert.AreEqual(100, BuddhabrotJob.NextBatchSamples(1000, target * 10.0), "a long batch shrinks at once to the target");
+            Assert.AreEqual(max, BuddhabrotJob.NextBatchSamples(max, 0.0), "largest batch");
+            Assert.AreEqual(min, BuddhabrotJob.NextBatchSamples(min, 1000.0), "smallest batch");
+            Assert.AreEqual(min, BuddhabrotJob.NextBatchSamples(1000, 1e6), "smallest batch");
+            Assert.AreEqual(1000, BuddhabrotJob.BatchSamplesAfterTable(16000), "a new table starts with small batches");
+            Assert.AreEqual(min, BuddhabrotJob.BatchSamplesAfterTable(min));
+        }
+
         [Test]
         public void Job_AccumulatesInBothHalves_AndCancelStopsEveryThread() {
             BuddhabrotParams p = Params(BuddhabrotMode.Buddhabrot, 96, 64, 200);
-            int before = BuddhabrotJob.LiveThreads;
+            WaitFor(() => BuddhabrotJob.LiveThreads == 0, "threads of another test still run");
             var job = new BuddhabrotJob(in p, 3).Start();
             Assert.AreEqual(3, job.ThreadCount);
+            // Threads 0 and 2 fill half A, thread 1 fills half B.
             var image = new BuddhabrotImage(in p);
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            while (job.Samples < 50000 && watch.ElapsedMilliseconds < 20000) Thread.Sleep(10);
-            job.Collect(image);
-            Assert.IsNull(job.Error);
-            Assert.Greater(image.SamplesA, 0, "threads 0 and 2 fill half A");
-            Assert.Greater(image.SamplesB, 0, "thread 1 fills half B");
+            WaitForSamples(job, image, 50000);
+            long samplesAfter = job.Samples;
             Assert.Greater(Sum(image.A), 0.0);
             Assert.Greater(Sum(image.B), 0.0);
-            // Collect reads the sample numbers first: the statistics hold those samples and at most the batch that
-            // every thread is working on.
+            // Collect reads the sample numbers first: the statistics hold those samples at least. At most they hold the
+            // samples of the batches that ended before the end of Collect and the batch that every thread is working on.
             double cost = 0.0;
             foreach (double c in image.CellCost) cost += c;
             int perSampleMax = BuddhabrotKernel.SampleCost + 2 * p.MaxIters;
             Assert.GreaterOrEqual(cost, (double)BuddhabrotKernel.SampleCost * image.Samples, "cell statistics");
-            Assert.LessOrEqual(cost, (double)perSampleMax * (image.Samples + 3 * 65536), "cell statistics");
+            Assert.LessOrEqual(cost, (double)perSampleMax * (samplesAfter + 3 * BuddhabrotJob.MaxBatch), "cell statistics");
             // An importance table on the fly.
             var table = BuddhabrotCellTable.FromStats(image.CellCost, image.CellHits, image.Samples, 1);
             job.SetTable(table);
             Assert.AreSame(table, job.Table);
-            Thread.Sleep(50);
+            // The batches that start from here on use the table.
+            int batches = job.BatchesStarted;
+            WaitFor(() => job.BatchesStarted >= batches + 2 * job.ThreadCount, "no batch with the table");
+            Assert.IsFalse(job.IsCompleted);
+            // Each thread ends its batch, and starts one more at most: it can be between the check and the start.
             job.Cancel();
-            watch.Restart();
-            while (!job.IsCompleted && watch.ElapsedMilliseconds < 5000) Thread.Sleep(1);
-            Assert.IsTrue(job.IsCompleted, "threads still run " + watch.ElapsedMilliseconds + " ms after the cancel");
-            Debug.Log("[YAFE-TEST] Buddhabrot job: cancel took " + watch.ElapsedMilliseconds + " ms");
-            Assert.Less(watch.ElapsedMilliseconds, 1000, "cancel latency");
-            Assert.AreEqual(before, BuddhabrotJob.LiveThreads);
+            int atCancel = job.BatchesStarted;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            WaitFor(() => job.IsCompleted, "threads still run after the cancel");
+            int more = job.BatchesStarted - atCancel;
+            Debug.Log("[YAFE-TEST] Buddhabrot job: cancel took " + watch.ElapsedMilliseconds + " ms and " + more + " more batches");
+            Assert.LessOrEqual(more, job.ThreadCount, "batches that started after the cancel");
+            Assert.IsNull(job.Error);
+            Assert.AreEqual(0, BuddhabrotJob.LiveThreads);
             Assert.Throws<ArgumentException>(() => job.SetTable(BuddhabrotCellTable.FromWeights(new[] { 1.0, 2.0 }, 1)));
         }
 
@@ -705,13 +747,11 @@ namespace YAFE.Compute.Tests {
             // written during the copy, so every count has its mirror image.
             BuddhabrotParams p = Params(BuddhabrotMode.Buddhabrot, 96, 64, 200);
             var job = new BuddhabrotJob(in p, 2, false).Start();
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            while (job.Samples < 50000 && watch.ElapsedMilliseconds < 20000) Thread.Sleep(10);
-            job.Cancel();
-            while (!job.IsCompleted && watch.ElapsedMilliseconds < 30000) Thread.Sleep(1);
-            Assert.IsTrue(job.IsCompleted);
-            Assert.IsNull(job.Error);
             var image = new BuddhabrotImage(in p);
+            WaitForSamples(job, image, 50000);
+            job.Cancel();
+            WaitFor(() => job.IsCompleted, "threads still run after the cancel");
+            Assert.IsNull(job.Error);
             job.Collect(image);
             Assert.AreEqual(job.Samples, image.Samples, "the totals of every finished batch");
             Assert.Greater(Sum(image.A), 0.0);
