@@ -684,8 +684,8 @@ namespace YAFE.Compute.Tests {
             }, "the job did not count " + samples + " samples in both halves");
         }
 
-        // The time of a cancel is the time of the batches in progress. The size of a batch follows its time, so a batch
-        // is short on a slow machine too.
+        // The time of a cancel is the time of the batches in progress. The size of a batch follows the time of the batch
+        // before it, so the batches of a slow machine get smaller.
         [Test]
         public void Job_BatchSizeFollowsTheTimeOfABatch() {
             const double target = BuddhabrotJob.TargetBatchMs;
@@ -695,6 +695,7 @@ namespace YAFE.Compute.Tests {
             Assert.AreEqual(128, BuddhabrotJob.NextBatchSamples(128, target), "a batch of the right time stays");
             Assert.AreEqual(100, BuddhabrotJob.NextBatchSamples(1000, target * 10.0), "a long batch shrinks at once to the target");
             Assert.AreEqual(max, BuddhabrotJob.NextBatchSamples(max, 0.0), "largest batch");
+            Assert.AreEqual(max, BuddhabrotJob.NextBatchSamples(max - 1, 0.0), "largest batch");
             Assert.AreEqual(min, BuddhabrotJob.NextBatchSamples(min, 1000.0), "smallest batch");
             Assert.AreEqual(min, BuddhabrotJob.NextBatchSamples(1000, 1e6), "smallest batch");
             Assert.AreEqual(1000, BuddhabrotJob.BatchSamplesAfterTable(16000), "a new table starts with small batches");
@@ -705,8 +706,33 @@ namespace YAFE.Compute.Tests {
         public void Job_AccumulatesInBothHalves_AndCancelStopsEveryThread() {
             BuddhabrotParams p = Params(BuddhabrotMode.Buddhabrot, 96, 64, 200);
             WaitFor(() => BuddhabrotJob.LiveThreads == 0, "threads of another test still run");
-            var job = new BuddhabrotJob(in p, 3).Start();
+            var job = new BuddhabrotJob(in p, 3);
             Assert.AreEqual(3, job.ThreadCount);
+            // Each thread writes only its own list, and the test reads them after the end of the threads.
+            var ended = new[] { new List<(int samples, double ms, bool newTable)>(), new List<(int samples, double ms, bool newTable)>(), new List<(int samples, double ms, bool newTable)>() };
+            job.BatchEnded = (thread, samples, ms, newTable) => ended[thread].Add((samples, ms, newTable));
+            job.Start();
+            try {
+                CheckTheJob(job, p);
+            } finally {
+                job.Cancel();
+            }
+            int batches = 0, tables = 0;
+            foreach (var thread in ended) {
+                for (int i = 0; i < thread.Count; i++) {
+                    batches++;
+                    if (thread[i].newTable) tables++;
+                    if (i == 0) continue;
+                    int size = BuddhabrotJob.NextBatchSamples(thread[i - 1].samples, thread[i - 1].ms);
+                    if (thread[i].newTable) size = BuddhabrotJob.BatchSamplesAfterTable(size);
+                    Assert.AreEqual(size, thread[i].samples, "the size of batch " + i + " follows the time of the batch before it");
+                }
+            }
+            Assert.AreEqual(job.BatchesStarted, batches, "each batch that started has ended");
+            Assert.Greater(tables, 0, "batches with a new table");
+        }
+
+        static void CheckTheJob(BuddhabrotJob job, BuddhabrotParams p) {
             // Threads 0 and 2 fill half A, thread 1 fills half B.
             var image = new BuddhabrotImage(in p);
             WaitForSamples(job, image, 50000);
@@ -726,7 +752,10 @@ namespace YAFE.Compute.Tests {
             Assert.AreSame(table, job.Table);
             // The batches that start from here on use the table.
             int batches = job.BatchesStarted;
-            WaitFor(() => job.BatchesStarted >= batches + 2 * job.ThreadCount, "no batch with the table");
+            WaitFor(() => {
+                Assert.IsNull(job.Error);
+                return job.BatchesStarted >= batches + 2 * job.ThreadCount;
+            }, "no batch with the table");
             Assert.IsFalse(job.IsCompleted);
             // Each thread ends its batch, and starts one more at most: it can be between the check and the start.
             job.Cancel();
@@ -748,8 +777,11 @@ namespace YAFE.Compute.Tests {
             BuddhabrotParams p = Params(BuddhabrotMode.Buddhabrot, 96, 64, 200);
             var job = new BuddhabrotJob(in p, 2, false).Start();
             var image = new BuddhabrotImage(in p);
-            WaitForSamples(job, image, 50000);
-            job.Cancel();
+            try {
+                WaitForSamples(job, image, 50000);
+            } finally {
+                job.Cancel();
+            }
             WaitFor(() => job.IsCompleted, "threads still run after the cancel");
             Assert.IsNull(job.Error);
             job.Collect(image);

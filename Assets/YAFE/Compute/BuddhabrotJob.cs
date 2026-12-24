@@ -105,10 +105,17 @@ namespace YAFE.Compute {
         /// more batch at most.</summary>
         public int BatchesStarted { get { return Volatile.Read(ref nextBatch) + 1; } }
 
+        /// <summary>
+        /// For tests: called by each thread after each of its batches, with the index of the thread, the samples of the
+        /// batch, its time in milliseconds and whether the batch was the first with a new table. Set it before
+        /// <see cref="Start"/>.
+        /// </summary>
+        public Action<int, int, double, bool> BatchEnded;
+
         /// <summary>Samples of the next batch of a thread, after a batch of <paramref name="samples"/> that took
         /// <paramref name="ms"/> milliseconds.</summary>
         public static int NextBatchSamples(int samples, double ms) {
-            if (ms < TargetBatchMs * 0.5 && samples < MaxBatch) return samples * 2;
+            if (ms < TargetBatchMs * 0.5 && samples < MaxBatch) return Math.Min(MaxBatch, samples * 2);
             if (ms > TargetBatchMs * 2.0 && samples > MinBatch) return Math.Max(MinBatch, (int)(samples * TargetBatchMs / ms));
             return samples;
         }
@@ -191,7 +198,8 @@ namespace YAFE.Compute {
                 while (!token.IsCancellationRequested) {
                     uint batch = (uint)Interlocked.Increment(ref nextBatch);
                     BuddhabrotCellTable t = Volatile.Read(ref table);
-                    if (t != lastTable) {
+                    bool newTable = t != lastTable;
+                    if (newTable) {
                         lastTable = t;
                         batchSamples = BatchSamplesAfterTable(batchSamples);
                     }
@@ -200,6 +208,7 @@ namespace YAFE.Compute {
                     double ms = watch.Elapsed.TotalMilliseconds;
                     Interlocked.Add(ref w.Samples, batchSamples);
                     Interlocked.Add(ref w.Hits, hits);
+                    BatchEnded?.Invoke(index, batchSamples, ms, newTable);
                     batchSamples = NextBatchSamples(batchSamples, ms);
                 }
             } catch (Exception e) {

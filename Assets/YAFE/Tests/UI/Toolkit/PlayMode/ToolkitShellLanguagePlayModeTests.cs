@@ -86,6 +86,37 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             yield return CheckEveryText(code, "Gpu2D", dpi);
         }
 
+        // A label that got the height of its lines gives it back when the font gets smaller (a pointer has a smaller font
+        // than a touch screen): no blank line stays.
+        [UnityTest]
+        public IEnumerator AKeptHeight_GoesAwayWithASmallerFont() {
+            Component shell = null;
+            try {
+                SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedDpi", (float?)320f);
+                SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedTouch", (bool?)true);
+                SetStatic(ShellType(), "SimulatedScreenPt", (Vector2?)new Vector2(1280f, 800f));
+                yield return OpenShell(s => shell = s);
+                // A label of the test: the shell builds most of its labels again, or gives them another text.
+                var tk = AppType("YAFE.UI.Toolkit.Tk");
+                var label = (Label)tk.GetMethod("Text", AnyStatic).Invoke(null, new object[] { "short", new[] { "tk-wline" } });
+                label.style.position = Position.Absolute;
+                label.style.width = 300f;
+                Root(shell).Add(label);
+                yield return Frames(4);
+                label.text = string.Join(" ", Enumerable.Repeat("the point under the finger", 20));
+                yield return Frames(4);
+                float before = label.layout.height;
+                Assert.Greater(label.style.minHeight.value.value, 0f, "the label did not keep a height: the test checks nothing");
+                SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedTouch", (bool?)false);
+                yield return Frames(6);
+                float need = (float)tk.GetMethod("LinesHeight", AnyStatic).Invoke(null, new object[] { label });
+                Assert.Less(need, before - 1f, "the smaller font needs less height");
+                Assert.AreEqual(need, label.contentRect.height, 1.5f, "height of the label");
+            } finally {
+                SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedDpi", null);
+            }
+        }
+
         static IEnumerator CheckEveryText(string code, string page, float dpi) {
             var problem = ShellType().GetMethod("TextProblem", AnyStatic);
             var bad = new List<string>();
@@ -108,6 +139,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                         yield return OpenPanel(shell, panel);
                         foreach (var l in ShownLabels(shell)) {
                             checkedTexts++;
+                            if (l.style.minHeight.value.value > 0f) Debug.Log("[Test] " + dpi + " dpi, " + screen.name + ", " + panel + ": got the height of its lines: " + l.text);
                             if (problem.Invoke(null, new object[] { l, rect }) is string why) bad.Add(screen.name + ", " + panel + ": '" + l.text + "' " + why);
                         }
                         string over = IslandsOverlap(shell);

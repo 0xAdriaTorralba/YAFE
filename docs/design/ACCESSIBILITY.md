@@ -70,7 +70,7 @@ So a phone does not reach the 200 % of WCAG 1.4.4. That needs a layout for less 
 the browser works too.
 
 `EveryTextFits` measures the texts at 100 %, 150 % and 200 % in the three languages. `EveryTextFitsAtEachDensity` does the
-same at nine display densities.
+same for the page Gpu2D at nine display densities.
 
 ## Screen reader (VoiceOver on iOS)
 

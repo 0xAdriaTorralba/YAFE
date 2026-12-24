@@ -200,7 +200,10 @@ namespace YAFE.UI.Toolkit {
             }
             if (languageChanged) Rebuild();
             ChooseStartPage(layout);
+            float scaleBefore = Scale;
+            bool touchBefore = Touch;
             UpdateMetrics(rc);
+            if (root != null && (Touch != touchBefore || !Mathf.Approximately(Scale, scaleBefore))) Tk.ForgetKeptHeights(root);
             EnsureOptions(layout);
             HandleKeys();
 

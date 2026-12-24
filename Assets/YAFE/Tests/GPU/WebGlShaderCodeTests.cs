@@ -40,8 +40,9 @@ namespace YAFE.GPU.Tests {
         // An integer number, with its sign when it is a negative decimal. It does not start in a name or after a
         // point (u_xlati39 has no constant 39).
         const string Number = @"(?<![A-Za-z_0-9.])(?<constant>0[xX][0-9A-Fa-f]+|-?[0-9]+)[uU]?";
-        // A number with its casts, and the parenthesis that closes each of them ("open" counts them): uint(0u).
-        const string Part = @"(?:u?int\(\s*(?<open>))*" + Number + @"(?:\s*\)(?<-open>))*(?(open)(?!))";
+        // A part of a vector: a number with its casts, and the parenthesis that closes each of them ("open" counts them):
+        // uint(0u). The part ends there: 7u * u_xlatu3 is not a number.
+        const string Part = @"(?:u?int\(\s*(?<open>))*" + Number + @"(?:\s*\)(?<-open>))*(?(open)(?!))(?=\s*[,)])";
         // The numbers at the start of a vector: uvec3(1065353216u, uint(0u), 0u). On the left of an AND the vector must
         // be complete: in uvec2(1058642330u, 1065353216u & ...) the AND reads only the last number.
         const string VectorStart = @"[ui]vec[234]\(\s*" + Part + @"(?:\s*,\s*" + Part + ")+";
@@ -152,6 +153,8 @@ namespace YAFE.GPU.Tests {
                 // The same with the constant on the left: the AND reads only the second part, and the first part
                 // (the bits of 0.6) is a value on its own.
                 "    u_xlat2.xy = uintBitsToFloat(uvec2(1058642330u, 1065353216u & uint(floatBitsToUint(u_xlat1.x))));",
+                // The second part of this vector is not a number.
+                "    u_xlat2.xy = uintBitsToFloat(floatBitsToUint(u_xlat1.xy) & uvec2(1065353216u, 7u * u_xlatu3));",
                 // Local issue 61: the same with a cast around the second part.
                 "    u_xlat2.xy = uintBitsToFloat(uvec2(1058642330u, uint(1065353216u) & uint(floatBitsToUint(u_xlat1.x))));",
             });
