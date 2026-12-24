@@ -32,7 +32,28 @@ namespace YAFE.UI.Toolkit {
         public static Label Text(string text, params string[] classes) {
             var l = new Label(text) { pickingMode = PickingMode.Ignore };
             foreach (var c in classes) l.AddToClassList(c);
+            l.RegisterCallback<GeometryChangedEvent>(_ => KeepEveryLine(l));
+            l.RegisterCallback<ChangeEvent<string>>(_ => KeepEveryLine(l));
             return l;
+        }
+
+        // The layout finds the height of a text that wraps, and then puts the edges of the label on whole pixels. The
+        // label can lose a part of a pixel of its width there, and a line that filled it breaks: the text has one line
+        // more than the label, and that line is lost. Such a label gets the height that its lines need.
+        static void KeepEveryLine(Label l) {
+            if (l.panel == null || !(l.contentRect.width >= 1f) || l.resolvedStyle.whiteSpace != WhiteSpace.Normal) return;
+            float need = LinesHeight(l), extra = l.layout.height - l.contentRect.height;
+            bool kept = l.style.minHeight.keyword == StyleKeyword.Undefined && l.style.minHeight.value.value > 0f;
+            if (need > l.contentRect.height + 1f) l.style.minHeight = need + extra;
+            else if (kept && l.style.minHeight.value.value > need + extra + 1f) l.style.minHeight = StyleKeyword.Null;
+        }
+
+        // The height of all the lines of a text that wraps, at the width of its label. The engine rounds a width up to
+        // whole pixels, but not for an excess of 0.02 pixels or less: a label as wide as its longest line can be that
+        // much narrower than the line, and the engine then draws the line as it measured it.
+        public static float LinesHeight(Label l) {
+            float width = l.contentRect.width + 0.02f / Mathf.Max(l.scaledPixelsPerPoint, 0.01f);
+            return l.MeasureTextSize(l.text, width, VisualElement.MeasureMode.Exactly, 0f, VisualElement.MeasureMode.Undefined).y;
         }
 
         // Click on release inside, as a button does. 'down' runs on the pointer press (browser actions that need a

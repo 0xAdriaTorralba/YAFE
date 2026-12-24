@@ -765,9 +765,7 @@ namespace YAFE.UI.Toolkit {
                         if (word.Length > 0 && l.MeasureTextSize(word, 0f, Free, 0f, Free).x > width + 0.75f) return "the word '" + word + "' is wider than its label";
                     }
                 }
-                // A label as wide as its text has one line; the measure of a wrapped text can round to two there.
-                if (l.MeasureTextSize(l.text, 0f, Free, 0f, Free).x > width + 0.75f
-                    && l.MeasureTextSize(l.text, Mathf.Ceil(width), VisualElement.MeasureMode.Exactly, 0f, Free).y > height + 1.5f) return "the lines are higher than the label";
+                if (Tk.LinesHeight(l) > height + 1.5f) return "the lines are higher than the label";
             } else if (l.MeasureTextSize(l.text, 0f, Free, 0f, Free).x > width + 0.75f) return "the text is wider than its label";
             if (!InScroll(l) && (r.xMin < screen.xMin - 0.5f || r.xMax > screen.xMax + 0.5f)) return "outside the screen";
             if (CutByAncestor(l, r)) return "cut by a parent";

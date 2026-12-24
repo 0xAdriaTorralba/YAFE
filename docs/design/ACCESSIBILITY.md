@@ -69,7 +69,8 @@ The limit is the size that leaves 320 points on the short side, the smallest scr
 So a phone does not reach the 200 % of WCAG 1.4.4. That needs a layout for less than 320 points. In a browser the zoom of
 the browser works too.
 
-`EveryTextFits` measures the texts at 100 %, 150 % and 200 % in the three languages.
+`EveryTextFits` measures the texts at 100 %, 150 % and 200 % in the three languages. `EveryTextFitsAtEachDensity` does the
+same at nine display densities.
 
 ## Screen reader (VoiceOver on iOS)
 

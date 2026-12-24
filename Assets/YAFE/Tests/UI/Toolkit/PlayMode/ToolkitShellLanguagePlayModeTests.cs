@@ -70,13 +70,29 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
 
         // ---- every text fits ----
 
+        // The pixels per point are fixed: Screen.dpi is that of the display of the machine, and it changes with the
+        // resolution that the user chooses (local issue 56: 303 dpi in most runs and about 254 dpi in some).
         [UnityTest]
         public IEnumerator EveryTextFits([Values("ca", "es", "en")] string code, [Values("Gpu2D", "Cpu2D", "Gpu3D")] string page) {
+            yield return CheckEveryText(code, page, 320f);
+        }
+
+        // The layout puts the edges of a label on whole pixels, so its width changes by a part of a point with the
+        // density of the display. A line break at that place must not give a line more than the label has. The
+        // densities: a display at 1x, zooms of a browser, two of a MacBook Pro (254 dpi and 303 dpi, and 255 dpi, which
+        // had a text that did not fit), Android at 2.625x and an iPhone at 3x.
+        [UnityTest]
+        public IEnumerator EveryTextFitsAtEachDensity([Values("ca", "es", "en")] string code, [Values(160f, 176f, 200f, 240f, 254f, 255f, 303f, 420f, 480f)] float dpi) {
+            yield return CheckEveryText(code, "Gpu2D", dpi);
+        }
+
+        static IEnumerator CheckEveryText(string code, string page, float dpi) {
             var problem = ShellType().GetMethod("TextProblem", AnyStatic);
             var bad = new List<string>();
             int checkedTexts = 0;
             Component shell = null;
             try {
+                SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedDpi", (float?)dpi);
                 Loc.Choice = Loc.FromCode(code);
                 yield return OpenShell(s => shell = s);
                 Loc.ClearMissing();
@@ -98,12 +114,13 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                         if (over != null) bad.Add(screen.name + ", " + panel + ": " + over);
                     }
                 }
-                Debug.Log("[Test] " + code + " " + page + ": " + checkedTexts + " texts checked");
+                Debug.Log("[Test] " + code + " " + page + " " + dpi + " dpi: " + checkedTexts + " texts checked");
                 Assert.Greater(checkedTexts, 500);
                 foreach (string b in bad.Distinct()) Debug.Log("[Test] does not fit: " + b);
                 Assert.IsEmpty(bad, string.Join("\n", bad.Distinct().Take(60)));
                 CollectionAssert.IsEmpty(Loc.Missing, "texts that are not in the table");
             } finally {
+                SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedDpi", null);
                 ResetLanguage();
             }
         }
