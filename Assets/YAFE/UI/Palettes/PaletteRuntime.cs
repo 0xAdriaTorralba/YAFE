@@ -219,7 +219,8 @@ namespace YAFE.UI {
             return linkPalettes.Count > 0 && TemporaryIndex(colormap, StringComparison.Ordinal) >= 0;
         }
 
-        /// Puts the link palette that the page shows in the saved palettes. The page keeps it as its colormap.
+        /// Puts the link palette that the page shows in the saved palettes. The page keeps it as its colormap, and it
+        /// is the saved colormap of the page from then on.
         /// False when the page shows no link palette, or when the store cannot keep it (the page log says why).
         public static bool SaveLinkPalette(YafePage page) {
             int index = TemporaryIndex(ColormapOf(page), StringComparison.Ordinal);
@@ -227,7 +228,13 @@ namespace YAFE.UI {
             var palette = linkPalettes[index];
             linkPalettes.RemoveAt(index);   // the store can use the name now
             bool saved = Store.Save(palette, -1, out string problem) >= 0;
-            if (!saved) linkPalettes.Insert(index, palette);
+            if (saved) {
+                // The user keeps the palette that the page shows: it is the choice of the user now. A change event
+                // comes only when the place of the palette in the list changes.
+                RememberSettings.RememberColormap(page, palette.name);
+            } else {
+                linkPalettes.Insert(index, palette);
+            }
             LogsController.UpdateLogs(new[] { saved ? Loc.T("Saved '{0}'.", palette.name) : problem }, saved ? "#75FF00" : "#FFA600");
             return saved;
         }
