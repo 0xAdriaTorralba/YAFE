@@ -1105,7 +1105,7 @@ of two float variables, for a bit NOT of one, and for an AND with a constant who
 it does not see a truth value that the code copies to an integer variable first. It reads a constant as a whole
 number (the digits at the end of a name such as `u_xlati39` are not a constant) and each part of a vector of
 constants (`uvec3(1065353216u, 1058642330u, 0u)`). From a vector with a part that is not a number it reads only
-the number next to the AND.
+the number next to the AND. A negative decimal number counts as wrong, because it has the sign bit.
 
 The app for iOS, measured after the merge of the fix. A simulator build of 34a6f54 in an iPhone 17 Pro simulator
 with iOS 27.3 (1206 x 2622 pixels, Julia as the main view): dust at 1e-15 and at 1e-30 against the same
