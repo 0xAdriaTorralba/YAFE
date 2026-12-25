@@ -18,7 +18,18 @@ namespace YAFE.GPU {
         /// A view uses the orbit while its centre is less than this many view sizes from the reference point.
         public const double ReuseDistance = 2.0;
 
+        /// The disc of the series is larger than the image by this factor: a view that is rounded out to whole pixels
+        /// has pixel centres a little outside its extents (FractalGPU).
+        public const double SeriesMargin = 1.02;
+
+        /// The series is calculated again when its disc is more than this many times larger than a new one.
+        public const double SeriesLargestDisc = 2.0;
+
         float[] texels;         // RGBA floats of the texture
+        double[] values;        // the orbit of the Mandelbrot plane as doubles, for the series
+
+        readonly OrbitSeries series = new OrbitSeries();
+        int seriesBuild;        // the value of Builds when the series was calculated: the orbit that it belongs to
 
         /// The reference point: C of the Mandelbrot plane, or the start value of the second orbit of a Julia set.
         public DeepNumber X { get; private set; }
@@ -77,6 +88,36 @@ namespace YAFE.GPU {
         bool preparedJulia;
         float preparedSeedX, preparedSeedY;
 
+        /// How many times the series was calculated, and the time of the last calculation.
+        public int SeriesBuilds { get; private set; }
+        public double LastSeriesMilliseconds { get; private set; }
+
+        /// The series that skips iterations of an image of the Mandelbrot plane (docs/deep-zoom/DESIGN.md, section 16),
+        /// for this orbit. radius: of the smallest disc around the reference point that has the whole image. The series
+        /// is calculated again when the orbit is another one, when its disc does not have the image with the margin or
+        /// is more than 2 times too large, and for another escape radius or iteration limit. Null for the orbits of a
+        /// Julia set.
+        public OrbitSeries Series(double radius, double escapeRadius, int iterations) {
+            if (Texture == null || Count == 0 || Julia || !(radius > 0.0) || double.IsInfinity(radius)) return null;
+            radius *= SeriesMargin;
+            bool same = seriesBuild == Builds && escapeRadius == series.EscapeRadius && iterations == series.Iterations
+                && radius <= series.Radius && series.Radius <= SeriesLargestDisc * radius;
+            if (!same) {
+                var watch = Stopwatch.StartNew();
+                series.Calculate(values, Count, radius, escapeRadius, iterations);
+                seriesBuild = Builds;
+                SeriesBuilds++;
+                LastSeriesMilliseconds = watch.Elapsed.TotalMilliseconds;
+            }
+            return series;
+        }
+
+        /// The offset of a point origin + (x, y) from the reference point, rounded to a double.
+        public void Offset(DeepNumber originX, DeepNumber originY, double x, double y, out double offsetX, out double offsetY) {
+            offsetX = (ReferenceEquals(originX, null) ? DeepNumber.Zero : originX).Add(x).Subtract(X).ToDouble();
+            offsetY = (ReferenceEquals(originY, null) ? DeepNumber.Zero : originY).Add(y).Subtract(Y).ToDouble();
+        }
+
         /// Makes the orbit ready for a view: centre = origin + (centreX, centreY), with this size and iteration
         /// limit. Calculates the orbit again when it does not cover the view. Gives the offset of the view centre
         /// from the reference point (centre - reference point, rounded to a double).
@@ -126,7 +167,8 @@ namespace YAFE.GPU {
             int length = RowWidth * rows * 4;
             if (texels == null || texels.Length != length) texels = new float[length];
             else Array.Clear(texels, 0, length);
-            Count = DeepOrbit.Mandelbrot(cx, cy, iterations, texels);
+            if (values == null || values.Length != 2 * (iterations + 1)) values = new double[2 * (iterations + 1)];
+            Count = DeepOrbit.Mandelbrot(cx, cy, iterations, texels, values);
             X = cx;
             Y = cy;
             Julia = false;
@@ -193,6 +235,7 @@ namespace YAFE.GPU {
                 Texture = null;
             }
             texels = null;
+            values = null;
             Count = 0;
             Start = Last = 0;
             Julia = false;

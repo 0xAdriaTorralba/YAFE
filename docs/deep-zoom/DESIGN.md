@@ -1222,14 +1222,40 @@ but it needs the 26 images of section 15 again.
   belongs to the `ReferenceOrbit` and is calculated again when the orbit changes, when the disc does not
   contain the image any more, or when the radius of the image is less than half of R (a smaller disc gives a
   longer skip).
-- Uniforms: K vectors with the coefficients as pairs of floats (high and low parts of Re and Im), in the unit U
-  and scaled to a power of two P >= R, so dc / P is exact; and one vector with n, U / P and a flag.
+- Uniforms: `_SeriesTerms`, K vectors with the coefficients as pairs of floats (high and low parts of Re and Im), in
+  the unit U and scaled to a power of two P > R, so dc / P is exact; and `_SeriesInfo` with n (0 = no skip), U / P
+  and (R / P)^2.
 - The orbit texture does not change.
 - Shader, before the loop of the Mandelbrot plane: s = the polynomial (Horner, double-single), m = n, Z = Z(n), and the
-  loop starts with the count n and runs N - n times.
+  loop starts with the count n and runs N - n times. A pixel outside the disc starts at iteration 0.
 
 K is 16, or 8, 24 or 32 if the model shows that the mean of (iterations that are left + K) is more than 10 %
 smaller with it over the views of the bar and `valley_1e-30`.
+
+### The rules of the code
+
+These rules came with the code, after the results of the model. `OrbitSeriesTests` and `OrbitSeriesGpuTests` are
+their tests.
+
+- One owner. `ReferenceOrbit` has the orbit, the series and the number of the orbit that the series belongs to. A
+  series of another orbit is never used: the number is compared before each use.
+- Pan and pinch. R is 1.02 times the smallest radius that contains the image, because the screen path rounds a view
+  out to whole pixels. The series is calculated again when the image with this margin is not in its disc, or when
+  R is more than 2 times too large. The shader also looks at each pixel: outside the disc it does not skip.
+- Tiles. The orbit and the series are those of the whole image. A tile has only its own offset, so all tiles of a
+  picture or of a video frame skip the same iterations. Before this work each tile asked for an orbit near its own
+  centre. In an image much wider than the view the last tiles could then get another orbit.
+- The escape radius and N come from the material, not from the settings: a zoom video keeps the escape radius of its
+  first frame. A change of one of them gives a new series with the same orbit.
+- Each `Apply` writes `_SeriesInfo`, also when it is 0 (orbit trap, Julia set, switch off). So no value of the view
+  before stays in a material. The block is not in the variants with `_ORBIT_TRAP`, and not in the Julia loop.
+- `FractalShaderSetup.SkipIterations = false` gives the loop from iteration 0. It is for comparisons and has no
+  control in the app.
+- A coefficient that is smaller than 2^-80 of the first one becomes 0, and its size goes to E(n). Most iterations then
+  need less than 16 terms. The model in C does not do this. The tests compare the two skips.
+
+Two numbers still count all the iterations: `ViewCacheBudget.Units` and `ExportGeometry.GpuTileSize`. They choose the
+size of the parts that one frame draws. With the skip these parts are smaller than they could be, which is safe.
 
 ### Bars (fixed before the results)
 

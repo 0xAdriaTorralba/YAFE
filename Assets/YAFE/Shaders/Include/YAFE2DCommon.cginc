@@ -30,6 +30,11 @@ float4 _PerturbGrid;   // xy = size of the render target in pixels (0 = not know
 float4 _PerturbStep;   // one pixel of the grid / U: xy = high part, zw = low part
 float4 _PerturbUnit;   // x = U, the unit of the deltas (a power of two), y = 1 / U
 
+// The skip of iterations (section 16), for the Mandelbrot plane without orbit traps.
+float4 _SeriesTerms[16]; // the terms of the series, in units of U: (Re, Im, low part of Re, low part of Im)
+float4 _SeriesInfo;    // x = iterations to skip (0 = no skip), y = U / P: the series is a sum in dc / P,
+                       // z = the square of the radius of its disc, in units of P
+
 struct yafe_appdata {
     float4 vertex : POSITION;
     float2 texcoord : TEXCOORD0;

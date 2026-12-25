@@ -86,7 +86,7 @@ namespace YAFE.Export {
         }
 
         void RenderTile(PixelRect tile, byte[] rgb) {
-            ExportGeometry.ApplyGpuTileView(material, ExportGeometry.TileView(View, Width, Height, tile), Settings, tile.Width, tile.Height);
+            ExportGeometry.ApplyGpuTileView(material, ExportGeometry.TileView(View, Width, Height, tile), View, Settings, tile.Width, tile.Height);
             // sRGB target: the shader output is stored as the screen shows it (the canvas writes to an sRGB buffer).
             RenderTexture rt = RenderTexture.GetTemporary(tile.Width, tile.Height, 0, RenderTextureFormat.ARGB32,
                                                           RenderTextureReadWrite.sRGB);

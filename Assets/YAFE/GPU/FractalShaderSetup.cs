@@ -147,6 +147,12 @@ namespace YAFE.GPU {
         public const double MinPerturbationSize = 1e-32;
         public const double MinDoubleSingleSize = 1e-13;
 
+        /// The deep path of the Mandelbrot plane skips the first iterations with a series (docs/deep-zoom/DESIGN.md,
+        /// section 16). False gives the loop from iteration 0, for comparisons.
+        public static bool SkipIterations = true;
+
+        static readonly Vector4[] seriesTerms = new Vector4[OrbitSeries.Terms];
+
         static int perturbationSupport;     // 0 = not asked yet, 1 = yes, -1 = no
 
         /// True when the device can sample a float texture: the reference orbit is one.
@@ -347,7 +353,7 @@ namespace YAFE.GPU {
             m.SetColor("_InsideColor", s.insideColor);
             m.SetVector("_TrapParams", new Vector4(s.trapPoint.x, s.trapPoint.y, s.trapAngleDegrees * Mathf.Deg2Rad, s.trapScale));
 
-            if (UsesPerturbation(s)) ApplyPerturbation(m, s, -s.panX, -s.panY, s.zoom, s.zoom * s.aspect);
+            if (UsesPerturbation(s)) ApplyPerturbation(m, s, -s.panX, -s.panY, s.zoom, s.zoom * s.aspect, s.zoom, s.zoom * s.aspect);
         }
 
         /// Unit U of the deltas of the perturbation path for a view of the Mandelbrot plane of this size:
@@ -370,21 +376,29 @@ namespace YAFE.GPU {
 
         /// Writes the uniforms of the perturbation path for a part of the view of s: its centre (in view
         /// coordinates, as -pan is) and its extents. Apply calls it for the whole view; the tiled export calls it
-        /// for each tile. Calculates the reference orbit of s again when it does not cover this centre.
+        /// for each tile. Calculates the reference orbit of s again when it does not cover the centre of the image.
+        /// imageX, imageY: the extents of the whole image, whose centre is that of s. The tiles of an image have one
+        /// reference orbit and one series, so they skip the same iterations. The escape radius and the iteration
+        /// limit are those that the material has (Apply writes them before, and a video keeps its first ones).
         /// pixelsX, pixelsY: the size of the render target that this part fills, when it is known. The shader
         /// then calculates each pixel from its index, with the precision of a double. With 0 it uses the
         /// texture coordinate, which is a float (its last bit is 6e-8 of the view; the GPU interpolates it):
         /// a pixel can be about 1e-6 of the view away from its exact place.
         public static void ApplyPerturbation(Material m, Fractal2DSettings s, double centreX, double centreY,
-                                             double extentX, double extentY, int pixelsX = 0, int pixelsY = 0) {
+                                             double extentX, double extentY, double imageX, double imageY,
+                                             int pixelsX = 0, int pixelsY = 0) {
             if (m == null) return;
             double size = Math.Abs(s.zoom);
             int iterations = Mathf.Max(1, s.iterations);
             if (s.orbit == null) s.orbit = new ReferenceOrbit();
-            s.orbit.Prepare(s.originX, s.originY, centreX, centreY, size, iterations, s.julia, s.seedX, s.seedY,
+            s.orbit.Prepare(s.originX, s.originY, -s.panX, -s.panY, size, iterations, s.julia, s.seedX, s.seedY,
                             out double offsetX, out double offsetY);
 
             double unit = PerturbationUnit(s);
+            ApplySeries(m, s, Math.Abs(offsetX) + 0.5 * Math.Abs(imageX), Math.Abs(offsetY) + 0.5 * Math.Abs(imageY), unit);
+            if (centreX != -s.panX || centreY != -s.panY) {
+                s.orbit.Offset(s.originX, s.originY, centreX, centreY, out offsetX, out offsetY);
+            }
             m.SetTexture("_RefTex", s.orbit.Texture);
             m.SetVector("_RefInfo", new Vector4(1f / ReferenceOrbit.RowWidth, 1f / s.orbit.Rows, s.orbit.Count, 0f));
             m.SetVector("_RefStart", new Vector4(s.orbit.Start, s.orbit.Last, 0f, 0f));
@@ -397,6 +411,32 @@ namespace YAFE.GPU {
             m.SetVector("_PerturbStep", new Vector4(High(stepX), High(stepY), Low(stepX), Low(stepY)));
             m.SetVector("_PerturbUnit", new Vector4((float)unit, (float)(1.0 / unit), 0f, 0f));
             m.SetFloat("_DSOne", 1f);
+        }
+
+        // Writes the uniforms of the skip of iterations, always: a material that drew another view before has the values
+        // of that view. farX, farY: the largest distances of the image from the reference point.
+        static void ApplySeries(Material m, Fractal2DSettings s, double farX, double farY, double unit) {
+            // The orbit traps need the distance at each iteration, also at the skipped ones.
+            OrbitSeries series = null;
+            if (SkipIterations && !s.julia && !UsesOrbitTrap(s)) {
+                series = s.orbit.Series(Math.Sqrt(farX * farX + farY * farY), Math.Sqrt(m.GetFloat("_BailoutSq")),
+                                        (int)(m.GetFloat("_Iterations") + 0.5f));
+            }
+            if (series == null || series.Skip < 1) {
+                m.SetVector("_SeriesInfo", Vector4.zero);
+                return;
+            }
+            // The shader calculates with x = dc / P, where P is a power of two and not smaller than the radius: the
+            // division is exact. So the term k gets the factor (P / radius)^k, and the sum is in units of U.
+            int exponent = (int)((BitConverter.DoubleToInt64Bits(series.Radius) >> 52) & 0x7FF) - 1023 + 1;
+            double p = PowerOfTwo(exponent), ratio = p / series.Radius, factor = 1.0 / unit;
+            for (int k = 1; k <= OrbitSeries.Terms; k++) {
+                factor *= ratio;
+                double re = series.Re(k) * factor, im = series.Im(k) * factor;
+                seriesTerms[k - 1] = new Vector4(High(re), High(im), Low(re), Low(im));
+            }
+            m.SetVectorArray("_SeriesTerms", seriesTerms);
+            m.SetVector("_SeriesInfo", new Vector4(series.Skip, (float)(unit / p), (float)(1.0 / (ratio * ratio)), 0f));
         }
 
         // A double as two floats: the nearest float, and the rest.

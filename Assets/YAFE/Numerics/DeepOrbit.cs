@@ -20,8 +20,11 @@ namespace YAFE.Numerics {
         /// sufficient: near a cycle the same rounding error comes back each period and the errors add up.
         /// The orbit ends at Z(iterations), or earlier at the first Z with |Z| > EndRadius: that value is the
         /// last one in the orbit. orbit must have 4 * (iterations + 1) values or more.
-        public static int Mandelbrot(DeepNumber cx, DeepNumber cy, int iterations, float[] orbit) {
-            return Iterate(null, null, cx, cy, iterations, orbit, 0);
+        /// values: when not null, it gets Z(n) as doubles too (values[2n] = Re, values[2n + 1] = Im), for OrbitSeries.
+        /// It must have 2 * (iterations + 1) values or more.
+        public static int Mandelbrot(DeepNumber cx, DeepNumber cy, int iterations, float[] orbit, double[] values = null) {
+            if (values != null && iterations >= 1 && values.LongLength < 2L * (iterations + 1L)) throw new ArgumentException("The array of the values is too small.", nameof(values));
+            return Iterate(null, null, cx, cy, iterations, orbit, 0, values);
         }
 
         /// The orbit of a point of a Julia set: Z(0) = (zx, zy), Z(n + 1) = Z(n)^2 + C for the seed C = (cx, cy).
@@ -32,11 +35,11 @@ namespace YAFE.Numerics {
             if (ReferenceEquals(zx, null)) throw new ArgumentNullException(nameof(zx));
             if (ReferenceEquals(zy, null)) throw new ArgumentNullException(nameof(zy));
             if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
-            return Iterate(zx, zy, cx, cy, iterations, orbit, offset);
+            return Iterate(zx, zy, cx, cy, iterations, orbit, offset, null);
         }
 
         // The loop of the two orbits. A start value of null is 0.
-        static int Iterate(DeepNumber zx, DeepNumber zy, DeepNumber cx, DeepNumber cy, int iterations, float[] orbit, int offset) {
+        static int Iterate(DeepNumber zx, DeepNumber zy, DeepNumber cx, DeepNumber cy, int iterations, float[] orbit, int offset, double[] values) {
             if (ReferenceEquals(cx, null)) throw new ArgumentNullException(nameof(cx));
             if (ReferenceEquals(cy, null)) throw new ArgumentNullException(nameof(cy));
             if (iterations < 1) throw new ArgumentOutOfRangeException(nameof(iterations));
@@ -65,6 +68,10 @@ namespace YAFE.Numerics {
                 orbit[at + 1] = imHigh;
                 orbit[at + 2] = (float)(re - reHigh);       // the difference is exact in a double
                 orbit[at + 3] = (float)(im - imHigh);
+                if (values != null) {
+                    values[2 * k] = re;
+                    values[2 * k + 1] = im;
+                }
                 if (k == iterations) return k + 1;
                 // The end test looks at the integer parts first, so the squares below are at most 65536 each
                 // and nothing goes above the 32 integer bits.

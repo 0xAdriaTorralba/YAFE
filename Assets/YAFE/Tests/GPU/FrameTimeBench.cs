@@ -24,9 +24,9 @@ namespace YAFE.GPU.Tests {
 
         /// Median, smallest and largest time in milliseconds of Draws draws of a Size x Size image, each with
         /// a read-back that waits for the GPU.
-        public static double[] Measure(Material material) {
-            var target = new RenderTexture(Size, Size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-            var copy = new Texture2D(Size, Size, TextureFormat.RGBA32, false);
+        public static double[] Measure(Material material, int size = Size) {
+            var target = new RenderTexture(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var copy = new Texture2D(size, size, TextureFormat.RGBA32, false);
             var previous = RenderTexture.active;
             var times = new List<double>();
             try {
@@ -128,6 +128,130 @@ namespace YAFE.GPU.Tests {
             m.SetTexture("_PaletteTex", from.GetTexture("_PaletteTex"));
             Assert.AreEqual(from.GetFloat("_Iterations"), m.GetFloat("_Iterations"), "the copy has the iteration limit");
             return m;
+        }
+
+        // The uniforms of the perturbation path that the shader of before the skip of iterations has too.
+        static readonly string[] DeepVectors = {
+            "_RefInfo", "_RefStart", "_PerturbView", "_PerturbGrid", "_PerturbStep", "_PerturbUnit",
+        };
+
+        /// The skip of iterations (docs/deep-zoom/DESIGN.md, section 16, bars 1 to 3): each view with the skip (A), with
+        /// the same shader and the switch off (A0), and with the shader that YAFE_BENCH_SHADER_B names (B, the escape
+        /// shader of before), in turn, 7 rounds, 512 x 512 pixels. Then the time of a new orbit with its series.
+        [Test, Explicit("A measurement: set YAFE_BENCH_OUT and select the test by name.")]
+        public void FrameTime_OfTheSkip() {
+            string output = Output();
+            if (!FractalShaderSetup.PerturbationSupported) Assert.Ignore("needs float textures");
+            string nameB = Environment.GetEnvironmentVariable("YAFE_BENCH_SHADER_B");
+            Shader shaderB = string.IsNullOrEmpty(nameB) ? null : Shader.Find(nameB);
+            if (!string.IsNullOrEmpty(nameB)) Assert.IsNotNull(shaderB, "shader " + nameB);
+            const int rounds = 7, size = 512;
+            var lines = new List<string>();
+            var views = new List<DeepView> {
+                DeepZoomViews.HighCounts[0], DeepZoomViews.Find(DeepZoomViews.Bar, "seahorse_1e-30"),
+                DeepZoomViews.Find(DeepZoomViews.Bar, "seahorse_1e-15"), DeepZoomViews.Find(DeepZoomViews.Bar, "minibrot_1e-30"),
+            };
+            var medians = new Dictionary<string, List<double>>();
+            try {
+                for (int round = 1; round <= rounds; round++) {
+                    foreach (DeepView view in views) {
+                        Fractal2DSettings s = DeepZoomViews.Settings(view, 2);
+                        FractalShaderSetup.SkipIterations = true;
+                        Material skipped = FractalShaderSetup.CreateMaterial(s);
+                        FractalShaderSetup.SkipIterations = false;
+                        Material without = FractalShaderSetup.CreateMaterial(s), before = null;
+                        try {
+                            Assert.Greater(skipped.GetVector("_SeriesInfo").x, 0f, view.Name);
+                            Assert.AreEqual(0f, without.GetVector("_SeriesInfo").x, view.Name);
+                            var kinds = new List<KeyValuePair<string, Material>> {
+                                new KeyValuePair<string, Material>("A ", skipped), new KeyValuePair<string, Material>("A0", without),
+                            };
+                            if (shaderB != null) {
+                                before = SameUniforms(shaderB, without);
+                                foreach (string name in DeepVectors) before.SetVector(name, without.GetVector(name));
+                                before.SetTexture("_RefTex", without.GetTexture("_RefTex"));
+                                kinds.Add(new KeyValuePair<string, Material>("B ", before));
+                            }
+                            for (int i = 0; i < kinds.Count; i++) {
+                                // The order changes with the round.
+                                var kind = kinds[(i + round) % kinds.Count];
+                                double[] t = Measure(kind.Value, size);
+                                string key = kind.Key + " " + view.Name;
+                                lines.Add("round " + round + "  " + Line(key, s, t));
+                                if (!medians.ContainsKey(key)) medians[key] = new List<double>();
+                                medians[key].Add(t[0]);
+                            }
+                        } finally {
+                            UnityEngine.Object.DestroyImmediate(skipped);
+                            UnityEngine.Object.DestroyImmediate(without);
+                            if (before != null) UnityEngine.Object.DestroyImmediate(before);
+                            s.ReleaseOrbit();
+                        }
+                    }
+                }
+                foreach (var pair in medians) {
+                    pair.Value.Sort();
+                    lines.Add(string.Format(CultureInfo.InvariantCulture, "median of {0} rounds  {1,-24} {2,9:F3} ms", rounds, pair.Key, pair.Value[rounds / 2]));
+                }
+
+                // A new view: the orbit, the series, the uploads and one draw with a read-back.
+                foreach (bool skip in new[] { true, false }) {
+                    FractalShaderSetup.SkipIterations = skip;
+                    var all = new List<double>();
+                    var orbits = new List<double>();
+                    var series = new List<double>();
+                    for (int i = 0; i < 9; i++) {
+                        Fractal2DSettings s = DeepZoomViews.Settings(views[0], 2);
+                        var watch = Stopwatch.StartNew();
+                        Material m = FractalShaderSetup.CreateMaterial(s);
+                        DrawOnce(m, size);
+                        all.Add(watch.Elapsed.TotalMilliseconds);
+                        orbits.Add(s.Orbit.LastBuildMilliseconds);
+                        series.Add(s.Orbit.LastSeriesMilliseconds);
+                        UnityEngine.Object.DestroyImmediate(m);
+                        s.ReleaseOrbit();
+                    }
+                    all.Sort();
+                    orbits.Sort();
+                    series.Sort();
+                    lines.Add(string.Format(CultureInfo.InvariantCulture,
+                        "new view {0}, skip {1}: all median {2:F3} ms  min {3:F3}  orbit median {4:F3}  min {5:F3}  series median {6:F3}  min {7:F3}",
+                        views[0].Name, skip ? "on" : "off", all[4], all[0], orbits[4], orbits[0], series[4], series[0]));
+                }
+
+                // The series alone, in one object, as in a pan: no first call in it.
+                FractalShaderSetup.SkipIterations = true;
+                Fractal2DSettings pan = DeepZoomViews.Settings(views[0], 2);
+                try {
+                    UnityEngine.Object.DestroyImmediate(FractalShaderSetup.CreateMaterial(pan));
+                    var times = new List<double>();
+                    for (int i = 0; i < 60; i++) {
+                        pan.Orbit.Series((1.0 + 0.001 * i) * pan.zoom, 2.0, pan.iterations);
+                        times.Add(pan.Orbit.LastSeriesMilliseconds);
+                    }
+                    Assert.AreEqual(61, pan.Orbit.SeriesBuilds, "each of the 60 is a new calculation");
+                    times.Sort();
+                    lines.Add(string.Format(CultureInfo.InvariantCulture, "series of {0} alone: median {1:F3} ms  min {2:F3}  max {3:F3} (60 times)",
+                                            views[0].Name, times[30], times[0], times[59]));
+                } finally {
+                    pan.ReleaseOrbit();
+                }
+            } finally {
+                FractalShaderSetup.SkipIterations = true;
+            }
+            File.AppendAllLines(output, lines);
+        }
+
+        static void DrawOnce(Material material, int size) {
+            var target = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var copy = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+            var previous = RenderTexture.active;
+            Graphics.Blit(null, target, material);
+            RenderTexture.active = target;
+            copy.ReadPixels(new Rect(0, 0, 4, 4), 0, 0);
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(target);
+            UnityEngine.Object.DestroyImmediate(copy);
         }
 
         static Fractal2DSettings BarPoint(string name, string width, int iterations) {

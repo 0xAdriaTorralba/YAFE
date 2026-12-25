@@ -47,7 +47,8 @@ namespace YAFE.GPU.Tests {
             var copy = new Texture2D(Pixels, Pixels, TextureFormat.RGBA32, false);
             var previous = RenderTexture.active;
             try {
-                ExportGeometry.ApplyGpuTileView(material, ExportGeometry.GpuExportView(s, Pixels, Pixels), s, Pixels, Pixels);
+                PlaneView whole = ExportGeometry.GpuExportView(s, Pixels, Pixels);
+                ExportGeometry.ApplyGpuTileView(material, whole, whole, s, Pixels, Pixels);
                 material.shaderKeywords = keywords;
                 Graphics.Blit(null, target, material);
                 RenderTexture.active = target;
