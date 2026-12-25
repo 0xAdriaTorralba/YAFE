@@ -1242,10 +1242,11 @@ their tests.
 - Pan and pinch. R is 1.02 times the smallest radius that contains the image, because the screen path rounds a view
   out to whole pixels. The series is calculated again when the image with this margin is not in its disc, or when
   R is more than 2 times too large. In a drag away from the reference point and in a pinch out each frame needs a
-  larger disc than the frame before. So a disc that became too small gets 1.25 times the radius that it needs: a
-  drag over 1.2 view widths calculates 4 series after the first one, and not one for each frame. The skip is
-  then a little shorter, until the next series. The shader also looks at each pixel: outside the disc it does
-  not skip.
+  larger disc than the frame before. So a disc that became too small by a factor of 1.25 or less gets 1.25 times
+  the radius that it needs: a drag over 1.2 view widths calculates 4 series after the first one, and not one for
+  each frame. The skip is then a little shorter, until the next series. A larger step gets the exact disc: it is
+  for example the step from the view to a picture that is wider. The shader also looks at each pixel: outside
+  the disc it does not skip.
 - Tiles. The orbit and the series are those of the whole image. A tile has only its own offset, so all tiles of a
   picture or of a video frame skip the same iterations. Before this work each tile asked for an orbit near its own
   centre. In an image much wider than the view the last tiles could then get another orbit.

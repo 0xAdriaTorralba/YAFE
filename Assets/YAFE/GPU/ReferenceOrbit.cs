@@ -22,7 +22,8 @@ namespace YAFE.GPU {
         /// has pixel centres a little outside its extents (FractalGPU).
         public const double SeriesMargin = 1.02;
 
-        /// A disc that became too small for the image gets this much more, for the next frames of the drag or the pinch.
+        /// A disc that became too small by this factor or less gets this much more, for the next frames of the drag or
+        /// the pinch.
         public const double SeriesGrowth = 1.25;
 
         /// The series is calculated again when its disc is more than this many times larger than a new one.
@@ -105,8 +106,9 @@ namespace YAFE.GPU {
             if (Texture == null || Count == 0 || Julia || !(radius > 0.0) || double.IsInfinity(radius)) return null;
             radius *= SeriesMargin;
             bool same = seriesBuild == Builds && escapeRadius == series.EscapeRadius && iterations == series.Iterations;
-            bool grows = same && radius > series.Radius;
-            if (!same || grows || series.Radius > SeriesLargestDisc * radius) {
+            // A small step: a drag or a pinch out. The step from the view to an image that is wider is a large one.
+            bool grows = same && radius > series.Radius && radius <= SeriesGrowth * series.Radius;
+            if (!same || radius > series.Radius || series.Radius > SeriesLargestDisc * radius) {
                 var watch = Stopwatch.StartNew();
                 series.Calculate(values, Count, grows ? SeriesGrowth * radius : radius, escapeRadius, iterations);
                 seriesBuild = Builds;

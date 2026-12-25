@@ -224,7 +224,9 @@ namespace YAFE.GPU.Tests {
                     series = s.Orbit.SeriesBuilds;
                     Assert.Greater(Skip(material), 2000);
                     double p = FractalShaderSetup.PerturbationUnit(s) / info.y;
-                    Assert.Greater(p * Math.Sqrt(info.z), 0.5 * Math.Sqrt(whole.ExtentX * whole.ExtentX + whole.ExtentY * whole.ExtentY), "the disc has the whole image");
+                    double radius = p * Math.Sqrt(info.z), needed = 0.5 * Math.Sqrt(whole.ExtentX * whole.ExtentX + whole.ExtentY * whole.ExtentY);
+                    Assert.Greater(radius, needed, "the disc has the whole image");
+                    Assert.Less(radius, 1.03 * needed, "and it is not larger: nothing moves here");
                 }
                 Assert.AreEqual(info, material.GetVector("_SeriesInfo"), "tile " + rect.X + ", " + rect.Y);
                 CollectionAssert.AreEqual(terms, material.GetVectorArray("_SeriesTerms"), "tile " + rect.X + ", " + rect.Y);
