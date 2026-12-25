@@ -9,7 +9,8 @@
 //               _DEEP_ZOOM = emulated double precision (double-single), degree 2 only
 //               _PERTURB = perturbation of a reference orbit (docs/deep-zoom/DESIGN.md): Mandelbrot plane
 //                          and Julia sets, degree 2, view sizes below 1e-9. With another formula it is the
-//                          float path.
+//                          float path. On the Mandelbrot plane without _ORBIT_TRAP a series skips the first
+//                          iterations (section 16 of that document).
 //   colouring : _ORBIT_TRAP adds the orbit-trap distance to the loop
 // 4 * 2 * 4 * 2 = 64 variants, each one a tight loop (the perturbation loop has one branch: the rebase).
 Shader "YAFE/Escape2D" {
@@ -78,6 +79,15 @@ Shader "YAFE/Escape2D" {
                 return ds_quickTwoSum(p, lo);
             }
 
+            // (sx + i sy) = (sx + i sy) * (qx + i qy), four double-single numbers. qxh and qyh are the splits of q.
+            inline void ds_mulComplex(inout float2 sx, inout float2 sy, float2 qx, float2 qxh, float2 qy, float2 qyh) {
+                float2 sxh = ds_split(sx.x), syh = ds_split(sy.x);
+                float2 nx = ds_addFast(ds_mulSplit(sx, sxh, qx, qxh), -ds_mulSplit(sy, syh, qy, qyh));
+                float2 ny = ds_addFast(ds_mulSplit(sx, sxh, qy, qyh), ds_mulSplit(sy, syh, qx, qxh));
+                sx = nx;
+                sy = ny;
+            }
+
             float4 frag (yafe_v2f i) : SV_Target {
                 float2 off = yafe_pixelOffset(i.uv);
                 int iters = yafe_iterations();
@@ -142,6 +152,27 @@ Shader "YAFE/Escape2D" {
                 float m = 0.0;
                 float last = _RefInfo.z - 1.0;            // index of the last orbit value
                 float unit = _PerturbUnit.x, perUnit = _PerturbUnit.y;
+                #if !defined(_ORBIT_TRAP)
+                    // Skip iterations (section 16): the delta after the first _SeriesInfo.x iterations is a
+                    // polynomial in q = dc / P, the same for all pixels of a disc. No pixel of the disc escapes or
+                    // rebases in that part. A pixel outside the disc starts at iteration 0.
+                    float2 qx = dcx * _SeriesInfo.y, qy = dcy * _SeriesInfo.y;     // P is a power of two: exact
+                    if (_SeriesInfo.x > 0.5 && qx.x * qx.x + qy.x * qy.x <= _SeriesInfo.z) {
+                        float2 qxh = ds_split(qx.x), qyh = ds_split(qy.x);
+                        sx = _SeriesTerms[15].xz;
+                        sy = _SeriesTerms[15].yw;
+                        for (int j = 14; j >= 0; j--) {
+                            ds_mulComplex(sx, sy, qx, qxh, qy, qyh);
+                            sx = ds_addFast(sx, _SeriesTerms[j].xz);
+                            sy = ds_addFast(sy, _SeriesTerms[j].yw);
+                        }
+                        ds_mulComplex(sx, sy, qx, qxh, qy, qyh);
+                        m = _SeriesInfo.x;
+                        n = m;
+                        iters -= (int)(m + 0.5);
+                        Z = yafe_refOrbit(m);
+                    }
+                #endif
                 for (int k = 0; k < iters; k++) {
                     // W = 2 Z + d. U is a power of two, so d = U s is exact in both parts. The sums go
                     // through the bit-cast barrier of ds_twoSum, so the compiler cannot join U s with the

@@ -1117,3 +1117,290 @@ Not checked:
 - A browser with a window, Safari, Firefox, and a browser on a phone.
 - A real iPhone or iPad (the simulator check is above), and a GPU that is not Apple silicon.
 - The things in "What this bar does not cover".
+
+## 16. Skip iterations (local issue 48)
+
+This section was written before the code. Its first commit has the comparison, the method, the rules and the
+bars. No model result, no GPU result and no time of this work existed then.
+
+### Why
+
+The shader calculates each iteration of each pixel. In `valley_1e-30` the pixels escape after 8248 to 9974
+iterations (section 13). For most of these iterations the deltas of all pixels are far smaller than the
+reference orbit, and the pixels move together. One formula can give the state of each pixel after that part.
+
+### Two known methods
+
+- Series approximation. After n iterations the delta of a pixel is a polynomial in its offset dc. The CPU
+  calculates the first K coefficients one time for the image. Each pixel puts its dc into the polynomial and
+  starts the loop at iteration n. ([K. I. Martin, "SuperFractalThing Maths"][sft], equations 2 to 5; [C.
+  Heiland-Allen, 2021][mathr21], "Series Approximation".)
+- Bilinear approximation (BLA). The term d^2 of one iteration is left out when |d| is small: d' = 2 Z d + dc.
+  A run of l such iterations is one linear step d' = A d + B dc. A table has the steps for runs of 1, 2, 4, ...
+  iterations, each with the largest |d| for which it is permitted. The loop takes the longest permitted step
+  at each index. ([C. Heiland-Allen, 2022][mathr22], "Bilinear Approximation"; [P. Thompson, 2023][phil23].)
+
+[sft]: https://web.archive.org/web/20140628114658/http://www.superfractalthing.co.nf/sft_maths.pdf
+[mathr21]: https://mathr.co.uk/blog/2021-05-14_deep_zoom_theory_and_practice.html
+[mathr22]: https://mathr.co.uk/blog/2022-02-21_deep_zoom_theory_and_practice_again.html
+[phil23]: https://philthompson.me/2023/Faster-Mandelbrot-Set-Rendering-with-BLA-Bivariate-Linear-Approximation.html
+[phil22]: https://philthompson.me/2022/Series-Approximation-and-the-Mandelbrot-set.html
+[pers]: http://persianney.com/fractal/fractalNotes.pdf
+[mt7]: https://github.com/mtraverso3/mandelbrot/pull/7
+[glget]: https://registry.khronos.org/OpenGL-Refpages/es3.0/html/glGet.xhtml
+
+| | Series approximation | BLA |
+|---|---|---|
+| Precision | The bar needs deltas with about 40 bits (section 12, "History of the bar"). A polynomial of degree K leaves out terms of the size (\|d\| / r)^K: more terms keep the precision while d grows. | A step leaves out d^2, so its error is \|d\| / \|2 Z\|. For an error of 2^-48 the step is permitted only while \|d\| < 7e-15 for \|Z\| = 1. In a view of 1e-15 the pixels are there after a few iterations. The author of [one implementation][mt7] reports the same for a view in Seahorse Valley: 2^-24 is 9 times faster with 27.7 % of the pixels changed, 2^-32 is 30 % faster with 12 %, and 2^-36 gives no gain. |
+| Rebasing | One skip, from iteration 0. It must stop before the first iteration at which a pixel of the image can rebase. After the skip the loop has the state of today, and rebasing is as before. | Skips at each place of the orbit, also after a rebase. This is its large advantage: near a small copy of the set a pixel rebases one time in each period, and BLA skips a part of each period. |
+| Orbit texture | No change. The K coefficients are K uniform vectors. | A table with about 2 entries for each value of the orbit ([source][mathr22]: "a BLA table with 2M entries"). With 48 bits an entry has 9 floats (A, B, radius), so 3 texels: 6 more texels for each orbit value, 7 times the texture of today. |
+| WebGL and iPhone | An OpenGL ES 3.0 device has 224 uniform vectors or more for a fragment shader ([glGet][glget]). K = 16 needs 16 of them. No more texture reads. All pixels skip the same number of iterations, so the pixels that a GPU draws together stay together. | 60 000 more texels for N = 10 000. A texture read of the radius in each pass of the loop, and more reads for each level that is tried. Pixels that are drawn together take different steps. |
+| Shader change | One block before the loop. The loop stays character for character. A skip of 0 gives the loop of today. | A second kind of step in the loop, and the search for the longest step. |
+| Known problem | The usual stop rule looks at some probe points or compares two terms ([source][phil22]). [Persianney][pers] (3.2.3) names the right measure, the error divided by the derivative, and says that the derivative "has no lower bound, so it's unclear how to proceed". The rule below gives a lower bound. | The radius rule is "a bit handwavy" in the words of [its description][mathr22]. |
+
+**Choice: series approximation.** The page stops at a width of 1e-32 and the bar asks for 40 bits. That is the
+range in which BLA has little room: from a width of 1e-30 to |d| = 7e-15 is about half of the way to the
+escape, and from 1e-15 it is nothing. The series does not have that limit, needs no texture, and leaves the
+loop as it is.
+
+What this choice does not give: a view of a small copy of the set (`minibrot_1e-30`). There the pixels rebase
+at the first period of the copy (42), so the series skips 41 iterations or fewer. BLA would help there. The
+two methods can work together (first the series, then BLA in the loop), so this choice does not block that
+later work. The model below counts the iterations for both methods, to test the choice with numbers.
+
+### Method
+
+R is the radius of a disc around the reference point C that contains the centres of all pixels of the image.
+With x = dc / R (|x| <= 1) the delta after n iterations is
+
+    d(n) = a(n,1) x + a(n,2) x^2 + ... + a(n,K) x^K + e(n),        |e(n)| <= E(n).
+
+The coefficients come from the loop of section 3, order by order:
+
+    a(n+1,1) = 2 Z(n) a(n,1) + R
+    a(n+1,k) = 2 Z(n) a(n,k) + sum of a(n,i) a(n,j) for i + j = k          (k = 2 .. K)
+
+With D(n) = |a(n,1)| + ... + |a(n,K)|, which is a limit for the polynomial, the part that is left out has the
+limit
+
+    E(n+1) = (2 |Z(n)| + 2 D(n) + E(n)) E(n) + sum of |a(n,i)| |a(n,j)| for i + j > K,      E(0) = 0.
+
+This is a limit for all points of the disc, not a test at some probe points. It does not contain the rounding
+errors of the coefficients. They are `double` numbers (53 bits), and the loop that they replace has about 48
+bits. The model compares the result with the exact orbit. A coefficient of a high order can be below the
+`double` range at the first iterations and becomes 0. Such a term is smaller than 1e-270 of the delta later.
+
+### The validity test: when a skip to iteration n is permitted
+
+All four conditions must hold.
+
+1. Error. Section 5 measures an error of a delta as a move of the pixel. The derivative of the polynomial is
+   nowhere smaller than M(n) = |a(n,1)| - 2 |a(n,2)| - 3 |a(n,3)| - ... - K |a(n,K)|. So the error e(n) is a
+   move of the pixel by E(n) / M(n) radii or less. Condition: M(n) > 0 and E(n) <= 2^-48 M(n). That is the size of
+   one rounding error of the loop.
+2. No rebase in the skipped part: |Z(m)| >= (1 + sqrt(2)) (D(m) + E(m)) for m = 1 .. n. Then |z| >= sqrt(2) |d|
+   for each pixel, so the largest component of z is not smaller than that of d, and the rule of section 6 does
+   not rebase. This is the condition "not near a rebase". The series never skips over an iteration at which a
+   pixel of the image could rebase.
+3. No escape in the skipped part: |Z(m)| + D(m) + E(m) < escape radius for m = 1 .. n. So the count of each
+   pixel at the start of the loop is n.
+4. n <= N - 1 and n <= (index of the last orbit value) - 1. The loop runs one time or more, and the second
+   rebase rule (the end of the orbit) stays in the loop.
+
+The skip goes to the largest n for which all the conditions hold, with conditions 2 and 3 for each m up to n. The
+calculation stops at the first n that breaks a condition. When no n is permitted, the skip is 0.
+
+No skip with orbit traps (`_ORBIT_TRAP`): the trap needs the distance at each iteration, also at the skipped
+ones. No skip in the Julia plane in this work. The same series works there (a start value x R and no added R),
+but it needs the 26 images of section 15 again.
+
+### What is stored
+
+- C#: `OrbitSeries` calculates the coefficients from the orbit values as `double` numbers. `DeepOrbit` has them
+  before it writes a value as two floats, and keeps them in a second array. (The first version of this text
+  took the pairs of floats. The model showed that they are the largest error: see the results.) It
+  belongs to the `ReferenceOrbit` and is calculated again when the orbit changes, when the disc does not
+  contain the image any more ("The rules of the code" has the rule for a drag), or when the radius of the image
+  is less than half of R (a smaller disc gives a longer skip).
+- Uniforms: `_SeriesTerms`, K vectors with the coefficients as pairs of floats (high and low parts of Re and Im), in
+  the unit U and scaled to a power of two P > R, so dc / P is exact; and `_SeriesInfo` with n (0 = no skip), U / P
+  and (R / P)^2.
+- The orbit texture does not change.
+- Shader, before the loop of the Mandelbrot plane: s = the polynomial (Horner, double-single), m = n, Z = Z(n), and the
+  loop starts with the count n and runs N - n times. A pixel outside the disc starts at iteration 0.
+
+K is 16, or 8, 24 or 32 if the model shows that the mean of (iterations that are left + K) is more than 10 %
+smaller with it over the views of the bar and `valley_1e-30`.
+
+### The rules of the code
+
+These rules came with the code, after the results of the model. `OrbitSeriesTests` and `OrbitSeriesGpuTests` are
+their tests.
+
+- One owner. `ReferenceOrbit` has the orbit, the series and the number of the orbit that the series belongs to. A
+  series of another orbit is never used: the number is compared before each use.
+- Pan and pinch. R is 1.02 times the smallest radius that contains the image, because the screen path rounds a view
+  out to whole pixels. The series is calculated again when the image with this margin is not in its disc, or when
+  R is more than 2 times too large. In a drag away from the reference point and in a pinch out each frame needs a
+  larger disc than the frame before. So a disc that became too small by a factor of 1.25 or less gets 1.25 times
+  the radius that it needs: a drag over 1.2 view widths calculates 4 series after the first one, and not one for
+  each frame. The skip is then a little shorter, until the next series. A larger step gets the exact disc: it is
+  for example the step from the view to a picture that is wider. The shader also looks at each pixel: outside
+  the disc it does not skip.
+- Tiles. The orbit and the series are those of the whole image. A tile has only its own offset, so all tiles of a
+  picture or of a video frame skip the same iterations. Before this work each tile asked for an orbit near its own
+  centre. In an image much wider than the view the last tiles could then get another orbit.
+- The escape radius and N come from the material, not from the settings: a zoom video keeps the escape radius of its
+  first frame. A change of one of them gives a new series with the same orbit.
+- Each `Apply` of a view on the perturbation path writes `_SeriesInfo`, also when it is 0 (orbit trap, Julia set,
+  switch off). So the perturbation path never reads the value of a view before. The other paths do not read it.
+  The block is not in the variants with `_ORBIT_TRAP`, and not in the Julia loop.
+- `FractalShaderSetup.SkipIterations = false` gives the loop from iteration 0. It is for comparisons and has no
+  control in the app.
+- A coefficient that is smaller than 2^-80 of the first one becomes 0, and its size goes to E(n). Most iterations then
+  need less than 16 terms. The model in C does not do this. The tests compare the two skips.
+
+Two numbers still count all the iterations: `ExportGeometry.GpuTileSize` and `ViewCacheBudget.Units`.
+
+- The tiles of an export are smaller than they could be. That is safe.
+- The budget of the screen learns from the frame times (section 14), so with the skip it grows until its draws take the
+  time of before. When the same view then gets an orbit trap, which has no skip, the first draw can take up to
+  about 10 times as long (the blocks of `valley_1e-30`: 8847 and 898), and then the budget cuts itself. That frame
+  was not measured. A budget that counts N - n would not remove this: in that view it would expect a factor of 4.9.
+
+### Bars (fixed before the results)
+
+1. Time, `valley_1e-30`, 512 x 512 pixels, N = 10 000, one Unity session, the shader of before and the shader of
+   this work in turn, 7 rounds, a draw with a synchronous read: **median after <= median before / 4**.
+   Reason: the delta grows from 1e-30 to 1 in about 8300 iterations, so by the same factor in each iteration
+   on average. If the series holds until |d| is 1e-3 to 1e-4, it skips 87 % to 90 %. Some pixels need up to 9974
+   iterations, and the pixels that a GPU draws together wait for the slowest one. That takes a part of the gain,
+   so the bar is 4 and not 7.
+2. Time with a new orbit, the same view: orbit, series, uploads and one draw together <= before / 3.
+3. A view without a gain does not get slower: `minibrot_1e-30`, 512 x 512, N = 2000: after <= before x 1.10.
+4. Section 9: the 22 images pass with the same thresholds, and `valley_1e-30` passes the four measures.
+5. Section 10: the normal zoom, after <= before x 1.10.
+6. The model on the CPU, before the shader (part 1 of the work). Against the reference program at the widths
+   1e-15, 1e-20 and 1e-30, for the views of section 9 and `valley_1e-30`: each image that passes measures 1a, 1b
+   and 2 without the skip passes them with it, and the number of pixels with a wrong count is not larger than
+   without the skip by more than 0.1 % of the pixels. If the skip is below 50 % of the iterations of
+   `valley_1e-30`, the work stops and the report says so.
+
+### Results of the model (bar 6: pass)
+
+`Scripts/deepzoom/shader_model.c` has the skip now (`series=16`), and `bar.py skip` compares its counts with the
+reference program, for the 11 views of the bar and `valley_1e-30`, each with the radii 2 and 32, without the skip
+and with it. These are results of the model on the CPU. The shader did not exist.
+
+128 x 128 pixels (the tiled view 256 x 256), radius 32. "Wrong" is the number of pixels with a wrong count.
+
+| View | Skip | Passes, before | Passes, after | Blocks, before | Blocks, after | 1a % and wrong, before | 1a % and wrong, after | Changed counts |
+|---|---|---|---|---|---|---|---|---|
+| minibrot 1e-15 | 40 | 48 | 8 | 51 | 11 | 100.000, 0 | 100.000, 0 | 0 |
+| minibrot 1e-20 | 41 | 75 | 34 | 78 | 37 | 100.000, 0 | 100.000, 0 | 0 |
+| minibrot 1e-30 | 41 | 403 | 362 | 512 | 471 | 100.000, 0 | 100.000, 0 | 0 |
+| seahorse 1e-15 | 1243 | 1413 | 170 | 1560 | 317 | 99.963, 6 | 99.969, 5 | 8 |
+| seahorse 1e-20 | 1787 | 1958 | 171 | 2111 | 324 | 99.951, 8 | 99.957, 7 | 10 |
+| seahorse 1e-30 | 2875 | 3045 | 170 | 3196 | 320 | 99.963, 6 | 99.969, 5 | 7 |
+| spiral 1e-15 | 116 | 131 | 15 | 141 | 25 | 100.000, 0 | 100.000, 0 | 0 |
+| spiral 1e-20 | 156 | 172 | 16 | 181 | 25 | 100.000, 0 | 100.000, 0 | 0 |
+| spiral 1e-30 | 237 | 252 | 15 | 263 | 26 | 100.000, 0 | 100.000, 0 | 0 |
+| seahorse 1e-32 | 3093 | 3263 | 170 | 3414 | 321 | 99.939, 10 | 99.957, 7 | 10 |
+| minibrot 1e-30, tiled | 41 | 403 | 362 | 462 | 421 | 100.000, 0 | 100.000, 0 | 0 |
+| valley 1e-30 | 7950 | 8419 | 469 | 8847 | 898 | 99.524, 78 | 99.707, 48 | 77 |
+
+The radius 2 gives the same skips, and 50 wrong pixels of 16 384 in the valley view (79 without the skip).
+Measure 1b is 100 % and the largest group of wrong pixels is 2 or less in all 24 images. At 64 x 64 pixels, where the
+fresh references of the 11 views without tiles are the same bytes as the stored fixtures, the 24 images pass too.
+
+- All 24 images pass. No pixel of the minibrot and spiral views has a wrong count, with or without the skip.
+- "Passes" is the number of times that a pixel runs the loop. "Blocks" is the mean over blocks of 8 x 8 pixels of the
+  largest number in the block. It stands for the pixels that a GPU draws together; the true size of such a
+  group on a GPU was not looked up or measured. For `valley_1e-30` the passes go down by a factor of 18 and the
+  blocks by a factor of 9.9. The 16 terms cost about as much as 16 passes. So the bar of a factor of 4 for
+  the time stays as it is, and it is not proved by these numbers.
+- The error at the end of the skip, for 25 pixels of a 64 x 64 image against their exact orbits (192 bits), as
+  a move of the pixel in view widths:
+
+  | View | Skip | Series, rms | Series, largest | Loop of today, rms | Loop of today, largest |
+  |---|---|---|---|---|---|
+  | seahorse 1e-15 | 1243 | 5.9e-14 | 8.4e-14 | 1.9e-13 | 2.9e-13 |
+  | seahorse 1e-20 | 1787 | 8.5e-14 | 1.2e-13 | 2.8e-13 | 4.3e-13 |
+  | seahorse 1e-30 | 2875 | 1.4e-13 | 1.9e-13 | 4.6e-13 | 7.5e-13 |
+  | valley 1e-30 | 7950 | 4.0e-13 | 5.7e-13 | 2.3e-12 | 3.4e-12 |
+
+  The state after the skip is nearer to the exact orbit than the state of the loop, in each of the 11 views
+  (minibrot and spiral: 1.8e-15 to 1.3e-14 and 5.3e-15 to 2.9e-14, rms). With the orbit values as pairs of floats
+  the series had the same error as the loop (2.2e-12 for the valley view at 64 x 64 pixels, 36 pixels), so that
+  error comes from the 48 bits of the stored orbit.
+- K. The mean of (passes + K) over the 11 different views (32 x 32 pixels, radius 32) is 219.4 for K = 8, 161.0
+  for 16, 147.8 for 24 and 145.6 for 32. 32 is 9.6 % better than 16, which is not more than 10 %. So K = 16.
+- What ends the skip: the error (condition 1) in the seahorse and valley views and in the 1e-30 view of the spiral,
+  a possible rebase (condition 2) in the others.
+- A reference point 1.5 and 1.2 view widths away from the centre: the skip is 0 to 181 iterations shorter (valley:
+  7769), and the number of wrong pixels is 0 to 4 of 4096, and 26 for the valley view (without the skip and with
+  the reference point at the centre: 0 to 3, and 26). Numbers below the `float` range as 0: no change.
+- Time of the series for `valley_1e-30` in C: about 2 ms (the program takes 20.4 ms without it and 22.3 ms with it,
+  median of 9, on a Mac with other work). The results on the GPU have the time of the C# code.
+
+The other method, with numbers. The same model with a table of linear steps (`bla=48`, `32`, `24`), 64 x 64 pixels,
+radius 32. "Wrong" is the number of pixels with a wrong count, of 4096.
+
+| View | Loop: passes, wrong | Series, K = 16 | BLA 2^-48 | BLA 2^-32 | BLA 2^-24 |
+|---|---|---|---|---|---|
+| minibrot 1e-15 | 48, 0 | 8, 0 | 46, 0 | 33, 0 | 27, 0 |
+| minibrot 1e-30 | 402, 0 | 361, 0 | 107, 0 | 81, 0 | 72, 0 |
+| seahorse 1e-15 | 1413, 2 | 170, 2 | 1404, 2 | 1042, 22 | 780, 96 |
+| seahorse 1e-30 | 3044, 2 | 169, 2 | 1567, 2 | 1044, 19 | 780, 70 |
+| spiral 1e-30 | 252, 0 | 15, 0 | 128, 0 | 89, 1 | 71, 2 |
+| valley 1e-30 | 8421, 26 | 471, 22 | 4385, 25 | 2891, 73 | 2144, 300 |
+
+- With the precision that the bar needs (2^-48) BLA skips half of the iterations at 1e-30 and almost nothing at
+  1e-15, as the comparison said. 2^-32 and 2^-24 fail measure 1a in `valley_1e-30` (98.2 % and 92.7 %), and 2^-24
+  also in the seahorse views (97.7 % to 98.3 %).
+- In `minibrot_1e-30` BLA is much better: 107 passes and not 361. The series gives only 10 % there. That is the
+  known gap of this choice.
+
+Julia sets, for later work: the model with the series on the 12 views of section 15 without the tiled one (64 x
+64 pixels, radius 32) skips 317 to 656 iterations of the rabbit (805 to 906 passes without it), 102 to 207 of the
+dendrite (114 to 219), 503 to 1099 of the dust (605 to 1143), and 0 of the fold. No pixel without a mark has a wrong
+count.
+
+Not covered by the model: the compiler of the GPU, the texture sampler, the screen path, tiles with their own
+offset, and the time.
+
+### Results on the GPU (bars 1 to 5: pass)
+
+Unity 6000.7.0f1 in batch mode with Metal, on the development Mac, 25 December 2026. Load average 12 before the
+times and 10 after them. "Before" is the shader of master (28f588a) under another name, in the same run.
+
+Bars 1, 3 and 5: the median of 7 rounds, each with the median of 30 draws, in turn.
+
+| View | Pixels | Before, ms | Skip off, ms | After, ms | After / before | Bar |
+|---|---|---|---|---|---|---|
+| valley 1e-30, N = 10 000 | 512 x 512 | 118.49 | 117.90 | 12.04 | 1 / 9.8 | 1 / 4: pass |
+| seahorse 1e-30 | 512 x 512 | 44.01 | 43.68 | 5.11 | 1 / 8.6 | |
+| seahorse 1e-15 | 512 x 512 | 21.87 | 21.70 | 5.15 | 1 / 4.2 | |
+| minibrot 1e-30, N = 2000 | 512 x 512 | 10.57 | 10.50 | 10.14 | 0.96 | 1.10: pass |
+| whole set (float) | 1024 x 1024 | 1.15 | | 1.16 | 1.01 | 1.10: pass |
+| seahorse 1e-2 (float) | 1024 x 1024 | 1.85 | | 1.89 | 1.02 | 1.10: pass |
+| seahorse 1e-6 (double-single) | 1024 x 1024 | 21.27 | | 21.38 | 1.01 | 1.10: pass |
+| Julia dust 1e-6 (double-single) | 1024 x 1024 | 14.39 | | 14.23 | 0.99 | 1.10: pass |
+
+Bar 2, a new view of `valley_1e-30` (orbit, series, uploads and one draw together): 19.7 ms with the skip and 122.6 ms
+with the switch off, median of 9 each, in turn. That is 1 / 6.2 (bar: 1 / 3, pass). The orbit takes 5.2 ms of it and
+the series 2.1 ms. The series alone, 60 times in one object: median 2.10 ms, smallest 2.03, largest 2.16. These are
+times of the C# code in the editor (Mono). The time in a browser was not measured.
+
+Bar 4, the images of `DeepZoomBarImages` against the 512 x 512 references:
+
+- The 22 images of section 9 pass, and the 2 of `valley_1e-30`. Measure 1a is 99.963 % or more in the seahorse views,
+  100 % in the minibrot and spiral views, and 99.705 % in the valley view (99.434 % without the skip). Measure 1b
+  is 100 %, the largest group is 2 pixels, and measure 3 is 0.
+- With the switch off, these 24 images have the same bytes as the images of 23 December (commit bed77c4). The 26
+  Julia images have the same bytes too, and pass. In the run of the times, the shader of 28f588a and the new shader
+  with the switch off give the same counts and the same z, for 64 x 64 pixels of the 4 deep views of the table.
+- The skips are those of the model, or 1 to 3 shorter (`valley_1e-30`: 7947 and 7950). The disc has the margin of 1.02.
+
+Not measured: an iPhone, a browser with WebGL (the tests translate the shader for it, but do not draw), and the frame
+time on the screen while the finger moves.

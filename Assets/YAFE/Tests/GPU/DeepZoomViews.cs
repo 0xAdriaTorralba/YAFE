@@ -183,7 +183,7 @@ namespace YAFE.GPU.Tests {
                 material.SetFloat("_ColorMode", -1f);
                 PlaneView whole = ExportGeometry.GpuExportView(s, width, height);
                 foreach (PixelRect rect in ExportGeometry.Tiles(width, height, tile <= 0 ? width : tile, tile <= 0 ? height : tile)) {
-                    ExportGeometry.ApplyGpuTileView(material, ExportGeometry.TileView(whole, width, height, rect), s, rect.Width, rect.Height);
+                    ExportGeometry.ApplyGpuTileView(material, ExportGeometry.TileView(whole, width, height, rect), whole, s, rect.Width, rect.Height);
                     if (keywords != null) material.shaderKeywords = keywords;
                     DrawPart(material, rect, image);
                 }
@@ -209,7 +209,7 @@ namespace YAFE.GPU.Tests {
             return image;
         }
 
-        static void DrawPart(Material material, PixelRect rect, RawImage image) {
+        internal static void DrawPart(Material material, PixelRect rect, RawImage image) {
             var target = new RenderTexture(rect.Width, rect.Height, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
             target.filterMode = FilterMode.Point;
             var copy = new Texture2D(rect.Width, rect.Height, TextureFormat.RGBAFloat, false, true);

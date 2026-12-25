@@ -231,7 +231,8 @@ namespace YAFE.GPU.Tests {
             var copy = new Texture2D(Pixels, Pixels, TextureFormat.RGBA32, false);
             var previous = RenderTexture.active;
             try {
-                ExportGeometry.ApplyGpuTileView(material, ExportGeometry.GpuExportView(s, Pixels, Pixels), s, Pixels, Pixels);
+                PlaneView whole = ExportGeometry.GpuExportView(s, Pixels, Pixels);
+                ExportGeometry.ApplyGpuTileView(material, whole, whole, s, Pixels, Pixels);
                 material.shaderKeywords = keywords;
                 // The material has the path keyword of this draw and not the other one (ApplyGpuTileView sets the
                 // keywords of the settings before this line). The check fails when the shader does not declare a

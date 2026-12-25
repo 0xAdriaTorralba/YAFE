@@ -180,7 +180,7 @@ namespace YAFE.Export {
         }
 
         protected override void DrawTile(PixelRect tile, RenderTexture target) {
-            ExportGeometry.ApplyGpuTileView(Material, ExportGeometry.TileView(view, Width, Height, tile), settings, target.width, target.height);
+            ExportGeometry.ApplyGpuTileView(Material, ExportGeometry.TileView(view, Width, Height, tile), view, settings, target.width, target.height);
             Graphics.Blit(null, target, Material);
         }
 

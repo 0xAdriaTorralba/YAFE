@@ -12,6 +12,11 @@
                                        runs the model of the shader loop (shader_model.c) for each view and
                                        radius: <dir>/<view>.r<radius>.gpu, the format of the GPU images.
                                        The options go to the model (unit=-83, denormals=0, direct=1, ...).
+  bar.py skip <shader_model> <reference> <dir> [pixels] [option ...]
+                                       the check of the skip of iterations (section 16), without a GPU: for the 11
+                                       views of the bar and the view of section 13, the counts of the model
+                                       without and with the skip against the reference program. 64 pixels and
+                                       series=16 without the arguments. One core.
 
 With "high" as the last argument, a command uses the view of the measurement for high iteration counts
 (section 13) and not the views of the bar: bar.py compare <dir> <gpu dir> high.
@@ -352,6 +357,44 @@ def run_model(model, directory, view_list, options):
             print("%s r%d: %s" % (name, radius, done.stderr.strip()), flush=True)
 
 
+def skip_check(model, reference, directory, pixels, options):
+    """Section 16, bar 6: each view and radius without the skip and with it, against the reference."""
+    view_list = views(pixels) + high_views(pixels)
+    run_references(reference, directory, view_list, threads="1")
+    print("%-22s %3s | %8s %8s %6s %5s | %8s %8s %6s %5s | %7s | %6s %8s %8s %8s %8s  %s" % (
+        "view", "r", "1a %", "1b %", "2 px", "wrong", "1a %", "1b %", "2 px", "wrong", "changed",
+        "skip", "iterat.", "passes", "8x8 bef.", "8x8 aft.", "result"))
+    failed = 0
+    for name, _, x, y, width, size, n, _ in view_list:
+        w, h, _, counts, _ = read_marked(os.path.join(directory, name + ".ref"))
+        for radius in RADII:
+            found = []
+            for extra in ([], options):
+                out = os.path.join(directory, "model.gpu")
+                done = subprocess.run([model, x, y, width, str(size), str(n), str(radius), out, "threads=1"] + extra,
+                                      check=True, capture_output=True, text=True)
+                _, _, _, values, raw = read_gpu(out)
+                m = measure(counts[radius], n, values, raw, w, h)
+                m["counts"] = values[0::4]
+                m["wrong"] = sum(1 for p in range(w * h) if int(values[4 * p]) != counts[radius][p])
+                line = done.stderr
+                m["numbers"] = [float(line.split(key)[1].split(";")[0].split(",")[0]) for key in (
+                    "iterations of a pixel:", "passes of the loop:", "largest of 8 x 8 pixels:")]
+                m["skip"] = line.split("skip ")[1].split(",")[0] if "skip " in line else "-"
+                found.append(m)
+            a, b = found
+            changed = sum(1 for p, q in zip(a["counts"], b["counts"]) if p != q)
+            good = b["wrong"] <= a["wrong"] + 0.001 * w * h and all(
+                ok(b) or not ok(a) for ok in (lambda m: m["m1a"] >= 99.0, lambda m: m["m1b"] >= 99.0, lambda m: m["m2"] <= 32))
+            failed += 0 if good else 1
+            print("%-22s %3d | %8.3f %8.3f %6d %5d | %8.3f %8.3f %6d %5d | %7d | %6s %8.1f %8.1f %8.1f %8.1f  %s" % (
+                name, radius, a["m1a"], a["m1b"], a["m2"], a["wrong"], b["m1a"], b["m1b"], b["m2"], b["wrong"], changed,
+                b["skip"], b["numbers"][0], b["numbers"][1], a["numbers"][2], b["numbers"][2], "pass" if good else "FAIL"),
+                flush=True)
+    print("RESULT %s (%d of %d images failed)" % ("PASS" if failed == 0 else "FAIL", failed, 2 * len(view_list)))
+    return failed
+
+
 def main(argv):
     select = views
     if len(argv) >= 3 and argv[-1] in ("high", "julia"):
@@ -372,6 +415,10 @@ def main(argv):
         pixels = int(argv[4]) if len(argv) > 4 and argv[4].isdigit() else 512
         run_model(argv[2], argv[3], select(pixels), [a for a in argv[4:] if not a.isdigit()])
         return 0
+    if len(argv) >= 5 and argv[1] == "skip":
+        pixels = int(argv[5]) if len(argv) > 5 and argv[5].isdigit() else 64
+        options = [a for a in argv[5:] if not a.isdigit()] or ["series=16"]
+        return 1 if skip_check(argv[2], argv[3], argv[4], pixels, options) else 0
     if len(argv) == 3 and argv[1] == "crosscheck":
         return 1 if crosscheck(argv[2], view_list=select()) else 0
     if len(argv) == 4 and argv[1] == "compare":
