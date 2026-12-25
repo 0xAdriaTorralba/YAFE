@@ -1220,8 +1220,8 @@ but it needs the 26 images of section 15 again.
   before it writes a value as two floats, and keeps them in a second array. (The first version of this text
   took the pairs of floats. The model showed that they are the largest error: see the results.) It
   belongs to the `ReferenceOrbit` and is calculated again when the orbit changes, when the disc does not
-  contain the image any more, or when the radius of the image is less than half of R (a smaller disc gives a
-  longer skip).
+  contain the image any more ("The rules of the code" has the rule for a drag), or when the radius of the image
+  is less than half of R (a smaller disc gives a longer skip).
 - Uniforms: `_SeriesTerms`, K vectors with the coefficients as pairs of floats (high and low parts of Re and Im), in
   the unit U and scaled to a power of two P > R, so dc / P is exact; and `_SeriesInfo` with n (0 = no skip), U / P
   and (R / P)^2.
@@ -1241,21 +1241,31 @@ their tests.
   series of another orbit is never used: the number is compared before each use.
 - Pan and pinch. R is 1.02 times the smallest radius that contains the image, because the screen path rounds a view
   out to whole pixels. The series is calculated again when the image with this margin is not in its disc, or when
-  R is more than 2 times too large. The shader also looks at each pixel: outside the disc it does not skip.
+  R is more than 2 times too large. In a drag away from the reference point and in a pinch out each frame needs a
+  larger disc than the frame before. So a disc that became too small gets 1.25 times the radius that it needs: a
+  drag over 1.2 view widths calculates 4 series after the first one, and not one for each frame. The skip is
+  then a little shorter, until the next series. The shader also looks at each pixel: outside the disc it does
+  not skip.
 - Tiles. The orbit and the series are those of the whole image. A tile has only its own offset, so all tiles of a
   picture or of a video frame skip the same iterations. Before this work each tile asked for an orbit near its own
   centre. In an image much wider than the view the last tiles could then get another orbit.
 - The escape radius and N come from the material, not from the settings: a zoom video keeps the escape radius of its
   first frame. A change of one of them gives a new series with the same orbit.
-- Each `Apply` writes `_SeriesInfo`, also when it is 0 (orbit trap, Julia set, switch off). So no value of the view
-  before stays in a material. The block is not in the variants with `_ORBIT_TRAP`, and not in the Julia loop.
+- Each `Apply` of a view on the perturbation path writes `_SeriesInfo`, also when it is 0 (orbit trap, Julia set,
+  switch off). So the perturbation path never reads the value of a view before. The other paths do not read it.
+  The block is not in the variants with `_ORBIT_TRAP`, and not in the Julia loop.
 - `FractalShaderSetup.SkipIterations = false` gives the loop from iteration 0. It is for comparisons and has no
   control in the app.
 - A coefficient that is smaller than 2^-80 of the first one becomes 0, and its size goes to E(n). Most iterations then
   need less than 16 terms. The model in C does not do this. The tests compare the two skips.
 
-Two numbers still count all the iterations: `ViewCacheBudget.Units` and `ExportGeometry.GpuTileSize`. They choose the
-size of the parts that one frame draws. With the skip these parts are smaller than they could be, which is safe.
+Two numbers still count all the iterations: `ExportGeometry.GpuTileSize` and `ViewCacheBudget.Units`.
+
+- The tiles of an export are smaller than they could be. That is safe.
+- The budget of the screen learns from the frame times (section 14), so with the skip it grows until its draws take the
+  time of before. When the same view then gets an orbit trap, which has no skip, the first draw can take up to
+  about 10 times as long (the blocks of `valley_1e-30`: 8847 and 898), and then the budget cuts itself. That frame
+  was not measured. A budget that counts N - n would not remove this: in that view it would expect a factor of 4.9.
 
 ### Bars (fixed before the results)
 

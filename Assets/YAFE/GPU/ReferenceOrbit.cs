@@ -22,6 +22,9 @@ namespace YAFE.GPU {
         /// has pixel centres a little outside its extents (FractalGPU).
         public const double SeriesMargin = 1.02;
 
+        /// A disc that became too small for the image gets this much more, for the next frames of the drag or the pinch.
+        public const double SeriesGrowth = 1.25;
+
         /// The series is calculated again when its disc is more than this many times larger than a new one.
         public const double SeriesLargestDisc = 2.0;
 
@@ -95,16 +98,17 @@ namespace YAFE.GPU {
         /// The series that skips iterations of an image of the Mandelbrot plane (docs/deep-zoom/DESIGN.md, section 16),
         /// for this orbit. radius: of the smallest disc around the reference point that has the whole image. The series
         /// is calculated again when the orbit is another one, when its disc does not have the image with the margin or
-        /// is more than 2 times too large, and for another escape radius or iteration limit. Null for the orbits of a
-        /// Julia set.
+        /// is more than 2 times too large, and for another escape radius or iteration limit. While a drag or a pinch out
+        /// makes the radius larger from frame to frame, one series is for many frames (SeriesGrowth). Null for the
+        /// orbits of a Julia set.
         public OrbitSeries Series(double radius, double escapeRadius, int iterations) {
             if (Texture == null || Count == 0 || Julia || !(radius > 0.0) || double.IsInfinity(radius)) return null;
             radius *= SeriesMargin;
-            bool same = seriesBuild == Builds && escapeRadius == series.EscapeRadius && iterations == series.Iterations
-                && radius <= series.Radius && series.Radius <= SeriesLargestDisc * radius;
-            if (!same) {
+            bool same = seriesBuild == Builds && escapeRadius == series.EscapeRadius && iterations == series.Iterations;
+            bool grows = same && radius > series.Radius;
+            if (!same || grows || series.Radius > SeriesLargestDisc * radius) {
                 var watch = Stopwatch.StartNew();
-                series.Calculate(values, Count, radius, escapeRadius, iterations);
+                series.Calculate(values, Count, grows ? SeriesGrowth * radius : radius, escapeRadius, iterations);
                 seriesBuild = Builds;
                 SeriesBuilds++;
                 LastSeriesMilliseconds = watch.Elapsed.TotalMilliseconds;
