@@ -4,12 +4,15 @@
 Run from anywhere:  python3 -I Scripts/test_scripts.py
 
 Each test copies the scripts to a new git repository in a temporary folder. Its "origin" is a folder too and its Unity is a
-small script, so a test cannot build or publish the site.
+small script, so a test cannot build or publish the site. The tools that ask macOS about power and sleep are small scripts
+too: the tests run on Linux and on battery, and no test waits for a real sleep.
 """
 import hashlib
 import os
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -17,14 +20,41 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 
 FAKE_UNITY = """#!/bin/bash
 # Writes the results that the release script reads. Leaves a file in Assets when LEAVE_FILE is set, as an interrupted test does.
+# The Mac "sleeps" for SLEEP_SECONDS in each call that has the word SLEEP_IN. MAKE_SITE makes the files of a build.
+# INTERRUPT stops the release as Ctrl-C does: the signal goes to the release script and to Unity.
+case " $* " in
+  *" ${SLEEP_IN:-nothing} "*) echo $(( $(cat "$FAKE_SLEPT") + SLEEP_SECONDS )) > "$FAKE_SLEPT" ;;
+esac
+[ -z "${INTERRUPT:-}" ] || { kill -INT "$PPID"; kill -INT $$; }
 while [ $# -gt 0 ]; do
   if [ "$1" = -testResults ]; then
     echo '<test-run id="2" total="1" passed="1" failed="0" skipped="0">' > "$2"
     [ -z "${LEAVE_FILE:-}" ] || touch "$LEAVE_FILE"
   fi
+  if [ "$1" = -yafeOut ] && [ -n "${MAKE_SITE:-}" ]; then
+    mkdir -p "$2/webgl/Build"
+    touch "$2/webgl/index.html" "$2/webgl/Build/webgl.wasm"
+  fi
   shift
 done
 """
+
+FAKE_TOOLS = {
+    "pmset": """#!/bin/bash
+echo "Now drawing from '${FAKE_POWER:-AC Power}'"
+""",
+    # Writes the process that started it and its arguments.
+    "caffeinate": """#!/bin/bash
+echo "$PPID $*" >> "$CAFFEINATED"
+""",
+    # Only the question about the clocks gets the answer of the test.
+    "python3": f"""#!/bin/bash
+case "$*" in
+  *CLOCK_UPTIME_RAW*) cat "$FAKE_SLEPT" ;;
+  *) exec "{sys.executable}" "$@" ;;
+esac
+""",
+}
 
 
 class Repo(unittest.TestCase):
@@ -80,19 +110,30 @@ class ReleaseTests(Repo):
         subprocess.run(["git", "init", "-q", "--bare", origin], env=self.env, check=True, capture_output=True)
         self.git("remote", "add", "origin", origin)
         self.git("push", "-q", "origin", "HEAD:refs/heads/master", "HEAD:refs/heads/gh-pages")
-        unity = os.path.join(self.tmp, "unity")
-        with open(unity, "w") as handle:
-            handle.write(FAKE_UNITY)
-        os.chmod(unity, 0o755)
-        self.env.update(UNITY=unity, YAFE_OUT=os.path.join(self.tmp, "out"), PAGES_URL="http://127.0.0.1:9/")
+        tools = os.path.join(self.tmp, "tools")
+        os.mkdir(tools)
+        for name, script in {"unity": FAKE_UNITY, **FAKE_TOOLS}.items():
+            with open(os.path.join(tools, name), "w") as handle:
+                handle.write(script)
+            os.chmod(os.path.join(tools, name), 0o755)
+        self.caffeinated = os.path.join(self.tmp, "caffeinated")
+        slept = os.path.join(self.tmp, "slept")
+        with open(slept, "w") as handle:
+            handle.write("5586\n")   # the Mac also slept before the release
+        self.env.update(UNITY=os.path.join(tools, "unity"), YAFE_OUT=os.path.join(self.tmp, "out"),
+                        PAGES_URL="http://127.0.0.1:9/", PATH=tools + os.pathsep + self.env["PATH"],
+                        CAFFEINATED=self.caffeinated, FAKE_SLEPT=slept)
 
-    def release(self, *args, **env):
+    def release(self, *args, passes=False, **env):
+        # Without a site no run can get to the deploy, and a run that has a site must not deploy.
+        self.assertTrue("MAKE_SITE" not in env or "--no-deploy" in args)
         result = subprocess.run(["bash", "Scripts/release-webgl.sh", *args], cwd=self.repo, env={**self.env, **env},
-                                capture_output=True, text=True, timeout=60)
-        # The Unity of the test makes no site: no run can get to the deploy.
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60,
+                                # A shell that starts these tests in the background makes them ignore Ctrl-C.
+                                preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
         self.assertNotIn("5/5 Deploy to gh-pages", result.stdout)
-        self.assertNotEqual(0, result.returncode)
-        return result.stdout + result.stderr
+        self.assertEqual(passes, result.returncode == 0, result.stdout)
+        return result.stdout
 
     def assertStopped(self, output, path):
         self.assertIn("untracked files that Unity would build", output)
@@ -124,6 +165,47 @@ class ReleaseTests(Repo):
         output = self.release("--no-deploy", "--skip-tests")
         self.assertNotIn("untracked files", output)
         self.assertIn("the build has no index.html", output, "it gets to the build")
+
+    def test_on_battery_it_stops_before_the_first_step(self):
+        output = self.release("--no-deploy", FAKE_POWER="Battery Power")
+        self.assertIn("the Mac is not on AC power", output)
+        self.assertIn("--allow-battery", output)
+        self.assertNotIn("1/5", output)
+        self.assertFalse(os.path.exists(self.caffeinated))
+
+    def test_the_option_allows_battery(self):
+        output = self.release("--no-deploy", "--skip-tests", "--allow-battery", passes=True, FAKE_POWER="Battery Power", MAKE_SITE="1")
+        self.assertIn("RESULT PASS", output)
+
+    def test_it_keeps_the_mac_awake_only_while_it_runs(self):
+        self.release("--no-deploy", "--skip-tests", passes=True, MAKE_SITE="1")
+        with open(self.caffeinated) as handle:
+            calls = handle.read().splitlines()
+        self.assertEqual(1, len(calls), calls)
+        parent, arguments = calls[0].split(" ", 1)
+        self.assertEqual(f"-is -w {parent}", arguments, "caffeinate ends when the release script ends")
+
+    def test_a_release_that_passes_reports_the_sleep_of_each_step(self):
+        output = self.release("--no-deploy", passes=True, MAKE_SITE="1", SLEEP_IN="-batchmode", SLEEP_SECONDS="1830")
+        report = output[output.index("RESULT PASS"):]
+        self.assertIn("the Mac slept", report, "it is at the end")
+        self.assertIn("2/5 EditMode and PlayMode tests: 61 min 0 s", report)
+        self.assertIn("3/5 Missing-script check: 30 min 30 s", report)
+        self.assertIn("4/5 WebGL build: 30 min 30 s", report)
+        self.assertNotIn("1/5", report)
+
+    def test_a_release_that_fails_reports_the_sleep_too(self):
+        output = self.release("--no-deploy", "--skip-tests", SLEEP_IN="WebGL", SLEEP_SECONDS="3660")
+        self.assertIn("4/5 WebGL build: 61 min 0 s", output[output.index("the build has no index.html"):])
+
+    def test_a_release_that_a_person_stops_does_not_pass(self):
+        output = self.release("--no-deploy", "--skip-tests", INTERRUPT="1", SLEEP_IN="-batchmode", SLEEP_SECONDS="60")
+        self.assertNotIn("4/5", output)
+        self.assertIn("3/5 Missing-script check: 1 min 0 s", output)
+
+    def test_without_sleep_there_is_no_report(self):
+        output = self.release("--no-deploy", passes=True, MAKE_SITE="1")
+        self.assertNotIn("the Mac slept", output)
 
 
 class ThirdPartyTests(Repo):

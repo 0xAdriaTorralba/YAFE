@@ -16,6 +16,10 @@
 #                                          in Assets, Packages and ProjectSettings
 #   Scripts/release-webgl.sh --no-deploy   steps 1-4 only, any branch, dirty tree allowed
 #   Scripts/release-webgl.sh --skip-tests  skip step 2 (use only for a re-deploy)
+#   Scripts/release-webgl.sh --allow-battery  start also when the Mac is not on AC power
+#
+# The Mac stays awake while the script runs. A closed lid or a person can still make it sleep: then the end of the
+# output says in which steps it slept, and for how long.
 #
 # Environment:
 #   UNITY      Unity editor binary (default: Unity Hub path for ProjectSettings/ProjectVersion.txt)
@@ -27,11 +31,13 @@ set -euo pipefail
 
 DEPLOY=1
 TESTS=1
+BATTERY=0
 for arg in "$@"; do
   case "$arg" in
     --no-deploy) DEPLOY=0 ;;
     --skip-tests) TESTS=0 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    --allow-battery) BATTERY=1 ;;
+    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -45,8 +51,41 @@ OUT="${YAFE_OUT:-$HOME/yafe-release}/$SHA-$(date +%Y%m%d-%H%M%S)"
 PAGES_URL="${PAGES_URL:-https://www.0xadriatorralba.me/YAFE/}"
 mkdir -p "$OUT"
 
-step() { printf '\n== %s\n' "$*"; }
 die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+# Seconds that the Mac has slept since it started. The first clock counts the time asleep and the second one does not.
+slept_seconds() {
+  python3 -I -c 'from time import *; print(int(clock_gettime(CLOCK_MONOTONIC_RAW) - clock_gettime(CLOCK_UPTIME_RAW)))'
+}
+
+STEP=""        # the step that runs now
+SLEPT=0        # slept_seconds at its start
+SLEEPS=""      # one line for each step in which the Mac slept
+end_step() {
+  local now seconds
+  now="$(slept_seconds)"
+  seconds=$((now - SLEPT))
+  SLEPT="$now"
+  # One second can be the rounding of the two clocks.
+  if [ -n "$STEP" ] && [ "$seconds" -gt 1 ]; then
+    SLEEPS="$SLEEPS  $STEP: $((seconds / 60)) min $((seconds % 60)) s"$'\n'
+  fi
+}
+step() { end_step; STEP="$*"; printf '\n== %s\n' "$*"; }
+
+PAGES=""       # the gh-pages worktree of step 5
+finish() {
+  set +e       # without "exit" here, the script keeps its exit code, also after Ctrl-C
+  if [ -n "$PAGES" ]; then
+    git worktree remove --force "$PAGES" >/dev/null 2>&1
+    rm -rf "$PAGES"
+  fi
+  if [ -n "$STEP" ]; then end_step; fi
+  if [ -n "$SLEEPS" ]; then
+    printf '\nWARNING: the Mac slept during this release. The time of these steps is not the time of the work:\n%s' "$SLEEPS"
+  fi
+}
+trap finish EXIT
 
 # Unity builds the files that are in these folders, also the ones that git does not track or that .gitignore hides. With
 # such a file the site is not the commit that version.txt names. Unity itself skips names that start with ".", end with
@@ -59,6 +98,10 @@ no_untracked_inputs() {
 $files"
 }
 
+if [ "$BATTERY" = 0 ]; then
+  POWER="$(pmset -g batt)"
+  [[ "$POWER" == *"'AC Power'"* ]] || die "the Mac is not on AC power (${POWER%%$'\n'*}), so it can sleep during the release; connect it, or use --allow-battery"
+fi
 [ -x "$UNITY" ] || die "Unity $VERSION not found at $UNITY (set UNITY=...)"
 if pgrep -f "Unity.app/Contents/MacOS/Unity.*-[pP]roject[pP]ath[ =]*$PROJECT" >/dev/null 2>&1; then
   die "the project is open in Unity; close the editor first"
@@ -73,6 +116,7 @@ if [ "$DEPLOY" = 1 ]; then
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] || die "master is not the same as origin/master; push or pull first"
 fi
 
+caffeinate -is -w $$ &   # it ends when this script ends, also after a kill
 echo "YAFE release $SHA  Unity $VERSION  output $OUT"
 
 step "1/5 Repository checks"
@@ -123,8 +167,6 @@ fi
 
 step "5/5 Deploy to gh-pages"
 PAGES="$(mktemp -d "${TMPDIR:-/tmp}/yafe-gh-pages.XXXXXX")"
-cleanup() { git worktree remove --force "$PAGES" >/dev/null 2>&1 || true; rm -rf "$PAGES"; }
-trap cleanup EXIT
 git worktree add -q --detach "$PAGES" origin/gh-pages
 find "$PAGES" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 cp -R "$SITE"/. "$PAGES"/
