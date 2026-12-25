@@ -98,6 +98,14 @@ no_untracked_inputs() {
 $files"
 }
 
+# Unity can also write to files of the commit, for example when it saves an old asset in its new format.
+no_changes() {
+  local files
+  files="$(git status --porcelain --untracked-files=no)"
+  [ -z "$files" ] || die "$1:
+$files"
+}
+
 if [ "$BATTERY" = 0 ]; then
   POWER="$(pmset -g batt)"
   [[ "$POWER" == *"'AC Power'"* ]] || die "the Mac is not on AC power (${POWER%%$'\n'*}), so it can sleep during the release; connect it, or use --allow-battery"
@@ -110,7 +118,7 @@ fi
 if [ "$DEPLOY" = 1 ]; then
   BRANCH="$(git rev-parse --abbrev-ref HEAD)"
   [ "$BRANCH" = master ] || die "deploy only from master (current: $BRANCH); use --no-deploy for a test build"
-  [ -z "$(git status --porcelain --untracked-files=no)" ] || die "the working tree has changes; commit them first"
+  no_changes "the working tree has changes; commit them first"
   no_untracked_inputs
   git fetch -q origin master gh-pages
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] || die "master is not the same as origin/master; push or pull first"
@@ -152,7 +160,10 @@ step "3/5 Missing-script check"
 echo "no missing scripts"
 
 step "4/5 WebGL build"
-[ "$DEPLOY" = 0 ] || no_untracked_inputs   # again: the tests run in this folder and can leave a file
+if [ "$DEPLOY" = 1 ]; then   # again: the tests run in this folder and can change or leave a file
+  no_changes "files changed after the start, so the build would not be the commit $SHA"
+  no_untracked_inputs
+fi
 "$UNITY" -batchmode -quit -projectPath "$PROJECT" -buildTarget WebGL -executeMethod YAFE.Build.YAFEBuild.BuildWebGL \
   -yafeOut "$OUT/build" -logFile "$OUT/webgl.log" || die "WebGL build failed; see $OUT/webgl.log"
 SITE="$OUT/build/webgl"
