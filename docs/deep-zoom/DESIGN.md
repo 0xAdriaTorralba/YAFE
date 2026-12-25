@@ -1341,7 +1341,7 @@ fresh references of the 11 views without tiles are the same bytes as the stored 
   7769), and the number of wrong pixels is 0 to 4 of 4096, and 26 for the valley view (without the skip and with
   the reference point at the centre: 0 to 3, and 26). Numbers below the `float` range as 0: no change.
 - Time of the series for `valley_1e-30` in C: about 2 ms (the program takes 20.4 ms without it and 22.3 ms with it,
-  median of 9, on a Mac with other work). The C# code was not timed.
+  median of 9, on a Mac with other work). The results on the GPU have the time of the C# code.
 
 The other method, with numbers. The same model with a table of linear steps (`bla=48`, `32`, `24`), 64 x 64 pixels,
 radius 32. "Wrong" is the number of pixels with a wrong count, of 4096.
@@ -1368,3 +1368,39 @@ count.
 
 Not covered by the model: the compiler of the GPU, the texture sampler, the screen path, tiles with their own
 offset, and the time.
+
+### Results on the GPU (bars 1 to 5: pass)
+
+Unity 6000.7.0f1 in batch mode with Metal, on the development Mac, 25 December 2026. Load average 12 before the
+times and 10 after them. "Before" is the shader of master (28f588a) under another name, in the same run.
+
+Bars 1, 3 and 5: the median of 7 rounds, each with the median of 30 draws, in turn.
+
+| View | Pixels | Before, ms | Skip off, ms | After, ms | After / before | Bar |
+|---|---|---|---|---|---|---|
+| valley 1e-30, N = 10 000 | 512 x 512 | 118.49 | 117.90 | 12.04 | 1 / 9.8 | 1 / 4: pass |
+| seahorse 1e-30 | 512 x 512 | 44.01 | 43.68 | 5.11 | 1 / 8.6 | |
+| seahorse 1e-15 | 512 x 512 | 21.87 | 21.70 | 5.15 | 1 / 4.2 | |
+| minibrot 1e-30, N = 2000 | 512 x 512 | 10.57 | 10.50 | 10.14 | 0.96 | 1.10: pass |
+| whole set (float) | 1024 x 1024 | 1.15 | | 1.16 | 1.01 | 1.10: pass |
+| seahorse 1e-2 (float) | 1024 x 1024 | 1.85 | | 1.89 | 1.02 | 1.10: pass |
+| seahorse 1e-6 (double-single) | 1024 x 1024 | 21.27 | | 21.38 | 1.01 | 1.10: pass |
+| Julia dust 1e-6 (double-single) | 1024 x 1024 | 14.39 | | 14.23 | 0.99 | 1.10: pass |
+
+Bar 2, a new view of `valley_1e-30` (orbit, series, uploads and one draw together): 19.7 ms with the skip and 122.6 ms
+with the switch off, median of 9 each, in turn. That is 1 / 6.2 (bar: 1 / 3, pass). The orbit takes 5.2 ms of it and
+the series 2.1 ms. The series alone, 60 times in one object: median 2.10 ms, smallest 2.03, largest 2.16. These are
+times of the C# code in the editor (Mono). The time in a browser was not measured.
+
+Bar 4, the images of `DeepZoomBarImages` against the 512 x 512 references:
+
+- The 22 images of section 9 pass, and the 2 of `valley_1e-30`. Measure 1a is 99.963 % or more in the seahorse views,
+  100 % in the minibrot and spiral views, and 99.705 % in the valley view (99.434 % without the skip). Measure 1b
+  is 100 %, the largest group is 2 pixels, and measure 3 is 0.
+- With the switch off, these 24 images have the same bytes as the images of 23 December (commit bed77c4). The 26
+  Julia images have the same bytes too, and pass. In the run of the times, the shader of 28f588a and the new shader
+  with the switch off give the same counts and the same z, for 64 x 64 pixels of the 4 deep views of the table.
+- The skips are those of the model, or 1 to 3 shorter (`valley_1e-30`: 7947 and 7950). The disc has the margin of 1.02.
+
+Not measured: an iPhone, a browser with WebGL (the tests translate the shader for it, but do not draw), and the frame
+time on the screen while the finger moves.
