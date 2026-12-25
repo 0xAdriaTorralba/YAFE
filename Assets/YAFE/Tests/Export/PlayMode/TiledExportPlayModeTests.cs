@@ -43,6 +43,7 @@ namespace YAFE.Export.PlayModeTests {
 
         [TearDown]
         public void TearDown() {
+            Time.captureDeltaTime = 0f;   // Open3DStill: a failed check can skip its finally
             ExportPipeline.TestSink = null;
             ExportSelection.Selected = ExportPresets.Screen;
             YAFE.UI.YafePrefs.DeleteAll();
