@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
@@ -584,6 +585,94 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             yield return Frames(10);
             Assert.AreEqual("None", Get(shell, "Panel").ToString(), "a shared link opens without the welcome");
             Assert.AreEqual(0, PlayerPrefs.GetInt(WelcomeKey, 0), "the welcome stays for a later open");
+        }
+
+        // ---- a page change during a CPU render (local issue 43) ----
+
+        static object CpuParameter(Component fractal, string group, string name) {
+            object p = fractal.GetType().GetField(group).GetValue(fractal);
+            return p.GetType().GetField(name).GetValue(p);
+        }
+
+        static void SetCpuParameter(Component fractal, string group, string name, object value) {
+            object p = fractal.GetType().GetField(group).GetValue(fractal);
+            p.GetType().GetField(name).SetValue(p, value);
+        }
+
+        static bool CpuFinished(Component fractal) { return (bool)CpuParameter(fractal, "rp", "finished"); }
+
+        // The CPU page closes during its renders and opens again. A view continues its render in OnEnable, before the other
+        // scripts of the page wake: the message line gets the texts of that render, the toast shows them, and the render ends.
+        [UnityTest]
+        public IEnumerator PageChangeDuringACpuRender_TheContinuedRenderLogsAndEnds([Values("threads", "single thread", "Buddhabrot")] string kind) {
+            bool orbit = kind == "Buddhabrot";
+            string name = orbit ? kind : "Mandelbrot";
+            var logged = new List<string>();
+            var errors = new List<string>();
+            Action<string, string> onLogged = (text, colour) => logged.Add(text);
+            Application.LogCallback onConsole = (text, stack, type) => {
+                if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert) return;
+                string all = text + "\n" + stack;
+                if (all.Contains("LogsController") || all.Contains("FractalCPU") || all.Contains("Coroutine")) errors.Add(all);
+            };
+            var log = AppType("LogsController");
+            log.GetEvent("Logged").AddEventHandler(null, onLogged);
+            Application.logMessageReceived += onConsole;
+            try {
+                Component shell = null;
+                yield return OpenShell(s => shell = s);
+                Command(shell, "page Cpu2D");
+                yield return WaitForPage(shell, "Cpu2D");
+                var mandelbrot = GameObject.FindGameObjectWithTag("Mandelbrot").GetComponent("MandelbrotCPU");
+                var julia = GameObject.FindGameObjectWithTag("Julia").GetComponent("JuliaCPU");
+                // The shell shows no message in its first 4 seconds; the page draws its views 0.1 s after it opens.
+                yield return Seconds(4.2f);
+                yield return WaitFor(() => CpuFinished(mandelbrot) && CpuFinished(julia), 60f, "the first renders end");
+                foreach (var f in new[] { mandelbrot, julia }) {
+                    SetCpuParameter(f, "rp", "parallel", kind != "single thread");
+                    SetCpuParameter(f, "fp", "maxIters", 2000);   // long enough to be cut off
+                }
+                if (orbit) {
+                    SetCpuParameter(mandelbrot, "fp", "algorithm", kind);
+                    mandelbrot.GetType().GetField("buddhabrotMaxSeconds").SetValue(mandelbrot, 1f);
+                }
+
+                // First without the draw of the opened page (InterfaceController): only the continued render can end.
+                foreach (bool pageDraws in new[] { false, true }) {
+                    string round = pageDraws ? "page draws: " : "continued render: ";
+                    mandelbrot.GetType().GetMethod("StartDraw", Type.EmptyTypes).Invoke(mandelbrot, null);
+                    julia.GetType().GetMethod("RedrawCurrent").Invoke(julia, null);
+                    int serial = (int)Get(mandelbrot, "RenderSerial");
+                    Assert.IsFalse(CpuFinished(mandelbrot), round + "the render ended before the page change: the test checks nothing");
+                    Command(shell, "page Gpu2D");
+                    Assert.IsFalse(mandelbrot.gameObject.activeInHierarchy, round + "the CPU page is closed");
+                    yield return Frames(3);
+                    Assert.IsFalse(CpuFinished(mandelbrot), round + "the render is cut off");
+
+                    logged.Clear();
+                    Command(shell, "page Cpu2D");
+                    Assert.AreEqual(serial + 1, (int)Get(mandelbrot, "RenderSerial"), round + "the render continues when the page opens");
+                    CollectionAssert.Contains(logged, "Drawing " + name, round + "the start is in the message line");
+                    if (pageDraws) yield return Seconds(0.3f);
+                    else ((MonoBehaviour)UnityEngine.Object.FindAnyObjectByType(AppType("InterfaceController"))).StopAllCoroutines();
+                    yield return WaitFor(() => CpuFinished(mandelbrot) && CpuFinished(julia), 60f, round + "the renders end");
+                    if (!pageDraws) Assert.AreEqual(serial + 1, (int)Get(mandelbrot, "RenderSerial"), round + "no other render started");
+                    Assert.AreEqual((int)Get(mandelbrot, "RenderSerial"), (int)Get(mandelbrot, "ImageSerial"), round + "the texture has the image of the last render");
+                    Assert.AreEqual(1, (int)Get(mandelbrot, "ImageBlock"), round + "the image is the final one");
+                    Assert.IsTrue(logged.Exists(m => m.StartsWith(name + " drawn in ") || m.StartsWith(name + ": time limit after ")),
+                                  round + "the end is in the message line: " + string.Join(" | ", logged));
+                    yield return Frames(3);
+                    Assert.AreEqual(logged[logged.Count - 1], ToastText(shell), round + "the toast shows the last message");
+                }
+
+                // The next render ends too.
+                mandelbrot.GetType().GetMethod("StartDraw", Type.EmptyTypes).Invoke(mandelbrot, null);
+                yield return WaitFor(() => CpuFinished(mandelbrot), 60f, "the next render ends");
+                Assert.IsEmpty(errors, string.Join("\n---\n", errors));
+            } finally {
+                log.GetEvent("Logged").RemoveEventHandler(null, onLogged);
+                Application.logMessageReceived -= onConsole;
+            }
         }
     }
 }
