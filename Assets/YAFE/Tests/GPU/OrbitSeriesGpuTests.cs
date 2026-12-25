@@ -45,7 +45,6 @@ namespace YAFE.GPU.Tests {
             Vector4 info = m.GetVector("_SeriesInfo");
             int skip = Skip(m);
             Assert.Greater(skip, 0, what + ": skip");
-            Assert.AreSame(s.Orbit.Texture, m.GetTexture("_RefTex"), what);
             Assert.Less(skip, s.Orbit.Count - 1, what);
             Assert.Less(skip, s.iterations, what);
 

@@ -169,8 +169,9 @@ namespace YAFE.GPU.Tests {
                             if (shaderB != null) {
                                 before = SameUniforms(shaderB, without);
                                 foreach (string name in DeepVectors) before.SetVector(name, without.GetVector(name));
-                                before.SetTexture("_RefTex", without.GetTexture("_RefTex"));
+                                before.SetTexture("_RefTex", s.Orbit.Texture);     // GetTexture gives null: it is no property
                                 kinds.Add(new KeyValuePair<string, Material>("B ", before));
+                                if (round == 1) CollectionAssert.AreEqual(Counts(without), Counts(before), view.Name + ": B draws the picture of A0");
                             }
                             for (int i = 0; i < kinds.Count; i++) {
                                 // The order changes with the round.
@@ -249,6 +250,16 @@ namespace YAFE.GPU.Tests {
                 FractalShaderSetup.SkipIterations = true;
             }
             File.AppendAllLines(output, lines);
+        }
+
+        // The probe output of the loop (count, escaped, Re z, Im z) for 64 x 64 pixels.
+        static float[] Counts(Material material) {
+            var image = new RawImage { Width = 64, Height = 64, Values = new float[4 * 64 * 64] };
+            float mode = material.GetFloat("_ColorMode");
+            material.SetFloat("_ColorMode", -1f);
+            DeepZoomViews.DrawPart(material, new YAFE.Export.PixelRect(0, 0, 64, 64), image);
+            material.SetFloat("_ColorMode", mode);
+            return image.Values;
         }
 
         static void DrawOnce(Material material, int size) {
