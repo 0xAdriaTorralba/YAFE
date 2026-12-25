@@ -1187,7 +1187,8 @@ limit
 
 This is a limit for all points of the disc, not a test at some probe points. It does not contain the rounding
 errors of the coefficients. They are `double` numbers (53 bits), and the loop that they replace has about 48
-bits. The model compares the result with the exact orbit.
+bits. The model compares the result with the exact orbit. A coefficient of a high order can be below the
+`double` range at the first iterations and becomes 0. Such a term is smaller than 1e-270 of the delta later.
 
 ### The validity test: when a skip to iteration n is permitted
 
@@ -1215,7 +1216,9 @@ but it needs the 26 images of section 15 again.
 
 ### What is stored
 
-- C#: `OrbitSeries` calculates the coefficients from the orbit values that `ReferenceOrbit` has already. It
+- C#: `OrbitSeries` calculates the coefficients from the orbit values as `double` numbers. `DeepOrbit` has them
+  before it writes a value as two floats, and keeps them in a second array. (The first version of this text
+  took the pairs of floats. The model showed that they are the largest error: see the results.) It
   belongs to the `ReferenceOrbit` and is calculated again when the orbit changes, when the disc does not
   contain the image any more, or when the radius of the image is less than half of R (a smaller disc gives a
   longer skip).
@@ -1245,3 +1248,86 @@ smaller with it over the views of the bar and `valley_1e-30`.
    and 2 without the skip passes them with it, and the number of pixels with a wrong count is not larger than
    without the skip by more than 0.1 % of the pixels. If the skip is below 50 % of the iterations of
    `valley_1e-30`, the work stops and the report says so.
+
+### Results of the model (bar 6: pass)
+
+`Scripts/deepzoom/shader_model.c` has the skip now (`series=16`), and `bar.py skip` compares its counts with the
+reference program, for the 11 views of the bar and `valley_1e-30`, each with the radii 2 and 32, without the skip
+and with it. These are results of the model on the CPU. The shader did not exist.
+
+128 x 128 pixels (the tiled view 256 x 256), radius 32. "Wrong" is the number of pixels with a wrong count.
+
+| View | Skip | Passes, before | Passes, after | Blocks, before | Blocks, after | 1a % and wrong, before | 1a % and wrong, after | Changed counts |
+|---|---|---|---|---|---|---|---|---|
+| minibrot 1e-15 | 40 | 48 | 8 | 51 | 11 | 100.000, 0 | 100.000, 0 | 0 |
+| minibrot 1e-20 | 41 | 75 | 34 | 78 | 37 | 100.000, 0 | 100.000, 0 | 0 |
+| minibrot 1e-30 | 41 | 403 | 362 | 512 | 471 | 100.000, 0 | 100.000, 0 | 0 |
+| seahorse 1e-15 | 1243 | 1413 | 170 | 1560 | 317 | 99.963, 6 | 99.969, 5 | 8 |
+| seahorse 1e-20 | 1787 | 1958 | 171 | 2111 | 324 | 99.951, 8 | 99.957, 7 | 10 |
+| seahorse 1e-30 | 2875 | 3045 | 170 | 3196 | 320 | 99.963, 6 | 99.969, 5 | 7 |
+| spiral 1e-15 | 116 | 131 | 15 | 141 | 25 | 100.000, 0 | 100.000, 0 | 0 |
+| spiral 1e-20 | 156 | 172 | 16 | 181 | 25 | 100.000, 0 | 100.000, 0 | 0 |
+| spiral 1e-30 | 237 | 252 | 15 | 263 | 26 | 100.000, 0 | 100.000, 0 | 0 |
+| seahorse 1e-32 | 3093 | 3263 | 170 | 3414 | 321 | 99.939, 10 | 99.957, 7 | 10 |
+| minibrot 1e-30, tiled | 41 | 403 | 362 | 462 | 421 | 100.000, 0 | 100.000, 0 | 0 |
+| valley 1e-30 | 7950 | 8419 | 469 | 8847 | 898 | 99.524, 78 | 99.707, 48 | 77 |
+
+The radius 2 gives the same skips, and 50 wrong pixels of 16 384 in the valley view (79 without the skip).
+Measure 1b is 100 % and the largest group of wrong pixels is 2 or less in all 24 images. At 64 x 64 pixels, where the
+fresh references of the 11 views without tiles are the same bytes as the stored fixtures, the 24 images pass too.
+
+- All 24 images pass. No pixel of the minibrot and spiral views has a wrong count, with or without the skip.
+- "Passes" is the number of times that a pixel runs the loop. "Blocks" is the mean over blocks of 8 x 8 pixels of the
+  largest number in the block. It stands for the pixels that a GPU draws together; the true size of such a
+  group on a GPU was not looked up or measured. For `valley_1e-30` the passes go down by a factor of 18 and the
+  blocks by a factor of 9.9. The 16 terms cost about as much as 16 passes. So the bar of a factor of 4 for
+  the time stays as it is, and it is not proved by these numbers.
+- The error at the end of the skip, for 25 pixels of a 64 x 64 image against their exact orbits (192 bits), as
+  a move of the pixel in view widths:
+
+  | View | Skip | Series, rms | Series, largest | Loop of today, rms | Loop of today, largest |
+  |---|---|---|---|---|---|
+  | seahorse 1e-15 | 1243 | 5.9e-14 | 8.4e-14 | 1.9e-13 | 2.9e-13 |
+  | seahorse 1e-20 | 1787 | 8.5e-14 | 1.2e-13 | 2.8e-13 | 4.3e-13 |
+  | seahorse 1e-30 | 2875 | 1.4e-13 | 1.9e-13 | 4.6e-13 | 7.5e-13 |
+  | valley 1e-30 | 7950 | 4.0e-13 | 5.7e-13 | 2.3e-12 | 3.4e-12 |
+
+  The state after the skip is nearer to the exact orbit than the state of the loop, in each of the 11 views
+  (minibrot and spiral: 1.8e-15 to 1.3e-14 and 5.3e-15 to 2.9e-14, rms). With the orbit values as pairs of floats
+  the series had the same error as the loop (2.2e-12 for the valley view at 64 x 64 pixels, 36 pixels), so that
+  error comes from the 48 bits of the stored orbit.
+- K. The mean of (passes + K) over the 11 different views (32 x 32 pixels, radius 32) is 219.4 for K = 8, 161.0
+  for 16, 147.8 for 24 and 145.6 for 32. 32 is 9.6 % better than 16, which is not more than 10 %. So K = 16.
+- What ends the skip: the error (condition 1) in the seahorse and valley views and in the 1e-30 view of the spiral,
+  a possible rebase (condition 2) in the others.
+- A reference point 1.5 and 1.2 view widths away from the centre: the skip is 0 to 181 iterations shorter (valley:
+  7769), and the number of wrong pixels is 0 to 4 of 4096, and 26 for the valley view (without the skip and with
+  the reference point at the centre: 0 to 3, and 26). Numbers below the `float` range as 0: no change.
+- Time of the series for `valley_1e-30` in C: about 2 ms (the program takes 20.4 ms without it and 22.3 ms with it,
+  median of 9, on a Mac with other work). The C# code was not timed.
+
+The other method, with numbers. The same model with a table of linear steps (`bla=48`, `32`, `24`), 64 x 64 pixels,
+radius 32. "Wrong" is the number of pixels with a wrong count, of 4096.
+
+| View | Loop: passes, wrong | Series, K = 16 | BLA 2^-48 | BLA 2^-32 | BLA 2^-24 |
+|---|---|---|---|---|---|
+| minibrot 1e-15 | 48, 0 | 8, 0 | 46, 0 | 33, 0 | 27, 0 |
+| minibrot 1e-30 | 402, 0 | 361, 0 | 107, 0 | 81, 0 | 72, 0 |
+| seahorse 1e-15 | 1413, 2 | 170, 2 | 1404, 2 | 1042, 22 | 780, 96 |
+| seahorse 1e-30 | 3044, 2 | 169, 2 | 1567, 2 | 1044, 19 | 780, 70 |
+| spiral 1e-30 | 252, 0 | 15, 0 | 128, 0 | 89, 1 | 71, 2 |
+| valley 1e-30 | 8421, 26 | 471, 22 | 4385, 25 | 2891, 73 | 2144, 300 |
+
+- With the precision that the bar needs (2^-48) BLA skips half of the iterations at 1e-30 and almost nothing at
+  1e-15, as the comparison said. 2^-32 and 2^-24 fail measure 1a in `valley_1e-30` (98.2 % and 92.7 %), and 2^-24
+  also in the seahorse views (97.7 % to 98.3 %).
+- In `minibrot_1e-30` BLA is much better: 107 passes and not 361. The series gives only 10 % there. That is the
+  known gap of this choice.
+
+Julia sets, for later work: the model with the series on the 12 views of section 15 without the tiled one (64 x
+64 pixels, radius 32) skips 317 to 656 iterations of the rabbit (805 to 906 passes without it), 102 to 207 of the
+dendrite (114 to 219), 503 to 1099 of the dust (605 to 1143), and 0 of the fold. No pixel without a mark has a wrong
+count.
+
+Not covered by the model: the compiler of the GPU, the texture sampler, the screen path, tiles with their own
+offset, and the time.
