@@ -117,6 +117,45 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             }
         }
 
+        // The content of a closed panel is not in the tree, so ForgetKeptHeights does not reach its labels (local issue 62).
+        // They give the height back when the panel opens again: Unity sends a GeometryChangedEvent to an element that comes
+        // back to the tree, also when its size is the same, and KeepEveryLine runs.
+        [UnityTest]
+        public IEnumerator AKeptHeight_GoesAwayInAPanelThatWasClosed() {
+            Component shell = null;
+            try {
+                SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedDpi", (float?)320f);
+                SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedTouch", (bool?)true);
+                SetStatic(ShellType(), "SimulatedScreenPt", (Vector2?)new Vector2(1280f, 800f));
+                yield return OpenShell(s => shell = s);
+                Command(shell, "panel settings");
+                yield return Frames(4);
+                var tk = AppType("YAFE.UI.Toolkit.Tk");
+                var label = (Label)tk.GetMethod("Text", AnyStatic).Invoke(null, new object[] { "short", new[] { "tk-wline" } });
+                label.style.position = Position.Absolute;
+                label.style.width = 300f;
+                ((VisualElement)Get(shell, "settingsScroll")).Add(label);
+                yield return Frames(4);
+                label.text = string.Join(" ", Enumerable.Repeat("the point under the finger", 20));
+                yield return Frames(4);
+                float before = label.layout.height;
+                Assert.Greater(label.style.minHeight.value.value, 0f, "the label did not keep a height: the test checks nothing");
+                Command(shell, "panel none");
+                yield return Frames(4);
+                Assert.IsNull(label.panel, "the closed panel is in the tree: the test checks nothing");
+                SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedTouch", (bool?)false);
+                yield return Frames(6);
+                Command(shell, "panel settings");
+                yield return Frames(6);
+                Assert.IsNotNull(label.panel, "the panel is open again");
+                float need = (float)tk.GetMethod("LinesHeight", AnyStatic).Invoke(null, new object[] { label });
+                Assert.Less(need, before - 1f, "the smaller font needs less height");
+                Assert.AreEqual(need, label.contentRect.height, 1.5f, "height of the label");
+            } finally {
+                SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedDpi", null);
+            }
+        }
+
         static IEnumerator CheckEveryText(string code, string page, float dpi) {
             var problem = ShellType().GetMethod("TextProblem", AnyStatic);
             var bad = new List<string>();
