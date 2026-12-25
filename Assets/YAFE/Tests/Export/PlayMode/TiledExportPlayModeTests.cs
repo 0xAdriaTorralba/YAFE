@@ -688,14 +688,40 @@ namespace YAFE.Export.PlayModeTests {
         }
 
         /// The 3D page with a still camera at full resolution (no automatic rotation, no adaptive quality).
+        /// The camera glides on after the rotation stops (SimpleCameraController), and the image on the screen is one frame
+        /// older than an export. A slow frame just before the images makes that step large (local issue 66). The fixed frame
+        /// times force this case in every run: fast frames, then a slow one.
         static IEnumerator Open3DStill() {
-            yield return OpenPage(3, 60);
-            const string rotation = "toggle:Automatic Cam Toggle";
-            yield return AppScene.WaitShellRow(AppScene.Gpu3D, rotation, r => { });
-            AppScene.Switch(AppScene.Gpu3D, rotation, false);
-            Component raymarch = ActiveRaymarch();
-            raymarch.GetType().GetField("adaptiveQuality").SetValue(raymarch, false);
-            yield return Frames(10);
+            try {
+                Time.captureDeltaTime = 0.002f;
+                yield return OpenPage(3, 60);
+                const string rotation = "toggle:Automatic Cam Toggle";
+                yield return AppScene.WaitShellRow(AppScene.Gpu3D, rotation, r => { });
+                AppScene.Switch(AppScene.Gpu3D, rotation, false);
+                Component raymarch = ActiveRaymarch();
+                raymarch.GetType().GetField("adaptiveQuality").SetValue(raymarch, false);
+                yield return Frames(9);
+                Time.captureDeltaTime = 0.033f;
+                yield return null;
+            } finally {
+                Time.captureDeltaTime = 0f;
+            }
+            yield return CameraStill(ActiveRaymarch().transform);
+        }
+
+        /// Waits until the camera has the same position and rotation in three frames, so the screen shows that view.
+        static IEnumerator CameraStill(Transform camera) {
+            float start = Time.realtimeSinceStartup;
+            Vector3 position = camera.position;
+            Quaternion rotation = camera.rotation;
+            for (int same = 0; same < 3;) {
+                if (Time.realtimeSinceStartup - start > 20f) Assert.Fail("the 3D camera still moves after 20 s");
+                yield return null;
+                // Equals: the == of Unity takes positions as equal that differ by 0.00001.
+                same = camera.position.Equals(position) && camera.rotation.Equals(rotation) ? same + 1 : 0;
+                position = camera.position;
+                rotation = camera.rotation;
+            }
         }
 
         [UnityTest]
