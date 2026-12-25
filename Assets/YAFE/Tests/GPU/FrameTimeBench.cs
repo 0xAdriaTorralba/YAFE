@@ -195,28 +195,35 @@ namespace YAFE.GPU.Tests {
                 }
 
                 // A new view: the orbit, the series, the uploads and one draw with a read-back.
-                foreach (bool skip in new[] { true, false }) {
-                    FractalShaderSetup.SkipIterations = skip;
-                    var all = new List<double>();
-                    var orbits = new List<double>();
-                    var series = new List<double>();
-                    for (int i = 0; i < 9; i++) {
+                // "Before" is the switch off: the loop from iteration 0. The two are in turn; the first pair is not counted.
+                var all = new[] { new List<double>(), new List<double>() };
+                var orbits = new[] { new List<double>(), new List<double>() };
+                var series = new[] { new List<double>(), new List<double>() };
+                for (int i = 0; i < 10; i++) {
+                    for (int turn = 0; turn < 2; turn++) {
+                        int kind = (i + turn) % 2;      // 0 = with the skip, 1 = without it
+                        FractalShaderSetup.SkipIterations = kind == 0;
                         Fractal2DSettings s = DeepZoomViews.Settings(views[0], 2);
                         var watch = Stopwatch.StartNew();
                         Material m = FractalShaderSetup.CreateMaterial(s);
                         DrawOnce(m, size);
-                        all.Add(watch.Elapsed.TotalMilliseconds);
-                        orbits.Add(s.Orbit.LastBuildMilliseconds);
-                        series.Add(s.Orbit.LastSeriesMilliseconds);
+                        if (i > 0) {
+                            all[kind].Add(watch.Elapsed.TotalMilliseconds);
+                            orbits[kind].Add(s.Orbit.LastBuildMilliseconds);
+                            series[kind].Add(s.Orbit.LastSeriesMilliseconds);
+                        }
                         UnityEngine.Object.DestroyImmediate(m);
                         s.ReleaseOrbit();
                     }
-                    all.Sort();
-                    orbits.Sort();
-                    series.Sort();
+                }
+                for (int kind = 0; kind < 2; kind++) {
+                    all[kind].Sort();
+                    orbits[kind].Sort();
+                    series[kind].Sort();
                     lines.Add(string.Format(CultureInfo.InvariantCulture,
                         "new view {0}, skip {1}: all median {2:F3} ms  min {3:F3}  orbit median {4:F3}  min {5:F3}  series median {6:F3}  min {7:F3}",
-                        views[0].Name, skip ? "on" : "off", all[4], all[0], orbits[4], orbits[0], series[4], series[0]));
+                        views[0].Name, kind == 0 ? "on" : "off", all[kind][4], all[kind][0], orbits[kind][4], orbits[kind][0],
+                        series[kind][4], series[kind][0]));
                 }
 
                 // The series alone, in one object, as in a pan: no first call in it.
@@ -225,8 +232,10 @@ namespace YAFE.GPU.Tests {
                 try {
                     UnityEngine.Object.DestroyImmediate(FractalShaderSetup.CreateMaterial(pan));
                     var times = new List<double>();
+                    double radius = Math.Sqrt(0.5) * pan.zoom;
                     for (int i = 0; i < 60; i++) {
-                        pan.Orbit.Series((1.0 + 0.001 * i) * pan.zoom, 2.0, pan.iterations);
+                        // Another iteration limit than the call before, so each call calculates.
+                        pan.Orbit.Series(radius, 2.0, pan.iterations - 1 + i % 2);
                         times.Add(pan.Orbit.LastSeriesMilliseconds);
                     }
                     Assert.AreEqual(61, pan.Orbit.SeriesBuilds, "each of the 60 is a new calculation");

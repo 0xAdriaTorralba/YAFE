@@ -110,6 +110,31 @@ namespace YAFE.GPU.Tests {
             Assert.Greater(longest, shortest + 100, "a smaller view skips more");
         }
 
+        // While a drag or a pinch out goes on, each frame needs a larger disc than the one before. One series is for
+        // many frames.
+        [Test]
+        public void DragAndPinchOut_DoNotCalculateTheSeriesInEachFrame() {
+            double size = s.zoom;
+            for (int frame = 1; frame <= 100; frame++) {
+                s.panX -= 0.012 * size;
+                FractalShaderSetup.Apply(material, s);
+                AssertTheSeriesIsThatOfTheOrbit(material, s, "drag, frame " + frame);
+            }
+            Assert.AreEqual(1, s.Orbit.Builds, "one orbit");
+            Assert.LessOrEqual(s.Orbit.SeriesBuilds, 8, "the drag");
+
+            s.panX += 1.2 * size;
+            FractalShaderSetup.Apply(material, s);
+            int before = s.Orbit.SeriesBuilds;
+            for (int frame = 1; frame <= 100; frame++) {
+                s.zoom *= 1.02;
+                FractalShaderSetup.Apply(material, s);
+                AssertTheSeriesIsThatOfTheOrbit(material, s, "pinch out, frame " + frame);
+            }
+            Assert.AreEqual(1, s.Orbit.Builds, "one orbit");
+            Assert.LessOrEqual(s.Orbit.SeriesBuilds - before, 12, "the pinch out");
+        }
+
         // A new orbit with a view for which the numbers of the old series would be good (the same radius, escape radius
         // and iterations): the series is calculated again all the same.
         [Test]
