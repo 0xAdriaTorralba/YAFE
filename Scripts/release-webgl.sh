@@ -46,6 +46,7 @@ PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT"
 VERSION="$(sed -n 's/^m_EditorVersion: //p' ProjectSettings/ProjectVersion.txt)"
 UNITY="${UNITY:-/Applications/Unity/Hub/Editor/$VERSION/Unity.app/Contents/MacOS/Unity}"
+COMMIT="$(git rev-parse HEAD)"
 SHA="$(git rev-parse --short HEAD)"
 OUT="${YAFE_OUT:-$HOME/yafe-release}/$SHA-$(date +%Y%m%d-%H%M%S)"
 PAGES_URL="${PAGES_URL:-https://www.0xadriatorralba.me/YAFE/}"
@@ -106,6 +107,9 @@ no_changes() {
 $files"
 }
 
+# A pull or a commit of a person during the release.
+same_commit() { [ "$(git rev-parse HEAD)" = "$COMMIT" ] || die "the release started on $SHA, and the folder is now on another commit"; }
+
 if [ "$BATTERY" = 0 ]; then
   POWER="$(pmset -g batt)"
   [[ "$POWER" == *"'AC Power'"* ]] || die "the Mac is not on AC power (${POWER%%$'\n'*}), so it can sleep during the release; connect it, or use --allow-battery"
@@ -121,7 +125,7 @@ if [ "$DEPLOY" = 1 ]; then
   no_changes "the working tree has changes; commit them first"
   no_untracked_inputs
   git fetch -q origin master gh-pages
-  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] || die "master is not the same as origin/master; push or pull first"
+  [ "$COMMIT" = "$(git rev-parse origin/master)" ] || die "master is not the same as origin/master; push or pull first"
 fi
 
 caffeinate -is -w $$ &   # it ends when this script ends, also after a kill
@@ -161,6 +165,7 @@ echo "no missing scripts"
 
 step "4/5 WebGL build"
 if [ "$DEPLOY" = 1 ]; then   # again: the tests run in this folder and can change or leave a file
+  same_commit
   no_changes "files changed after the start, so the build would not be the commit $SHA"
   no_untracked_inputs
 fi
@@ -176,13 +181,14 @@ if [ "$DEPLOY" = 0 ]; then
   exit 0
 fi
 
+same_commit   # the build can take an hour
 step "5/5 Deploy to gh-pages"
 PAGES="$(mktemp -d "${TMPDIR:-/tmp}/yafe-gh-pages.XXXXXX")"
 git worktree add -q --detach "$PAGES" origin/gh-pages
 find "$PAGES" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 cp -R "$SITE"/. "$PAGES"/
 touch "$PAGES/.nojekyll"
-printf '%s\n' "$(git rev-parse HEAD)" > "$PAGES/version.txt"
+printf '%s\n' "$COMMIT" > "$PAGES/version.txt"
 # macOS checkouts ignore letter case: without this, a renamed file (WebGL.loader.js -> webgl.loader.js) keeps its
 # old name in the commit and the case-sensitive Pages server answers 404.
 git -C "$PAGES" rm -r -q --cached .
@@ -196,10 +202,9 @@ else
 fi
 
 echo "waiting for GitHub Pages to serve $SHA ($PAGES_URL)"
-FULL="$(git rev-parse HEAD)"
 for _ in $(seq 1 30); do
   served="$(curl -fsS -H 'Cache-Control: no-cache' "${PAGES_URL}version.txt?t=$(date +%s)" 2>/dev/null || true)"
-  if [ "$served" = "$FULL" ]; then
+  if [ "$served" = "$COMMIT" ]; then
     # Every file of the build must be served under its exact name.
     missing=""
     for f in index.html $(cd "$SITE" && ls Build/*); do

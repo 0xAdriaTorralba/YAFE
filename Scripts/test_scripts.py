@@ -20,16 +20,21 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 
 FAKE_UNITY = """#!/bin/bash
 # Writes the results that the release script reads. Leaves a file in Assets when LEAVE_FILE is set, as an interrupted test does.
+# The tests add a line to CHANGE_FILE. The call that has the word COMMIT_IN also makes a commit, as a person can do.
 # The Mac "sleeps" for SLEEP_SECONDS in each call that has the word SLEEP_IN. MAKE_SITE makes the files of a build.
 # INTERRUPT stops the release as Ctrl-C does: the signal goes to the release script and to Unity.
 case " $* " in
   *" ${SLEEP_IN:-nothing} "*) echo $(( $(cat "$FAKE_SLEPT") + SLEEP_SECONDS )) > "$FAKE_SLEPT" ;;
+esac
+case " $* " in
+  *" ${COMMIT_IN:-nothing} "*) git commit -q --allow-empty -m other ;;
 esac
 [ -z "${INTERRUPT:-}" ] || { kill -INT "$PPID"; kill -INT $$; }
 while [ $# -gt 0 ]; do
   if [ "$1" = -testResults ]; then
     echo '<test-run id="2" total="1" passed="1" failed="0" skipped="0">' > "$2"
     [ -z "${LEAVE_FILE:-}" ] || touch "$LEAVE_FILE"
+    [ -z "${CHANGE_FILE:-}" ] || echo >> "$CHANGE_FILE"
   fi
   if [ "$1" = -yafeOut ] && [ -n "${MAKE_SITE:-}" ]; then
     mkdir -p "$2/webgl/Build"
@@ -126,7 +131,7 @@ class ReleaseTests(Repo):
 
     def release(self, *args, passes=False, signalled=None, **env):
         # Without a site no run can get to the deploy, and a run that has a site must not deploy.
-        self.assertTrue("MAKE_SITE" not in env or "--no-deploy" in args)
+        self.assertTrue("MAKE_SITE" not in env or "--no-deploy" in args or "COMMIT_IN" in env)
         result = subprocess.run(["bash", "Scripts/release-webgl.sh", *args], cwd=self.repo, env={**self.env, **env},
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60,
                                 # A shell that starts these tests in the background makes them ignore Ctrl-C.
@@ -154,6 +159,23 @@ class ReleaseTests(Repo):
         output = self.release(LEAVE_FILE="Assets/InitTestScene.unity")
         self.assertIn("PlayMode: total=1", output)
         self.assertStopped(output, "Assets/InitTestScene.unity")
+
+    def test_a_file_of_the_commit_that_the_tests_change_stops_the_deploy(self):
+        output = self.release(CHANGE_FILE="Assets/code.cs")
+        self.assertIn("PlayMode: total=1", output)
+        self.assertIn("files changed after the start", output)
+        self.assertIn(" M Assets/code.cs", output)
+
+    def test_another_commit_during_the_release_stops_the_deploy(self):
+        for word, site in (("PlayMode", {}), ("WebGL", {"MAKE_SITE": "1"})):
+            with self.subTest(word):
+                output = self.release(COMMIT_IN=word, **site)
+                self.assertIn("the folder is now on another commit", output)
+                self.git("reset", "-q", "--hard", "origin/master")
+
+    def test_a_build_without_deploy_can_have_changes(self):
+        output = self.release("--no-deploy", passes=True, MAKE_SITE="1", CHANGE_FILE="Assets/code.cs", COMMIT_IN="PlayMode")
+        self.assertIn("RESULT PASS (no deploy)", output)
 
     def test_other_untracked_files_do_not_stop_it(self):
         for path in ("notes.txt", "Assets/.DS_Store", "Assets/Backup~/old.cs", "Assets/copy.tmp", "Assets/\u00f1.tmp"):
