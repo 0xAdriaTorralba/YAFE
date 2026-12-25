@@ -18,8 +18,8 @@
 #   Scripts/release-webgl.sh --skip-tests  skip step 2 (use only for a re-deploy)
 #   Scripts/release-webgl.sh --allow-battery  start also when the Mac is not on AC power
 #
-# The Mac stays awake while the script runs. A closed lid or a person can still make it sleep: then the end of the
-# output says in which steps it slept, and for how long.
+# caffeinate stops the idle sleep of the Mac while the script runs. A closed lid or a person can still make it sleep:
+# then the end of the output says in which steps it slept, and for how long.
 #
 # Environment:
 #   UNITY      Unity editor binary (default: Unity Hub path for ProjectSettings/ProjectVersion.txt)

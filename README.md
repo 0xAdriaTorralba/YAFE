@@ -97,7 +97,7 @@ A Unity Personal license only works on the machine that activated it. The Unity 
 
 A release stops when `Assets`, `Packages` or `ProjectSettings` has a file that is not in git, because Unity would build it.
 
-The script starts only on AC power, unless you add `--allow-battery`. It keeps the Mac awake while it runs. A closed lid can still make the Mac sleep: then the end of the output says in which steps it slept, and for how long.
+The script starts only on AC power, unless you add `--allow-battery`. It stops the idle sleep of the Mac while it runs. A closed lid can still make the Mac sleep: then the end of the output says in which steps it slept, and for how long.
 
 ```bash
 Scripts/release-webgl.sh --no-deploy   # steps 1-4 on any branch

@@ -124,7 +124,7 @@ class ReleaseTests(Repo):
                         PAGES_URL="http://127.0.0.1:9/", PATH=tools + os.pathsep + self.env["PATH"],
                         CAFFEINATED=self.caffeinated, FAKE_SLEPT=slept)
 
-    def release(self, *args, passes=False, **env):
+    def release(self, *args, passes=False, signalled=None, **env):
         # Without a site no run can get to the deploy, and a run that has a site must not deploy.
         self.assertTrue("MAKE_SITE" not in env or "--no-deploy" in args)
         result = subprocess.run(["bash", "Scripts/release-webgl.sh", *args], cwd=self.repo, env={**self.env, **env},
@@ -133,6 +133,8 @@ class ReleaseTests(Repo):
                                 preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
         self.assertNotIn("5/5 Deploy to gh-pages", result.stdout)
         self.assertEqual(passes, result.returncode == 0, result.stdout)
+        if signalled:
+            self.assertEqual(-signalled, result.returncode, "the signal ended the script, not a failed step")
         return result.stdout
 
     def assertStopped(self, output, path):
@@ -199,7 +201,8 @@ class ReleaseTests(Repo):
         self.assertIn("4/5 WebGL build: 61 min 0 s", output[output.index("the build has no index.html"):])
 
     def test_a_release_that_a_person_stops_does_not_pass(self):
-        output = self.release("--no-deploy", "--skip-tests", INTERRUPT="1", SLEEP_IN="-batchmode", SLEEP_SECONDS="60")
+        output = self.release("--no-deploy", "--skip-tests", signalled=signal.SIGINT, INTERRUPT="1", SLEEP_IN="-batchmode",
+                              SLEEP_SECONDS="60")
         self.assertNotIn("4/5", output)
         self.assertIn("3/5 Missing-script check: 1 min 0 s", output)
 
