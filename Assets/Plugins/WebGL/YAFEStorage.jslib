@@ -36,6 +36,7 @@ var YAFEStorageLib = {
                         //   time     its time in memory
                         //   seen     a list: the time in the storage when this tab looked at it last
                         //   entries  a list: see merge
+    moved: {},          // path of a list that the app made from old data -> its entries, see YAFEStorageMoved
     notes: {},          // file name -> Map: key -> 'deleted' or 'saved' (by the user in this tab, after the last copy)
     busy: false,        // a copy is running
     waiting: [],        // functions to call when the next copy is complete
@@ -83,19 +84,31 @@ var YAFEStorageLib = {
       });
     },
 
-    // The start of the app: the files of the storage go to memory.
+    // The browser cannot read one entry: that is not an error of the whole transaction.
+    skip: function (event, path) {
+      event.preventDefault();
+      event.stopPropagation();
+      console.warn('[YAFEStorage] the browser cannot read ' + path + ': ' + event.target.error);
+    },
+
+    // The start of the app: the files of the storage go to memory. One entry that is not readable or not usable, or a
+    // file without the entry of its directory, does not stop the other ones.
     load: function (callback) {
-      var paths, files;
-      YAFEStorage.open('readonly', function (store) {
-        paths = store.getAllKeys();
-        files = store.getAll();
+      var files = new Map();
+      YAFEStorage.open('readonly', function (store, step) {
+        store.getAllKeys().onsuccess = step(function (event) {
+          event.target.result.forEach(function (path) {
+            var request = store.get(path);
+            request.onsuccess = function () { files.set(path, request.result); };
+            request.onerror = function (event) { YAFEStorage.skip(event, path); };
+          });
+        });
       }, function (err) {
         if (err) { callback(err); return; }
-        paths.result.forEach(function (path, i) {
-          // One entry that is not usable, or a file without the entry of its directory, does not stop the other ones.
+        files.forEach(function (file, path) {
           try {
             FS.mkdirTree(PATH.dirname(path));
-            IDBFS.storeLocalEntry(path, files.result[i], function (err) { if (err) throw err; });
+            IDBFS.storeLocalEntry(path, file, function (err) { if (err) throw err; });
           } catch (e) {
             console.warn('[YAFEStorage] ' + path + ' was not loaded: ' + e);
           }
@@ -145,7 +158,8 @@ var YAFEStorageLib = {
             var known = base.get(path), name = PATH.basename(path), list = YAFEStorage.lists[name];
             // Missing in the storage: the person deleted the data of the site, or a tab with an earlier version removed it.
             var changed = !known || known.time !== time || !paths.has(path);
-            var file = { time: time, seen: known ? known.seen : 0, entries: known ? known.entries : new Map() };
+            var file = { time: time, seen: known ? known.seen : 0,
+                         entries: known ? known.entries : YAFEStorage.moved[path] || new Map() };
             after.set(path, file);
             if (!list) {
               if (changed) store.put(YAFEStorage.file(path), path);
@@ -158,8 +172,17 @@ var YAFEStorageLib = {
               notes = noted[name] = YAFEStorage.notes[name];
               YAFEStorage.notes[name] = new Map();
             }
-            store.get(path).onsuccess = step(function (event) {
-              var stored = event.target.result, seen = stored ? stored['timestamp'].getTime() : 0;
+            var request = store.get(path), stored;
+            request.onsuccess = step(function () { stored = request.result; compare(); });
+            request.onerror = function (event) {
+              // The data of the entry is damaged: the list of this tab replaces it. With any other error the copy stops,
+              // because the stored list can be a good one.
+              if (request.error.name !== 'DataError') return;
+              YAFEStorage.skip(event, path);
+              step(compare)();
+            };
+            function compare() {
+              var seen = stored ? stored['timestamp'].getTime() : 0;
               if (!changed && seen === file.seen) return;
               var data = YAFEStorage.read(list, mine);
               if (!data) { if (changed) store.put(mine, path); return; }
@@ -169,13 +192,13 @@ var YAFEStorageLib = {
               file.entries = merged.known;
               file.seen = seen;
               data[list.list] = merged.entries;
-              if (merged.deleted.length > 0) data['deleted'] = merged.deleted;
+              if (merged.deleted.length > 0) data['deleted'] = merged.deleted; else delete data['deleted'];
               var text = JSON.stringify(data);
               if (stored && text === new TextDecoder().decode(stored['contents'])) return;
               mine['contents'] = new TextEncoder().encode(text);
               store.put(mine, path);
               file.seen = time;
-            });
+            }
           });
           base.forEach(function (known, path) { if (!after.has(path)) store.delete(path); });
         });
@@ -310,10 +333,10 @@ var YAFEStorageLib = {
     YAFEStorage.notes[file].set(UTF8ToString(keyPtr), UTF8ToString(notePtr));
   },
 
-  // The entries are known and not new, and the file is a change (its time is not the one in memory).
+  // The file is new in this tab, but its entries are not new work: they count as known in the first copy of the file.
   YAFEStorageMoved: function (pathPtr) {
     var path = UTF8ToString(pathPtr);
-    if (YAFEStorage.base) YAFEStorage.base.set(path, { time: -1, seen: 0, entries: YAFEStorage.entries(path) });
+    YAFEStorage.moved[path] = YAFEStorage.entries(path);
   },
 
   // 1 when the main pointer of the device is a finger (CSS media query "pointer: coarse"), else 0.

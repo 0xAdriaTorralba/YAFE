@@ -73,24 +73,38 @@ class Transaction {
   objectStore() {
     const request = work => {
       if (this.ended) throw new Error("TransactionInactiveError");
-      const r = {};
-      this.requests.push(() => { r.result = work(); if (r.onsuccess) r.onsuccess({ target: r }); });
+      const r = { error: null };
+      this.requests.push(() => {
+        try { r.result = work(); } catch (e) { this.fail(r, e); return; }
+        if (r.onsuccess) r.onsuccess({ target: r });
+      });
       return r;
     };
-    // A write that fails goes to onerror of the transaction, and then the browser aborts the transaction.
     const write = work => request(() => {
-      if (!this.browser.failWrites) { work(); return; }
-      this.error = this.browser.failWrites;
-      if (this.onerror) this.onerror({ target: { error: this.error }, preventDefault() {} });
-      this.abort();
+      if (this.browser.failWrites) throw this.browser.failWrites;
+      work();
     });
     return {
-      get: key => request(() => this.files.get(key)),
+      get: key => request(() => {
+        const file = this.files.get(key);
+        if (file && file.damaged) throw Object.assign(new Error("the value is not readable"), { name: file.damaged });
+        return structuredClone(file);
+      }),
       getAllKeys: () => request(() => [...this.files.keys()].sort()),
-      getAll: () => request(() => [...this.files.keys()].sort().map(key => structuredClone(this.files.get(key)))),
       put: (value, key) => { const copy = structuredClone(value); return write(() => this.files.set(key, copy)); },
       delete: key => write(() => this.files.delete(key)),
     };
+  }
+
+  // A request that fails: the event goes to the request and then to the transaction. The browser aborts the transaction
+  // when nobody prevents it.
+  fail(r, error) {
+    let up = true, prevented = false;
+    const event = { target: r, preventDefault() { prevented = true; }, stopPropagation() { up = false; } };
+    r.error = error;
+    if (r.onerror) r.onerror(event);
+    if (up && this.onerror) this.onerror(event);
+    if (!prevented) { this.error = error; this.abort(); }
   }
 
   step() {
@@ -151,7 +165,9 @@ class Tab {
           t.onabort = () => callback(t.error);
           if (populate) {
             for (const p of [...stored.keys()].sort()) {
-              store.get(p).onsuccess = e => tab.idbfs.storeLocalEntry(p, structuredClone(e.target.result), err => { error = error || err; });
+              const r = store.get(p);
+              r.onsuccess = () => tab.idbfs.storeLocalEntry(p, structuredClone(r.result), err => { error = error || err; });
+              r.onerror = e => { error = error || r.error; e.preventDefault(); };
             }
             return;
           }
@@ -234,6 +250,13 @@ class Tab {
     this.writeList(PALETTES, entries);
     if (this.library.YAFEStorageMoved) this.library.YAFEStorageMoved(`${DIR}/${PALETTES}`);
     return this.flush();
+  }
+
+  // The browser cannot read a stored file any more. The error is a DataError when its data is damaged.
+  damage(file, error) {
+    const p = `${DIR}/${file}`, good = this.browser.files.get(p);
+    this.browser.files.set(p, { damaged: error });
+    return () => this.browser.files.set(p, good);
   }
 
   // The page is gone: its transactions stop, and nothing of it runs again.
@@ -423,6 +446,11 @@ test("a delete counts one time: an entry that is saved again after it can be lef
   assert.equal(JSON.parse((await start(browser)).read(PALETTES)).deleted, undefined, "it is not a deleted name any more");
   await a.save(PALETTES, [palette("Q", "#000003")]);
   assert.deepEqual(await palettes(browser), ["P #000002", "Q #000003"]);
+  await a.deletePalette("Q");
+  const b = await start(browser);   // its file in memory has "deleted"
+  await a.savePalette("Q", "#000003");
+  await b.set("x");
+  assert.equal(JSON.parse((await start(browser)).read(PALETTES)).deleted, undefined, "also not after a copy of a tab that loaded it");
   a.deletePalette("Q");
   await a.savePalette("Q", "#000004");
   assert.deepEqual(await palettes(browser), ["P #000002", "Q #000004"], "deleted and saved again before the copy");
@@ -444,6 +472,20 @@ test("a delete that could not be stored is stored by the next copy", async () =>
   browser.failWrites = null;
   assert.equal(await a.set("x"), null);
   assert.deepEqual(await views(browser), []);
+});
+
+test("a palette that is deleted while a copy of it fails: the newer action counts", async () => {
+  const browser = new Browser(), a = await start(browser);
+  await a.savePalette("P", "#000001");
+  browser.failWrites = new Error("QuotaExceededError");
+  const first = a.savePalette("P", "#000002");
+  for (let i = 0; i < 3; i++) await turn();
+  const second = a.deletePalette("P");
+  assert.match(await first, /^error: /);
+  assert.match(await second, /^error: /);
+  browser.failWrites = null;
+  assert.equal(await a.flush(), "ok");
+  assert.deepEqual(await palettes(browser), []);
 });
 
 test("a deleted palette does not come back; a new one can have its name", async () => {
@@ -606,6 +648,20 @@ test("the first start reads the old palettes one time: a second tab does not bri
   assert.deepEqual(await palettes(browser), ["Y #0000A2", "Z #0000B3"], "and its next save changes only its own palette");
 });
 
+test("the same when the second tab moves the old palettes during a copy of its settings", async () => {
+  const old = [palette("X", "#000001"), palette("Y", "#000002")];
+  for (let turns = 0; turns < 12; turns++) {
+    const browser = new Browser(), a = await start(browser), b = await start(browser);
+    await a.movePalettes(...old);
+    await a.deletePalette("X");
+    const setting = b.set("x");
+    for (let i = 0; i < turns; i++) await turn();
+    await b.movePalettes(...old);
+    await setting;
+    assert.deepEqual(await palettes(browser), ["Y #000002"], `the move came ${turns} turns after the start of the copy`);
+  }
+});
+
 // ---------------------------------------------------------------- no storage, full storage
 
 test("without IndexedDB the answer is an error", async () => {
@@ -662,6 +718,40 @@ test("a stored entry that is not usable does not stop the load of the other ones
   assert.deepEqual(a.list(BOOKMARKS).map(b => b.name), ["v1"]);
   assert.equal(await a.addView("v2"), "ok");
   assert.deepEqual(await views(browser), ["v2", "v1"]);
+});
+
+test("the browser cannot read one stored file: the start, the other files and the next saves work", async () => {
+  const browser = new Browser(), before = await start(browser);
+  await before.addView("lost");
+  await before.savePalette("P", "#000001");
+  await before.set("150 %");
+  before.damage(BOOKMARKS, "DataError");
+  const a = await start(browser);
+  assert.equal(a.startError, null);
+  assert.equal(a.read(SETTINGS), "150 %");
+  assert.equal(await a.set("200 %"), null);
+  assert.equal(await a.addView("v1"), "ok");
+  assert.deepEqual(await views(browser), ["v1"]);
+  assert.deepEqual(await palettes(browser), ["P #000001"]);
+});
+
+test("a stored list is damaged while a tab is open: its next copy stores the list again", async () => {
+  const browser = new Browser(), a = await start(browser);
+  await a.addView("v1");
+  a.damage(BOOKMARKS, "DataError");
+  assert.equal(await a.set("x"), null);
+  assert.deepEqual(await views(browser), ["v1"]);
+});
+
+test("a stored list that cannot be read for another reason is not replaced", async () => {
+  const browser = new Browser(), a = await start(browser), b = await start(browser);
+  await a.addView("a1");
+  const repair = a.damage(BOOKMARKS, "UnknownError");
+  assert.match(await b.addView("b1"), /^error: /);
+  repair();
+  assert.deepEqual(await views(browser), ["a1"]);
+  assert.equal(await b.flush(), "ok");
+  assert.deepEqual(await views(browser), ["b1", "a1"]);
 });
 
 test("a stored list that is not readable is replaced by the list of the tab", async () => {
