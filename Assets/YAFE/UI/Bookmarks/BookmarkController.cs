@@ -434,16 +434,26 @@ namespace YAFE.UI {
         public void RenameBookmark(string id) {
             var b = Store.Find(id);
             if (b == null) return;
+            string old = BookmarkText.ForDisplay(b.name);
             ShowDialog(new BookmarkDialogRequest {
                 title = Loc.T("Rename bookmark"),
                 input = true,
-                text = BookmarkText.ForDisplay(b.name),
+                text = old,
                 confirmLabel = Loc.T("Rename"),
                 cancelLabel = Loc.T("Cancel"),
                 onConfirm = text => {
                     if (!Store.Rename(id, text)) return; // an empty name: the old name stays
                     string name = BookmarkText.ForDisplay(Store.Find(id).name);
-                    Persist(() => Notify(Loc.T("Renamed the bookmark to '{0}'.", name), true, false));
+                    Persist(() => {
+                        if (!BookmarkBridge.DeletedInAnotherTab(BookmarkFile.FileName, id)) {
+                            Notify(Loc.T("Renamed the bookmark to '{0}'.", name), true, false);
+                            return;
+                        }
+                        Store.Delete(id);   // the stored list does not have it, so there is nothing to write
+                        if (pendingId == id) pendingId = null;
+                        Notify(Loc.T("The bookmark '{0}' was deleted in another tab.", old), false, true);
+                        if (Alive(Overlay)) Overlay.Refresh(Store);
+                    });
                     if (Alive(Overlay)) Overlay.Refresh(Store);
                 }
             });

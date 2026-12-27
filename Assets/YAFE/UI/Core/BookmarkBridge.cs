@@ -11,6 +11,7 @@ namespace YAFE.UI {
         [DllImport("__Internal")] static extern void YAFEStorageFlush(string target, string method);
         [DllImport("__Internal")] static extern void YAFEStorageNote(string file, string key, string note);
         [DllImport("__Internal")] static extern void YAFEStorageMoved(string path);
+        [DllImport("__Internal")] static extern int YAFEStorageDeleted(string file, string key);
         [DllImport("__Internal")] static extern string YAFEStoragePrompt(string message, string value);
         [DllImport("__Internal")] static extern int YAFEStorageCoarsePointer();
 #endif
@@ -75,6 +76,15 @@ namespace YAFE.UI {
         public static void NoteMoved(string path) {
 #if UNITY_WEBGL && !UNITY_EDITOR
             YAFEStorageMoved(path);
+#endif
+        }
+
+        // Ask after the answer "ok" of Flush: another tab had deleted this entry, so the change of it is not stored.
+        public static bool DeletedInAnotherTab(string file, string key) {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return YAFEStorageDeleted(file, key) != 0;
+#else
+            return false;
 #endif
         }
 
