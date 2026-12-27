@@ -20,6 +20,8 @@ const BOOKMARKS = "bookmarks.json", PALETTES = "palettes.json", SETTINGS = "Play
 
 const IS_DIR = 0o40777, IS_FILE = 0o100666;
 const turn = () => new Promise(setImmediate);
+const named = name => Object.assign(new Error("the value is not readable"), { name });
+const NO_RESULT = Symbol("the read of the result throws");
 
 class Browser {
   constructor() {
@@ -75,8 +77,16 @@ class Transaction {
       if (this.ended) throw new Error("TransactionInactiveError");
       const r = { error: null };
       this.requests.push(() => {
-        try { r.result = work(); } catch (e) { this.fail(r, e); return; }
-        if (r.onsuccess) r.onsuccess({ target: r });
+        let result;
+        try { result = work(); } catch (e) { this.fail(r, e); return; }
+        Object.defineProperty(r, "result", { get() { if (result === NO_RESULT) throw named("InvalidStateError"); return result; } });
+        // An exception in a function of the page aborts the transaction (IndexedDB, "fire a success event").
+        try {
+          if (r.onsuccess) r.onsuccess({ target: r });
+        } catch (e) {
+          this.error = named("AbortError");
+          this.abort();
+        }
       });
       return r;
     };
@@ -87,7 +97,8 @@ class Transaction {
     return {
       get: key => request(() => {
         const file = this.files.get(key);
-        if (file && file.damaged) throw Object.assign(new Error("the value is not readable"), { name: file.damaged });
+        if (file && file.damaged === "result") return NO_RESULT;
+        if (file && file.damaged) throw named(file.damaged);
         return structuredClone(file);
       }),
       getAllKeys: () => request(() => [...this.files.keys()].sort()),
@@ -252,7 +263,12 @@ class Tab {
     return this.flush();
   }
 
-  // The browser cannot read a stored file any more. The error is a DataError when its data is damaged.
+  // The browser cannot read a stored file any more. The error is the name that the request gets:
+  //   NotReadableError  the browser lost the data (IndexedDB, "retrieve a value from an object store"). Chromium gives
+  //                     it when the file of a large value is missing; a list with pictures is a large value.
+  //   UnknownError      Chromium, for a read that can work the next time. Until 2024 it gave DataError in both cases.
+  //   "result"          no error: the success event comes, and the read of the result throws. Firefox does that for a
+  //                     value that it cannot decode.
   damage(file, error) {
     const p = `${DIR}/${file}`, good = this.browser.files.get(p);
     this.browser.files.set(p, { damaged: error });
@@ -725,7 +741,7 @@ test("the browser cannot read one stored file: the start, the other files and th
   await before.addView("lost");
   await before.savePalette("P", "#000001");
   await before.set("150 %");
-  before.damage(BOOKMARKS, "DataError");
+  before.damage(BOOKMARKS, "NotReadableError");
   const a = await start(browser);
   assert.equal(a.startError, null);
   assert.equal(a.read(SETTINGS), "150 %");
@@ -738,20 +754,45 @@ test("the browser cannot read one stored file: the start, the other files and th
 test("a stored list is damaged while a tab is open: its next copy stores the list again", async () => {
   const browser = new Browser(), a = await start(browser);
   await a.addView("v1");
-  a.damage(BOOKMARKS, "DataError");
+  a.damage(BOOKMARKS, "NotReadableError");
   assert.equal(await a.set("x"), null);
   assert.deepEqual(await views(browser), ["v1"]);
 });
 
 test("a stored list that cannot be read for another reason is not replaced", async () => {
-  const browser = new Browser(), a = await start(browser), b = await start(browser);
-  await a.addView("a1");
-  const repair = a.damage(BOOKMARKS, "UnknownError");
-  assert.match(await b.addView("b1"), /^error: /);
-  repair();
-  assert.deepEqual(await views(browser), ["a1"]);
-  assert.equal(await b.flush(), "ok");
-  assert.deepEqual(await views(browser), ["b1", "a1"]);
+  for (const error of ["UnknownError", "DataError", "result"]) {
+    const browser = new Browser(), a = await start(browser), b = await start(browser);
+    await a.addView("a1");
+    const repair = a.damage(BOOKMARKS, error);
+    assert.match(await b.addView("b1"), /^error: /, error);
+    repair();
+    assert.deepEqual(await views(browser), ["a1"], error);
+    assert.equal(await b.flush(), "ok", error);
+    assert.deepEqual(await views(browser), ["b1", "a1"], error);
+  }
+});
+
+test("a stored value that gives no result, or an empty one, does not stop the start", async () => {
+  for (const damaged of ["result", null]) {   // null: WebKit gives it for a value that it cannot decode
+    const browser = new Browser(), before = await start(browser), stored = `${DIR}/${BOOKMARKS}`;
+    await before.addView("lost");
+    await before.savePalette("P", "#000001");
+    await before.set("150 %");
+    if (damaged) before.damage(BOOKMARKS, damaged); else browser.files.set(stored, null);
+    const a = await start(browser);
+    assert.equal(a.startError, null, `the start, with ${damaged}`);
+    assert.equal(a.read(SETTINGS), "150 %");
+    assert.deepEqual(a.list(PALETTES).map(p => p.name), ["P"]);
+    assert.equal(await a.set("200 %"), null, "a setting is stored");
+    if (damaged) {
+      assert.match(await a.addView("v1"), /^error: /, "the list can be a good one: it is not replaced");
+      assert.deepEqual(browser.files.get(stored), { damaged });
+    } else {
+      assert.equal(await a.addView("v1"), "ok");
+      assert.deepEqual(await views(browser), ["v1"]);
+    }
+    assert.equal((await start(browser)).read(SETTINGS), "200 %");
+  }
 });
 
 test("a stored list that is not readable is replaced by the list of the tab", async () => {

@@ -99,7 +99,15 @@ var YAFEStorageLib = {
         store.getAllKeys().onsuccess = step(function (event) {
           event.target.result.forEach(function (path) {
             var request = store.get(path);
-            request.onsuccess = function () { files.set(path, request.result); };
+            request.onsuccess = function () {
+              // The read of the result can throw: Firefox gives the success event also for a value that it cannot decode
+              // (IDBRequest::SetResult). An exception that leaves this function aborts the transaction, and nothing loads.
+              try {
+                files.set(path, request.result);
+              } catch (e) {
+                console.warn('[YAFEStorage] the browser cannot read ' + path + ': ' + e);
+              }
+            };
             request.onerror = function (event) { YAFEStorage.skip(event, path); };
           });
         });
@@ -175,9 +183,10 @@ var YAFEStorageLib = {
             var request = store.get(path), stored;
             request.onsuccess = step(function () { stored = request.result; compare(); });
             request.onerror = function (event) {
-              // The data of the entry is damaged: the list of this tab replaces it. With any other error the copy stops,
-              // because the stored list can be a good one.
-              if (request.error.name !== 'DataError') return;
+              // The browser lost the data of the entry: the list of this tab replaces it. The name of that error is
+              // NotReadableError (IndexedDB, "retrieve a value from an object store"; Chromium gives it when the file of a
+              // large value is missing). With any other error the copy stops, because the stored list can be a good one.
+              if (request.error.name !== 'NotReadableError') return;
               YAFEStorage.skip(event, path);
               step(compare)();
             };
