@@ -221,6 +221,7 @@ namespace YAFE.Localization {
             "The list is full ({0} bookmarks). Delete a bookmark to save a new one.", "La llista és plena ({0} vistes). Suprimeix-ne una per desar-ne una de nova.", "La lista está llena ({0} vistas). Elimina una para guardar otra.",
             "The bookmark list could not be stored on this device.", "No s'ha pogut desar la llista de vistes en aquest dispositiu.", "No se ha podido guardar la lista de vistas en este dispositivo.",
             "The browser did not store the bookmark list.", "El navegador no ha desat la llista de vistes.", "El navegador no ha guardado la lista de vistas.",
+            "The browser did not store the palette list.", "El navegador no ha desat la llista de paletes.", "El navegador no ha guardado la lista de paletas.",
             "Julia set", "Conjunt de Julia", "Conjunto de Julia",
             // ---- keyboard and screen reader ----
             "Height of the panel", "Alçada del tauler", "Altura del panel",

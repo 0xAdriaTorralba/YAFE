@@ -37,10 +37,14 @@ namespace YAFE.UI {
             }
         }
 
+        // Tests: a browser storage that the test answers (target, method; false = no browser storage).
+        public static System.Func<string, string, bool> FlushOverride { get; set; }
+
         // Stores the files of Application.persistentDataPath in IndexedDB, so they are there after a reload.
         // The browser calls target.method("ok") or target.method("error: ...") when the data is stored (no target: no call).
         // Returns false outside the browser build: there the files are on disk already and no call comes.
         public static bool Flush(string target, string method) {
+            if (FlushOverride != null) return FlushOverride(target, method);
 #if UNITY_WEBGL && !UNITY_EDITOR
             YAFEStorageFlush(target, method);
             return true;

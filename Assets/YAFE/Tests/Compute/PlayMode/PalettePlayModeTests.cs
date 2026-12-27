@@ -613,6 +613,13 @@ namespace YAFE.Compute.Tests {
             Assert.AreEqual(g.name, ColormapOf("Cpu2D"), "the page keeps the palette");
             Assert.AreEqual(g.name, ColormapPref("cpu2d"), "Save makes the palette the setting of the user");
             Assert.AreEqual(1, PaletteStore.Instance.Count);
+
+            // The browser build: the answer of the browser comes after the message (local issue 68).
+            var host = Find("YAFE.UI.PaletteHost");
+            Call(host, "OnStorageFlushed", "ok");
+            StringAssert.Contains("The page uses it now", EditorStatus());
+            Call(host, "OnStorageFlushed", "error: QuotaExceededError");
+            Assert.AreEqual("The browser did not store the palette list.", EditorStatus());
         }
 
         // The same fault with a built-in colormap (review of the fix of local issue 53): a link selects it, and the user

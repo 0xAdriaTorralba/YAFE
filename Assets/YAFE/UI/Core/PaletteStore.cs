@@ -22,6 +22,8 @@ namespace YAFE.UI {
 
         public const string PrefKey = "yafe.palettes";
         public const string FileName = "palettes.json";
+        /// The scene object that gets the answer of the browser storage (PaletteHost.OnStorageFlushed).
+        public const string HostName = "YAFE Palettes";
         /// Added to the key: the palettes in PlayerPrefs that are in the file already (Hash128 of their text).
         public const string MovedSuffix = ".moved";
         public const int MaxPalettes = 64;
@@ -260,7 +262,7 @@ namespace YAFE.UI {
             string moved = Hash128.Compute(old).ToString();
             if (exists && PlayerPrefs.GetString(prefKey + MovedSuffix, "") == moved) return;
             int added = Add(PaletteCodec.ParseJson(old).palettes, out int notAdded, out _);
-            if (added > 0 && !WriteFile()) return;
+            if (added > 0 && !WriteFile(null)) return;   // the scene object is not there yet
             // At the first start, another tab can have moved these palettes already, and changed or deleted some of them.
             if (added > 0 && !exists) BookmarkBridge.NoteMoved(path);
             Debug.Log("[Palettes] " + added + " palettes of an earlier version added, " + notAdded + " not added");
@@ -295,18 +297,18 @@ namespace YAFE.UI {
         }
 
         void Persist() {
-            if (directory != null) { WriteFile(); return; }
+            if (directory != null) { WriteFile(HostName); return; }
             if (palettes.Count == 0) PlayerPrefs.DeleteKey(prefKey);
             else PlayerPrefs.SetString(prefKey, PaletteCodec.ToJson(palettes, false));
             PlayerPrefs.Save();
         }
 
-        bool WriteFile() {
+        bool WriteFile(string answerTo) {
             if (!BookmarkFile.Write(directory, FileName, PaletteCodec.ToJson(palettes, false), out string error)) {
                 Debug.LogWarning("[Palettes] the palette file was not written: " + error);
                 return false;
             }
-            BookmarkBridge.Flush(null, null);
+            BookmarkBridge.Flush(answerTo, "OnStorageFlushed");
             return true;
         }
 
