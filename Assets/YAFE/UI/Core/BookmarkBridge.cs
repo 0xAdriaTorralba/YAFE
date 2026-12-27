@@ -9,7 +9,8 @@ namespace YAFE.UI {
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] static extern void YAFEStorageFlush(string target, string method);
-        [DllImport("__Internal")] static extern void YAFEStorageForget(string file, string key);
+        [DllImport("__Internal")] static extern void YAFEStorageNote(string file, string key, string note);
+        [DllImport("__Internal")] static extern void YAFEStorageMoved(string path);
         [DllImport("__Internal")] static extern string YAFEStoragePrompt(string message, string value);
         [DllImport("__Internal")] static extern int YAFEStorageCoarsePointer();
 #endif
@@ -48,12 +49,28 @@ namespace YAFE.UI {
 #endif
         }
 
-        // The user deleted an entry of a list file (a bookmark by its id, a palette by its name). Call it before the list
-        // is written. Without it the entry stays in the browser: another tab can have saved it, and a list that only
-        // does not have it says nothing about it. Does nothing outside the browser build.
-        public static void Forget(string file, string key) {
+        // The browser storage merges the list files of all open tabs. Three things are not in the list itself. Call these
+        // in the same frame as the Flush (the copy starts after that frame). They do nothing outside the browser build.
+
+        // The user deleted an entry of a list file (a bookmark by its id, a palette by its name). Without this call the
+        // entry stays in the storage: a list that does not have it says nothing about it.
+        public static void NoteDeleted(string file, string key) {
 #if UNITY_WEBGL && !UNITY_EDITOR
-            YAFEStorageForget(file, key);
+            YAFEStorageNote(file, key, "deleted");
+#endif
+        }
+
+        // The user saved an entry, perhaps without a change. It is stored also when another tab deleted it.
+        public static void NoteSaved(string file, string key) {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            YAFEStorageNote(file, key, "saved");
+#endif
+        }
+
+        // The list file was made from old data and not by the user: what another tab stored or deleted wins.
+        public static void NoteMoved(string path) {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            YAFEStorageMoved(path);
 #endif
         }
 

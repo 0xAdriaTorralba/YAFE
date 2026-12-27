@@ -153,13 +153,14 @@ namespace YAFE.UI {
                 if (!string.Equals(palettes[replaceIndex].name, g.name, StringComparison.Ordinal)) {
                     oldName = palettes[replaceIndex].name;
                     newName = g.name;
-                    BookmarkBridge.Forget(FileName, oldName);
+                    BookmarkBridge.NoteDeleted(FileName, oldName);
                 }
                 palettes[replaceIndex] = g.Clone();
             } else {
                 palettes.Add(g.Clone());
                 replaceIndex = palettes.Count - 1;
             }
+            BookmarkBridge.NoteSaved(FileName, g.name);
             Persist();
             Notify(oldName, newName);
             return replaceIndex;
@@ -167,7 +168,7 @@ namespace YAFE.UI {
 
         public bool Delete(int index) {
             if (index < 0 || index >= palettes.Count) return false;
-            BookmarkBridge.Forget(FileName, palettes[index].name);
+            BookmarkBridge.NoteDeleted(FileName, palettes[index].name);
             palettes.RemoveAt(index);
             Persist();
             Notify(null, null);
@@ -260,6 +261,8 @@ namespace YAFE.UI {
             if (exists && PlayerPrefs.GetString(prefKey + MovedSuffix, "") == moved) return;
             int added = Add(PaletteCodec.ParseJson(old).palettes, out int notAdded, out _);
             if (added > 0 && !WriteFile()) return;
+            // At the first start, another tab can have moved these palettes already, and changed or deleted some of them.
+            if (added > 0 && !exists) BookmarkBridge.NoteMoved(path);
             Debug.Log("[Palettes] " + added + " palettes of an earlier version added, " + notAdded + " not added");
             if (notAdded > 0) return;   // the list is full: try again at the next start
             PlayerPrefs.SetString(prefKey + MovedSuffix, moved);
@@ -281,7 +284,7 @@ namespace YAFE.UI {
                 if (Problem(g, -1) != null) continue;
                 palettes.Add(g);
                 // The next save stores it with the new name only.
-                if (g.name != name && IndexOf(name) < 0) BookmarkBridge.Forget(FileName, name);
+                if (g.name != name && !palettes.Exists(p => p.name == name)) BookmarkBridge.NoteDeleted(FileName, name);
             }
         }
 
