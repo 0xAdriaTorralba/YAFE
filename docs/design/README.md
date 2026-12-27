@@ -86,6 +86,9 @@ The shell per size class, the inspector from the option descriptors, immersive m
   and dialogs when it is on (`BookmarkController.ShellSurface`). The library does not pause the page; the dialogs do.
   Rename and delete are in the row or card menu (⋯). On touch screens in the browser the name comes from the browser
   prompt, as in the uGUI dialog.
+- Two tabs of the web version: each tab adds its own changes to the stored views (`bookmarks.json`) and palettes
+  (`palettes.json`), see `YAFEStorage.jslib`. A tab shows the work of another tab after a reload. For settings, the tab
+  that stores last decides.
 - Palette editor: a panel screen (the inspector on regular screens, a 64 % sheet on compact screens) on the existing
   `PaletteEditSession` and `PaletteStore`: Palette menu (new, duplicate, import, export, delete), name, gradient bar
   (a click adds a stop), stop handles (drag), stop position, colour hex, hue / saturation / brightness sliders, add and
