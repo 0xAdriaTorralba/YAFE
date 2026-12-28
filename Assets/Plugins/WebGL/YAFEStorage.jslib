@@ -13,6 +13,7 @@
 //
 // YAFEStorageFlush runs the copy and reports the result, so the app knows that the bookmarks survive a reload.
 // YAFEStorageNote and YAFEStorageMoved say what the list alone does not show, see BookmarkBridge.
+// YAFEStorageDeleted says if another tab deleted an entry.
 // YAFEStoragePrompt asks for one line of text (bookmark names on phones).
 // YAFEStorageCoarsePointer says if the main pointer is a finger (a phone, or a tablet without a mouse).
 var YAFEStorageLib = {
@@ -267,6 +268,7 @@ var YAFEStorageLib = {
     //   mine    the entries of this tab
     //   known   Map: key -> { text, name, stored }, the entries as this tab loaded or stored them last. 'name' and 'stored'
     //           are the key and the text in the storage: after a copy "Name 2" they are not the ones of this tab.
+    //           'deleted': another tab deleted it, and it stays deleted (see YAFEStorageDeleted).
     //   notes   Map: key -> 'deleted' or 'saved'
     merge: function (list, stored, mine, known, notes) {
       var entries = (stored[list.list] || []).slice();
@@ -302,7 +304,7 @@ var YAFEStorageLib = {
         // Deleted in another tab: it stays deleted. Only a palette that the user saves again is new work.
         // Missing and not deleted (a tab with an earlier version of the app removed it): this tab puts it back.
         if (!taken && (at >= 0 ? !changed : deleted.has(name) && !(changed && list.copies))) {
-          if (old) after.set(key, old);
+          if (old) after.set(key, { text: old.text, name: old.name, stored: old.stored, deleted: at < 0 });
           return;
         }
         var there = at >= 0 ? JSON.stringify(entries[at]) : '';
@@ -346,6 +348,16 @@ var YAFEStorageLib = {
   YAFEStorageMoved: function (pathPtr) {
     var path = UTF8ToString(pathPtr);
     YAFEStorage.moved[path] = YAFEStorage.entries(path);
+  },
+
+  // 1 when the last copy of this tab found that another tab had deleted this entry, so a change of it is not stored.
+  YAFEStorageDeleted: function (filePtr, keyPtr) {
+    var file = UTF8ToString(filePtr), key = UTF8ToString(keyPtr), deleted = 0;
+    if (YAFEStorage.base) YAFEStorage.base.forEach(function (known, path) {
+      var entry = PATH.basename(path) === file && known.entries.get(key);
+      if (entry && entry.deleted) deleted = 1;
+    });
+    return deleted;
   },
 
   // 1 when the main pointer of the device is a finger (CSS media query "pointer: coarse"), else 0.

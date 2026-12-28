@@ -23,7 +23,7 @@ namespace YAFE.UI {
     //    presses "Save palette" (the row under the colormaps, SaveRowId).
     public static class PaletteRuntime {
 
-        public const string HostName = "YAFE Palettes";
+        public const string HostName = PaletteStore.HostName;
         public const string EditRowLabel = "Edit palettes...";
         public const string SaveRowId = "palettes:save";
 
@@ -344,6 +344,18 @@ namespace YAFE.UI {
         public void OnPaletteFile(string payload) {
             var shell = PaletteRuntime.ShellEditor;
             if (shell != null && shell.Session != null) shell.OnBrowserFile(payload);
+        }
+
+        // Answer of the browser after a change of the saved palettes: "ok" or "error: ...". The editor said "Saved" before
+        // the answer, so an error replaces that message.
+        public void OnStorageFlushed(string result) {
+            Debug.Log("[Palettes] browser storage: " + result);
+            if (result == "ok") return;
+            string message = Loc.T("The browser did not store the palette list.");
+            var shell = PaletteRuntime.ShellEditor;
+            if (shell != null && shell.IsOpen && shell.Session != null) shell.Session.Say(message, true);
+            LogsController.UpdateLogs(new[] { message }, "#FFA600");
+            BookmarkController.ShellSurface?.ShowToast(message);
         }
 
         // ---- hooks of the browser check ----

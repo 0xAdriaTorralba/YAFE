@@ -229,6 +229,8 @@ class Tab {
     return this.answers[call];
   }
 
+  deletedInAnotherTab(file, key) { return this.library.YAFEStorageDeleted ? this.library.YAFEStorageDeleted(file, key) === 1 : false; }
+
   note(file, key, note) { if (this.library.YAFEStorageNote) this.library.YAFEStorageNote(file, key, note); }
 
   set(value) { this.write(SETTINGS, value); return this.copy(); }
@@ -444,6 +446,27 @@ test("a view that is deleted in one tab does not come back from the other tab", 
   await b.set("x");
   await a.addView("a1");
   assert.deepEqual(await views(browser), ["a1", "b1", "keep"]);
+});
+
+test("a view that is deleted in tab B and then renamed in tab A: tab A can say that it was deleted", async () => {
+  for (let turns = 0; turns < 12; turns++) {   // the rename comes alone (0), or during another copy of tab A
+    const browser = new Browser(), a = await start(browser);
+    await a.addView("keep");
+    await a.addView("gone");
+    const b = await start(browser);
+    assert.equal(await a.renameView("gone", "stored name"), "ok");
+    assert.equal(a.deletedInAnotherTab(BOOKMARKS, "gone"), false, "nobody deleted it yet: \"Renamed\" is right");
+    await b.deleteView("gone");
+    const setting = turns > 0 ? a.set("x") : null;
+    for (let i = 0; i < turns; i++) await turn();
+    assert.equal(await a.renameView("gone", "new name"), "ok");
+    assert.equal(a.deletedInAnotherTab(BOOKMARKS, "gone"), true, `renamed ${turns} turns after the start of a copy`);
+    assert.equal(a.deletedInAnotherTab(BOOKMARKS, "keep"), false);
+    await setting;
+    assert.deepEqual(await views(browser), ["keep"], "the delete stays");
+    assert.equal(await a.save(BOOKMARKS, a.list(BOOKMARKS).filter(v => v.id !== "gone")), "ok");   // the app takes it out of its list
+    assert.deepEqual(await views(browser), ["keep"]);
+  }
 });
 
 test("a view that a tab does not list, and did not delete, stays", async () => {

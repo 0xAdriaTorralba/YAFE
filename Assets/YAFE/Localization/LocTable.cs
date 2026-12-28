@@ -216,11 +216,13 @@ namespace YAFE.Localization {
             "Opened bookmark '{0}'.", "S'ha obert la vista «{0}».", "Se ha abierto la vista «{0}».",
             "Deleted bookmark '{0}'.", "S'ha suprimit la vista «{0}».", "Se ha eliminado la vista «{0}».",
             "Renamed the bookmark to '{0}'.", "La vista ara es diu «{0}».", "La vista ahora se llama «{0}».",
+            "The bookmark '{0}' was deleted in another tab.", "La vista «{0}» s'ha suprimit en una altra pestanya.", "La vista «{0}» se ha eliminado en otra pestaña.",
             "Open a fractal page to save a bookmark.", "Obre una pàgina de fractals per desar una vista.", "Abre una página de fractales para guardar una vista.",
             "This view could not be saved.", "No s'ha pogut desar aquesta vista.", "No se ha podido guardar esta vista.",
             "The list is full ({0} bookmarks). Delete a bookmark to save a new one.", "La llista és plena ({0} vistes). Suprimeix-ne una per desar-ne una de nova.", "La lista está llena ({0} vistas). Elimina una para guardar otra.",
             "The bookmark list could not be stored on this device.", "No s'ha pogut desar la llista de vistes en aquest dispositiu.", "No se ha podido guardar la lista de vistas en este dispositivo.",
             "The browser did not store the bookmark list.", "El navegador no ha desat la llista de vistes.", "El navegador no ha guardado la lista de vistas.",
+            "The browser did not store the palette list.", "El navegador no ha desat la llista de paletes.", "El navegador no ha guardado la lista de paletas.",
             "Julia set", "Conjunt de Julia", "Conjunto de Julia",
             // ---- keyboard and screen reader ----
             "Height of the panel", "Alçada del tauler", "Altura del panel",
