@@ -4,11 +4,13 @@ using System.Runtime.InteropServices;
 
 namespace YAFE.UI {
 
-    // Browser functions for the bookmarks (Assets/Plugins/WebGL/YAFEStorage.jslib).
+    // Browser functions for the saved work, bookmarks and palettes (Assets/Plugins/WebGL/YAFEStorage.jslib).
     public static class BookmarkBridge {
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] static extern void YAFEStorageFlush(string target, string method);
+        [DllImport("__Internal")] static extern void YAFEStorageNote(string file, string key, string note);
+        [DllImport("__Internal")] static extern void YAFEStorageMoved(string path);
         [DllImport("__Internal")] static extern string YAFEStoragePrompt(string message, string value);
         [DllImport("__Internal")] static extern int YAFEStorageCoarsePointer();
 #endif
@@ -36,7 +38,7 @@ namespace YAFE.UI {
         }
 
         // Stores the files of Application.persistentDataPath in IndexedDB, so they are there after a reload.
-        // The browser calls target.method("ok") or target.method("error: ...") when the data is stored.
+        // The browser calls target.method("ok") or target.method("error: ...") when the data is stored (no target: no call).
         // Returns false outside the browser build: there the files are on disk already and no call comes.
         public static bool Flush(string target, string method) {
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -44,6 +46,31 @@ namespace YAFE.UI {
             return true;
 #else
             return false;
+#endif
+        }
+
+        // The browser storage merges the list files of all open tabs. Three things are not in the list itself. Call these
+        // in the same frame as the Flush (the copy starts after that frame). They do nothing outside the browser build.
+
+        // The user deleted an entry of a list file (a bookmark by its id, a palette by its name). Without this call the
+        // entry stays in the storage: a list that does not have it says nothing about it.
+        public static void NoteDeleted(string file, string key) {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            YAFEStorageNote(file, key, "deleted");
+#endif
+        }
+
+        // The user saved an entry, perhaps without a change. It is stored also when another tab deleted it.
+        public static void NoteSaved(string file, string key) {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            YAFEStorageNote(file, key, "saved");
+#endif
+        }
+
+        // The list file was made from old data and not by the user: what another tab stored or deleted wins.
+        public static void NoteMoved(string path) {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            YAFEStorageMoved(path);
 #endif
         }
 

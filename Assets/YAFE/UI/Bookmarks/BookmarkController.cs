@@ -458,6 +458,7 @@ namespace YAFE.UI {
                 destructive = true,
                 onConfirm = _ => {
                     if (!Store.Delete(id)) return;
+                    BookmarkBridge.NoteDeleted(BookmarkFile.FileName, id);
                     if (pendingId == id) pendingId = null;
                     if (Persist()) Notify(Loc.T("Deleted bookmark '{0}'.", name), true, false);
                     if (Alive(Overlay)) Overlay.Refresh(Store);

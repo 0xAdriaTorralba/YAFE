@@ -16,6 +16,8 @@ namespace YAFE.UI {
         public string error;
         /// Palettes in the text that were not usable or were over the limit of one file.
         public int skipped;
+        /// The text is a palette list without an entry (all palettes are deleted).
+        public bool emptyList;
 
         public bool Ok { get { return palettes.Count > 0; } }
     }
@@ -178,6 +180,7 @@ namespace YAFE.UI {
                 result.error = Loc.T("The JSON text has no \"palettes\" list.");
                 return result;
             }
+            result.emptyList = list.Count == 0;
             foreach (object item in list) {
                 if (result.palettes.Count >= MaxPalettesPerFile) { result.skipped++; continue; }
                 var g = ReadPalette(item as Dictionary<string, object>, result.palettes.Count + 1);
