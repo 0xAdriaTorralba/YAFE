@@ -52,13 +52,18 @@ namespace YAFE.UI {
         // Writes a temporary file and then replaces the list file, so a failed write keeps the old list.
         // Load reads the temporary file when the list file is not there.
         public static bool Save(string directory, BookmarkStore store, out string error) {
-            error = null;
             if (store == null) { error = "no bookmark list"; return false; }
+            return Write(directory, FileName, store.ToJson(), out error);
+        }
+
+        // The same for the text of any list file (PaletteStore too). The temporary file is <name>.tmp.
+        public static bool Write(string directory, string name, string text, out string error) {
+            error = null;
             try {
                 if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-                string path = PathIn(directory);
-                string temp = Path.Combine(directory ?? "", TempName);
-                File.WriteAllText(temp, store.ToJson(), new UTF8Encoding(false));
+                string path = Path.Combine(directory ?? "", name);
+                string temp = path + ".tmp";
+                File.WriteAllText(temp, text, new UTF8Encoding(false));
                 if (File.Exists(path)) File.Delete(path);
                 File.Move(temp, path);
                 return true;

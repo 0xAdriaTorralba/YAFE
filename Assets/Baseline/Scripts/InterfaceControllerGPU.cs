@@ -53,7 +53,7 @@ public class InterfaceControllerGPU : MonoBehaviour
     void Update()
     {
         // The page keys do nothing while the user types in a text field of the shell (a bookmark name, a value).
-        if (!Input.GetKey(KeyCode.R) || YAFE.UI.Toolkit.ToolkitShell.Typing) return;
+        if (!Input.GetKey(KeyCode.R) || YAFE.UI.Toolkit.ToolkitShell.KeysTaken) return;
         if (clMandelbrot.getIsPointerIn()) RestartFractalMandelbrot();
         if (clJulia.getIsPointerIn()) RestartFractalJulia();
     }

@@ -29,8 +29,14 @@ jobs:
         with:
           node-version: 22
 
-      - name: Generated folders, file sizes, .meta pairs, GUIDs, JavaScript plugins
+      - name: Generated folders, file sizes, .meta pairs, GUIDs, JavaScript plugins, third-party binaries
         run: python3 -I Scripts/check_repo.py
+
+      - name: Tests of the scripts
+        run: python3 -I Scripts/test_scripts.py
+
+      - name: Tests of the browser storage (two tabs)
+        run: node --test --test-timeout=10000 Scripts/test_storage.js
 
       - name: Shell script syntax
         run: |

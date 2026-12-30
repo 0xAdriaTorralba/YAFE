@@ -2,10 +2,12 @@
     "name": "YAFE.UI.Tests",
     "rootNamespace": "YAFE.Tests.UI",
     "references": [
+        "YAFE.Localization",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "YAFE.UI.Core",
-        "YAFE.Input.Core"
+        "YAFE.Input.Core",
+        "YAFE.Numerics"
     ],
     "includePlatforms": [
         "Editor"

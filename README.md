@@ -18,7 +18,7 @@ Find the Final Degree Project memory [here](http://diposit.ub.edu/dspace/handle/
 
 ### 2D fractals on the GPU
 - Polynomial, Burning Ship, Tricorn, Celtic, Phoenix and Newton, drawn by shaders.
-- Deep zoom with double-single precision.
+- Deep zoom: double-single precision to a view width of 1e-13, and perturbation theory for the Mandelbrot set and its Julia sets to a view width of 1e-32 ([design and measurements](docs/deep-zoom/DESIGN.md)). Links and bookmarks keep the precision of a deep view. The GPU page takes up to 10 000 iterations.
 - Smooth colour modes, orbit traps, and palette offset, density and cycling.
 
 ### 3D fractals on the GPU
@@ -28,8 +28,11 @@ Find the Final Degree Project memory [here](http://diposit.ub.edu/dspace/handle/
 ### Tools
 - **Share a view:** the address bar always holds a link to the current view. "Copy link to this view" copies it, or opens the share sheet on a phone.
 - **Bookmarks:** save views with a picture, then rename, delete or open them. A gallery of famous places opens in one tap.
+- **Languages:** English, Catalan and Spanish. The app follows the language of the device; Settings has the choice ([how it works](docs/design/LANGUAGES.md)).
+- **Accessibility:** all actions with the keyboard, a visible focus, texts with 4.5:1 or more, and a text size setting ([what is covered](docs/design/ACCESSIBILITY.md)).
 - **Palette editor:** make your own colour gradients. They apply on the CPU and the GPU pages. Import and export JSON, Fractint `.map` and Ultra Fractal gradients.
 - **Export images:** Screen, 1080p, 4K and 8K (16K on desktop), rendered in tiles. PNG or JPG.
+- **Make a video:** a zoom to the view on the screen (also a deep one), or a loop of the Julia constant or of the power of the Mandelbulb. In the desktop and iPhone apps, not in the browser ([details](docs/design/VIDEO.md)).
 
 ### Interface
 - One interface for every screen size, built with Unity UI Toolkit: a phone layout with a nav bar, a toolbar and sheets, and an iPad and desktop layout with floating islands, a library sidebar and an inspector. Notes: [docs/design/README.md](docs/design/README.md).
@@ -79,7 +82,10 @@ The old `YAFE.unitypackage` export from 2023 is no longer in the repository. It 
 - no tracked file is larger than 10 MB;
 - every asset has its `.meta` file, and no `.meta` file is orphan or shares a GUID;
 - the WebGL JavaScript plugins (`.jslib`) and the WebGL template scripts parse;
-- the web app manifest is complete and its icons exist.
+- the web app manifest is complete and its icons exist;
+- every compiled library and font is in [THIRD_PARTY.md](THIRD_PARTY.md) with its SHA-256.
+
+It also runs `Scripts/test_scripts.py`, the tests of the two scripts.
 
 A Unity Personal license only works on the machine that activated it. The Unity steps therefore run locally with `Scripts/release-webgl.sh`:
 
@@ -88,6 +94,10 @@ A Unity Personal license only works on the machine that activated it. The Unity 
 3. Check the build scenes for missing scripts.
 4. Build WebGL.
 5. Publish the build to the `gh-pages` branch, then wait until GitHub Pages serves it.
+
+A release stops when `Assets`, `Packages` or `ProjectSettings` has a file that is not in git, because Unity would build it.
+
+The script starts only on AC power, unless you add `--allow-battery`. It stops the idle sleep of the Mac while it runs. A closed lid can still make the Mac sleep: then the end of the output says in which steps it slept, and for how long.
 
 ```bash
 Scripts/release-webgl.sh --no-deploy   # steps 1-4 on any branch

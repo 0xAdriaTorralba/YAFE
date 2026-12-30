@@ -27,10 +27,7 @@ namespace YAFE.UI {
                     if (cam == null) return true;
                     // Smooth movement: the drawn window trails the target. A fifth of a percent of the window
                     // is less than a pixel of the thumbnail.
-                    double tolerance = Math.Max(Math.Abs(cam.GetZoom()) * 0.002, 1e-15);
-                    return Math.Abs(cam.GetDisplayedZoom() - cam.GetZoom()) <= tolerance
-                        && Math.Abs(cam.GetDisplayedPositionX() - cam.GetPositionX()) <= tolerance
-                        && Math.Abs(cam.GetDisplayedPositionY() - cam.GetPositionY()) <= tolerance;
+                    return cam.AtRest(0.002);
                 }
                 case YafePage.Gpu3D:
                     return Texture3D() != null;
@@ -144,7 +141,9 @@ namespace YAFE.UI {
             var material = settings != null ? FractalShaderSetup.CreateMaterial(settings) : null;
             if (material == null) return null;
             try {
-                material.SetFloat("_Aspect", 1f); // a square picture of the square window
+                // A square picture of the square window. (The perturbation path does not read _Aspect: its
+                // extents are in _PerturbView, from settings.aspect, which is 1 on the page.)
+                material.SetFloat("_Aspect", 1f);
                 var big = Temporary(size * 2);
                 Graphics.Blit(null, big, material);
                 return Shrink(big, size);

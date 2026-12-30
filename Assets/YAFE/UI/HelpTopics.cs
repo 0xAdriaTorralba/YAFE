@@ -22,13 +22,14 @@ namespace YAFE.UI {
     // The help of a page as data ([43] phase 2b M4). The UI Toolkit shell shows it in its help sheet (phones) or help
     // card (iPad, desktop): F hides the controls (U too), a tap shows or hides them, a press and hold picks the Julia
     // constant.
+    // The texts are keys of LocTable; the shell shows them in the language in use.
     // Touch screens get the touch gestures first; keyboard and mouse follow (a touch laptop has both).
     public static class HelpTopics {
 
         public static List<HelpSection> Sections(YafePage page, bool touch) {
             var list = new List<HelpSection>();
             if (touch) list.Add(Touch(page, true));
-            if (page != YafePage.Welcome) list.Add(Keys(page));
+            if (page != YafePage.Welcome) { list.Add(Keys(page)); list.Add(Focus(page)); }
             switch (page) {
                 case YafePage.Cpu2D:
                 case YafePage.Gpu2D:
@@ -37,7 +38,6 @@ namespace YAFE.UI {
                         ? new HelpSection("Keyboard")
                             .Row("P", "On the Julia set: show the orbit of the point under the pointer while held")
                             .Row("R", "Reset the view under the pointer")
-                            .Row("Tab", "Next input field (Left Shift + Tab: previous); Enter applies")
                         : GpuKeys());
                     break;
                 case YafePage.Gpu3D:
@@ -74,7 +74,7 @@ namespace YAFE.UI {
                 .Row("Pinch", "Zoom around the pointer (trackpad; two-finger scroll zooms too)")
                 .Row("Click", "On the Mandelbrot set: pick the Julia constant c")
                 .Row("Hold and drag", "On the Mandelbrot set: hold still, then drag to move the Julia constant c")
-                .Row("Point", "On the Julia set, with Show orbit on (View options): the orbit of the point under the pointer. 0 is the start; the numbers 1, 2, 3… and the colours, yellow to blue, give the order of the images")
+                .Row("Point", "On the Julia set, with Show orbit on and Show: Always (View options): the orbit of the point under the pointer. With Show: Touching, press the button: the orbit shows from that point until you release it. 0 is the start; the numbers 1, 2, 3… and the colours, yellow to blue, give the order of the images")
                 .Row("Middle drag", "Pan");
             if (page == YafePage.Cpu2D) s.Row("Right click", "Zoom in; with Left Shift, zoom out");
             return s;
@@ -101,7 +101,7 @@ namespace YAFE.UI {
             var s = new HelpSection("Shortcuts");
             foreach (var e in Shortcuts.Table) {
                 if (e.action == UiAction.ResetView && page == YafePage.Gpu3D) { s.Row("R", "Reset the camera"); continue; }
-                string keys = e.action == UiAction.Help && page != YafePage.Gpu3D ? e.label + " or H" : e.label;
+                string keys = e.action == UiAction.Help && page != YafePage.Gpu3D ? "F1 or H" : e.label;
                 string text = e.description;
                 if (e.action == UiAction.ToggleControls) { keys = "F"; text = "Hide all controls (Esc or F shows them again; U also works)"; }
                 else if (e.action == UiAction.Bookmarks) text = "Open the saved views";
@@ -110,6 +110,16 @@ namespace YAFE.UI {
             }
             s.Note("The buttons on the screen do the same. Point at a button to see its name.");
             return s;
+        }
+
+        // Every action without the mouse (issue 25; ToolkitShellKeyboard.cs).
+        static HelpSection Focus(YafePage page) {
+            bool three = page == YafePage.Gpu3D;
+            return new HelpSection("Without the mouse")
+                .Row("Tab", "Next control or view, with a ring around it (Left Shift + Tab: previous)")
+                .Row("Enter", three ? "Press the control" : "Press the control. On the Mandelbrot set: the Julia constant c at the centre")
+                .Row("Arrows", three ? "On the view: turn around the fractal. On a slider: change it. In a group: the next choice" : "On a view: move it. On a slider: change it. In a group: the next choice")
+                .Row("+  −", three ? "On the view: closer or further away" : "On a view: zoom");
         }
 
         static HelpSection Touch(YafePage page, bool touch) {
@@ -128,6 +138,7 @@ namespace YAFE.UI {
              .Row("Double tap", "Zoom in at that point")
              .Row("Hold", "On the Mandelbrot set: pick the Julia constant c; keep the finger down and drag to move it")
              .Row("Hold on Julia", "With Show orbit on (View options): drag to move the start of the orbit")
+             .Row("Touch Julia", "With Show: Touching (View options): the orbit shows from your finger until you lift it")
              .Row("Tap", "Show or hide the controls")
              .Note("On a phone one view fills the screen; the small view in the corner shows the other set. Tap it to swap the views.");
             return s;

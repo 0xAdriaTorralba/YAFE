@@ -3,6 +3,7 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 using YAFE.Export;
+using YAFE.Localization;
 
 /// Image export of the 3D page (on the object of the viewer). The export row of the shell starts it.
 /// Export resolution "Screen": the camera's render texture (the on-screen image).
@@ -19,7 +20,7 @@ public class ExportListener3DScene : MonoBehaviour {
 
     public void Export() {
         if (ExportPipeline.Busy){
-            ExportListener.Log("An export is already running.", ExportPipeline.ColorWarn);
+            ExportListener.Log(Loc.T("An export is already running."), ExportPipeline.ColorWarn);
             return;
         }
         ExportPreset preset = ExportSelection.Selected;
@@ -34,7 +35,7 @@ public class ExportListener3DScene : MonoBehaviour {
 
     private IEnumerator ExportScreen(){
         if (viewer.texture == null){
-            ExportListener.Log("Cannot save! The image is not ready (yet).", ExportPipeline.ColorWarn);
+            ExportListener.Log(Loc.T("The image is still being drawn. Export when it is complete."), ExportPipeline.ColorWarn);
             yield break;
         }
         Texture2D texture = ExportListener.TextureToTexture2D(viewer.texture);
@@ -49,7 +50,7 @@ public class ExportListener3DScene : MonoBehaviour {
         }
         if (ExportListener.SaveScreenFile(data, name, ExportFormat.Png)){
             countMandelbulb++;
-            ExportListener.Log("Image exported successfully!", ExportPipeline.ColorOk);
+            ExportListener.Log(Loc.T("Image exported."), ExportPipeline.ColorOk);
             ExportListener.ReportExported(name);   // the shell's success feedback ([43] M4.2)
         }
     }
@@ -64,7 +65,7 @@ public class ExportListener3DScene : MonoBehaviour {
         if (!ExportListener.ChooseTarget(ref name, ExportFormat.Png, out save)) return;
         ITiledRenderer renderer = CreateRenderer(preset.Width, preset.Height);
         if (renderer == null){
-            ExportListener.Log("The 3D view cannot be exported at " + preset.Label + " (no raymarch camera or shader).", ExportPipeline.ColorWarn);
+            ExportListener.Log(Loc.T("This view cannot be exported at {0}.", preset.Label), ExportPipeline.ColorWarn);
             return;
         }
         ExportPipeline.Start(new ExportRequest {

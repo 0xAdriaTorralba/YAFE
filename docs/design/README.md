@@ -5,6 +5,9 @@ The approved direction of the new interface (gate G1, issue 44) and the notes of
 - [DIRECTION.md](DIRECTION.md): the direction: tokens, type, layout per size class, controls, motion.
 - [CHECKLIST.md](CHECKLIST.md): the automatic checks of the mockups (touch targets, clipped text, safe areas).
 - [CONTRAST.md](CONTRAST.md): WCAG contrast of the token pairs.
+- [LANGUAGES.md](LANGUAGES.md): English, Catalan and Spanish: how the texts work and how to add one.
+- [ACCESSIBILITY.md](ACCESSIBILITY.md): keyboard, focus, contrast, text size and screen readers: what works, how it is checked, what is not covered.
+- [VIDEO.md](VIDEO.md): the video export: what moves, where it works, how each frame is drawn.
 - [FEASIBILITY.md](FEASIBILITY.md): what UI Toolkit can do, and how the fractal views stay under the panel.
 - [sheets/](sheets/): contact sheets of the mockups (phone, iPad, desktop) and two side-by-side comparisons.
 
@@ -42,7 +45,10 @@ The shell per size class, the inspector from the option descriptors, immersive m
 - Regular (iPad, desktop, web): floating islands, sidebar (library), inspector (options; push at 1100 pt and up,
   overlay below). The inspector starts closed.
 - The fractal views are the existing uGUI views. The shell tells `ResponsiveLayout` where to place them
-  (`ResponsiveLayout.IViewHost`); the renderers do not change.
+  (`ResponsiveLayout.IViewHost`); the renderers do not change. When the two views overlap (the PiP),
+  `ResponsiveLayout` puts the small view after the other one in their page, so the small view is drawn in front
+  (`ShellLayout.InFront`). Before that the order was the order of the scene, with the Julia view in front: with
+  Julia as the main view the PiP frame was empty (local issue 58).
 - Immersive: a tap on the fractal (touch), F or U on every page (pointer). Esc exits.
 - Test hooks: `DescribeUi` answers for shell elements ("Tk ..." names), `DumpState` adds `ui`,
   `YAFE Toolkit Shell` takes `Command`, `DumpState` and `DescribeTargets` through `SendMessage`.
@@ -56,7 +62,12 @@ The shell per size class, the inspector from the option descriptors, immersive m
 - Inspector rows follow the mockups through presentation hints on the option descriptors (`OptionHints`, set in
   `ShellHints.cs`; the uGUI panel ignores them): subheads (FRACTAL, ORBIT IMAGE), the colour-mode swatch strip, the
   3D type grid with app renders (`Resources/YafeToolkit/Types/`), steppers (Degree, Power), segmented Inside and Fog,
-  colour cycling with play / pause, and an Edit palettes row.
+  colour cycling with play / pause, and an Edit palettes row. A Save palette button is under the swatch strip while the
+  page shows the palette of a link: that palette is temporary until the user saves it. A bookmark or a gallery place
+  that the user opens is a choice of the user: the page, the colormap and the iterations that it names become the
+  settings, also when the page shows them already from a link (local issues 57 and 60). A temporary palette is not
+  saved. A link without a colormap keeps the colormap of the page, also the colormap of an earlier link (local
+  issue 59). Each link that the app writes for a 2D page names the colormap of the page.
 - The CPU orbit image rows (Exposure, Gamma, Stop accumulation) are in the View tab under ORBIT IMAGE; the read-out
   shows "Buddhabrot · 45.8 M samples".
 - Slider values are editable fields: type a value and press Return; Esc reverts.
@@ -75,6 +86,9 @@ The shell per size class, the inspector from the option descriptors, immersive m
   and dialogs when it is on (`BookmarkController.ShellSurface`). The library does not pause the page; the dialogs do.
   Rename and delete are in the row or card menu (⋯). On touch screens in the browser the name comes from the browser
   prompt, as in the uGUI dialog.
+- Two tabs of the web version: each tab adds its own changes to the stored views (`bookmarks.json`) and palettes
+  (`palettes.json`), see `YAFEStorage.jslib`. A tab shows the work of another tab after a reload. For settings, the tab
+  that stores last decides.
 - Palette editor: a panel screen (the inspector on regular screens, a 64 % sheet on compact screens) on the existing
   `PaletteEditSession` and `PaletteStore`: Palette menu (new, duplicate, import, export, delete), name, gradient bar
   (a click adds a stop), stop handles (drag), stop position, colour hex, hue / saturation / brightness sliders, add and

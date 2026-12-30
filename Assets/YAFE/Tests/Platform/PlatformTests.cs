@@ -154,6 +154,16 @@ namespace YAFE.Platform.Tests {
         }
 
         [Test]
+        public void TheScreenStaysOnForAVideoAndInFrontForAnAnimation() {
+            Assert.IsFalse(ScreenSleep.Wanted(true, false, false), "a still picture");
+            Assert.IsTrue(ScreenSleep.Wanted(true, true, false), "an animation");
+            Assert.IsTrue(ScreenSleep.Wanted(true, false, true), "a video");
+            Assert.IsFalse(ScreenSleep.Wanted(false, false, false), "a still picture in the background");
+            Assert.IsFalse(ScreenSleep.Wanted(false, true, false), "an animation in the background");
+            Assert.IsTrue(ScreenSleep.Wanted(false, false, true), "a video in the background");
+        }
+
+        [Test]
         public void ShareSheetIsNotAvailableOutsideTheIOSPlayer() {
             Assert.IsFalse(ShareSheet.IsSupported);
             Assert.IsFalse(ShareSheet.ShareLink(ViewLinkBridge.PublicUrl, "x", "y"));

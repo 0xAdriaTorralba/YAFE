@@ -45,6 +45,7 @@ namespace YAFE.Tests.UI.PlayMode {
 
         [TearDown]
         public void TearDown() {
+            BookmarkBridge.FlushOverride = null;
             SetStatic(controllerType, "DirectoryOverride", null);
             SetStatic(controllerType, "TextPrompt", null);
             YafePrefs.DeleteAll();
@@ -505,12 +506,56 @@ namespace YAFE.Tests.UI.PlayMode {
             Assert.IsNotNull(Get<Func<string, string, string>>(dialog, "Prompt"), "the field asks through the prompt");
             Call(dialog, "AskText");
             Assert.AreEqual("Save bookmark|Mandelbrot -0.75 + 0.1i", asked);
-            Assert.AreEqual("Vallee des hippocampes", Text("DialogText"), "the name uses the characters of the UI font");
+            Assert.AreEqual("Vallée des hippocampes", Text("DialogText"), "the accents stay");
             answer = null; // the user cancels the prompt: the text stays
             Call(dialog, "AskText");
-            Assert.AreEqual("Vallee des hippocampes", Text("DialogText"));
+            Assert.AreEqual("Vallée des hippocampes", Text("DialogText"));
             Call(bookmarks, "DialogConfirm");
-            Assert.AreEqual("Vallee des hippocampes", Store().Items[0].name);
+            Assert.AreEqual("Vallée des hippocampes", Store().Items[0].name);
+        }
+
+        // The browser build: the list is saved when the browser says so (local issue 68).
+        [UnityTest]
+        public IEnumerator TheMessageSavedComesAfterTheAnswerOfTheBrowser() {
+            int asked = 0, saved = 0;
+            BookmarkBridge.FlushOverride = (target, method) => { asked++; return true; };
+            Action<string> onSaved = id => saved++;
+            controllerType.GetEvent("Saved").AddEventHandler(null, onSaved);
+            try {
+                yield return Open("v=1&t=cpu2d&mx=-0.75&my=0.1&mz=0.05&it=60");
+                yield return WaitCpuFinished(60f);   // the picture is part of the save
+                Call(bookmarks, "SaveCurrentView");
+                Call(bookmarks, "DialogSetText", "Not stored");
+                Call(bookmarks, "DialogConfirm");
+                Assert.IsFalse(Flag("ThumbnailPending"), "the picture would be another write");
+                Assert.AreEqual(1, asked);
+                Assert.AreEqual("", Text("LastStorageResult"));
+                StringAssert.DoesNotContain("Saved", Text("LastMessage"), "no answer yet");
+                Call(bookmarks, "OnStorageFlushed", "error: QuotaExceededError");
+                Assert.AreEqual("The browser did not store the bookmark list.", Text("LastMessage"));
+                Assert.AreEqual(0, saved, "no success feedback");
+
+                Call(bookmarks, "RenameBookmarkAt", 0);
+                Call(bookmarks, "DialogSetText", "Other name");
+                Call(bookmarks, "DialogConfirm");
+                Call(bookmarks, "OnStorageFlushed", "error: QuotaExceededError");
+                Assert.AreEqual("The browser did not store the bookmark list.", Text("LastMessage"));
+
+                Call(bookmarks, "SaveCurrentView");
+                Call(bookmarks, "DialogSetText", "Stored");
+                Call(bookmarks, "DialogConfirm");
+                Call(bookmarks, "OnStorageFlushed", "ok");
+                Assert.AreEqual("Saved bookmark 'Stored'.", Text("LastMessage"));
+                Assert.AreEqual(1, saved);
+
+                Call(bookmarks, "DeleteBookmarkAt", 0);
+                Call(bookmarks, "DialogConfirm");
+                Assert.AreEqual("Saved bookmark 'Stored'.", Text("LastMessage"), "no answer yet");
+                Call(bookmarks, "OnStorageFlushed", "ok");
+                Assert.AreEqual("Deleted bookmark 'Stored'.", Text("LastMessage"));
+            } finally {
+                controllerType.GetEvent("Saved").RemoveEventHandler(null, onSaved);
+            }
         }
 
         [UnityTest]

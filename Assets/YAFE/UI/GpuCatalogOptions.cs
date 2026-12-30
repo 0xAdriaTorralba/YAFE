@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using YAFE.GPU;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
@@ -58,10 +59,13 @@ namespace YAFE.UI {
                 case "cycleSpeed":
                     return Options.Slider(Id(o), label, o.Min, o.Max, false, () => s().cycleSpeed,
                         v => SetPalette(m, j, s().paletteOffset, s().paletteScale, v), null, () => !Legacy(s()));
-                case "insideMode":
-                    return Options.Dropdown(Id(o), label, () => new[] { "Black", "Solid colour", "Orbit" },
+                case "insideMode": {
+                    var opt = Options.Dropdown(Id(o), label, () => new[] { "Black", "Solid colour", "Orbit" },
                         () => (int)s().inside,
                         i => { m.SetInsideMode((InsideMode)i); j.SetInsideMode((InsideMode)i); });
+                    opt.display = mode => Loc.T(mode == "Solid colour" ? "Solid|inside" : mode);
+                    return opt;
+                }
                 case "trapAngle":
                     return Options.Slider(Id(o), label, o.Min, o.Max, true, () => s().trapAngleDegrees,
                         v => { m.SetTrapAngle(v); j.SetTrapAngle(v); }, null,
@@ -117,9 +121,12 @@ namespace YAFE.UI {
                     return Options.Toggle(Id(o), label, () => R().ambientOcclusion, v => R().ambientOcclusion = v);
                 case "adaptiveQuality":
                     return Options.Toggle(Id(o), "Adaptive quality", () => R().adaptiveQuality, v => R().adaptiveQuality = v);
-                case "fog":
-                    return Options.Dropdown(Id(o), label, () => new[] { "Off", "Light", "Dense" },
+                case "fog": {
+                    var opt = Options.Dropdown(Id(o), label, () => new[] { "Off", "Light", "Dense" },
                         () => NearestFog(R().fogDensity), i => R().fogDensity = FogLevels[Mathf.Clamp(i, 0, FogLevels.Length - 1)]);
+                    opt.display = level => Loc.T(level + "|fog");
+                    return opt;
+                }
                 case "palette3D":
                     return Options.Dropdown(Id(o), "Colour", Palette3DNames,
                         () => Mathf.Clamp(R().colorMode, 0, FractalCatalog.Palettes.Length), i => R().colorMode = i);

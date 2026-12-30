@@ -44,6 +44,8 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                                                           : "v=1&t=gpu2d&mx=-0.5&my=0&mz=2&it=200&cr=-0.4&ci=0.6");
             bool savedEnabled = (bool)GetStatic(OrbitToolType, "Enabled");
             int savedImages = (int)GetStatic(OrbitToolType, "Images");
+            object savedMode = GetStatic(OrbitToolType, "Mode");
+            var modeType = AppType("YAFE.UI.OrbitShowMode");
             Component shell = null;
             yield return OpenShell(s => shell = s, page);
             yield return Resize(shell, 1280f, 800f, false);
@@ -62,6 +64,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             try {
                 SetStatic(OrbitToolType, "Enabled", false);
                 SetStatic(OrbitToolType, "Images", 10);
+                SetStatic(OrbitToolType, "Mode", Enum.Parse(modeType, "Always"));
                 input.position = ScreenAt(jView, 0.6f, 0.4f);
                 yield return Frames(4);
                 Assert.IsFalse((bool)Get(overlay, "Showing"), page + ": no orbit while the switch is off");
@@ -145,6 +148,30 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 Assert.AreEqual(w0.cx, WindowOf(j).cx, 1e-9, page + ": the orbit drag does not pan");
                 Assert.AreEqual(seed, Seed(), page + ": the orbit drag keeps c");
 
+                CollectionAssert.Contains(OptionRowIds(shell), "orbit:mode", page + ": the View options have Show (Always / While touching)");
+
+                // Show: While touching. The pointer alone shows nothing; a press shows the orbit from the press point
+                // until the release.
+                SetStatic(OrbitToolType, "Mode", Enum.Parse(modeType, "WhileTouching"));
+                input.position = ScreenAt(jView, 0.6f, 0.4f);
+                yield return Frames(4);
+                Assert.IsFalse((bool)Get(overlay, "Showing"), page + ": While touching: no orbit under a pointer with no press");
+                Vector2 t0 = ScreenAt(jView, 0.45f, 0.55f);
+                input.position = t0;
+                input.down = true;
+                yield return Frames(3);
+                Assert.IsTrue((bool)Get(overlay, "Showing"), page + ": While touching: the press shows the orbit");
+                Vector2 lt = (Vector2)overlay.GetType().GetMethod("LocalPoint").Invoke(overlay, new object[] { 0 });
+                Vector2 et = LocalOf(jView, t0);
+                Assert.AreEqual(et.x, lt.x, 1.0f, page + ": While touching: z0 is at the press point (x)");
+                Assert.AreEqual(et.y, lt.y, 1.0f, page + ": While touching: z0 is at the press point (y)");
+                input.down = false;
+                yield return Frames(3);
+                Assert.IsFalse((bool)Get(overlay, "Showing"), page + ": While touching: the release hides the orbit");
+                Assert.AreEqual(0, (int)Get(overlay, "LabelCount"), page + ": While touching: the numbers hide too");
+                yield return Settle(page);
+                SetStatic(OrbitToolType, "Mode", Enum.Parse(modeType, "Always"));
+
                 // Off: hidden again.
                 SetStatic(OrbitToolType, "Enabled", false);
                 yield return Frames(3);
@@ -155,6 +182,7 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
                 GestureInputSource.Current = null;
                 SetStatic(OrbitToolType, "Images", savedImages);
                 SetStatic(OrbitToolType, "Enabled", savedEnabled);
+                SetStatic(OrbitToolType, "Mode", savedMode);
             }
         }
 

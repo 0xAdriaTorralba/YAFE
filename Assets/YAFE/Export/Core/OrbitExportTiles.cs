@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Threading.Tasks;
 using UnityEngine;
 using YAFE.Compute;
+using YAFE.Localization;
 
 namespace YAFE.Export {
 
@@ -73,7 +74,7 @@ namespace YAFE.Export {
             BuddhabrotParams p = Params;
             BuddhabrotImage image = NewImage(in p);
             if (image == null) {
-                Error = "not enough memory for the orbit counts of a " + Width + "x" + Height + " image";
+                Error = Loc.T("there is not enough memory for the orbits of an image of {0} × {1}", Width, Height);
                 yield break;
             }
             began = true;

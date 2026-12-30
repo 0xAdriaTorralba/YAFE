@@ -258,7 +258,36 @@ namespace YAFE.Export.Tests {
             Assert.AreEqual(512, ExportGeometry.GpuTileSize(costly, 16384));
             costly.iterations = 10000;
             Assert.AreEqual(256, ExportGeometry.GpuTileSize(costly, 16384));
+            var deep = View(5e-4, -0.75, 0.1);
+            deep.iterations = 4000;
+            Assert.IsTrue(FractalShaderSetup.UsesDeepZoom(deep), "precondition: a deep view");
+            Assert.AreEqual(256, ExportGeometry.GpuTileSize(deep, 16384));
+            deep.iterations = MostIterationsOfTheGpuPage;
+            Assert.AreEqual(128, ExportGeometry.GpuTileSize(deep, 16384), "the largest cost of the GPU page");
             Assert.AreEqual(300, ExportGeometry.GpuTileSize(View(1, 0, 0), 300), "never above the maximum texture size");
+        }
+
+        // The range of the iterations on the GPU page (YAFE.UI.IterationLimits; this assembly does not see it).
+        const int LeastIterationsOfTheGpuPage = 10, MostIterationsOfTheGpuPage = 10000;
+
+        // The ladder was made for a page limit of 1000 iterations. With the limit of 10 000, one draw call of a
+        // deep view must not cost more than the most costly draw call of before.
+        [Test]
+        public void GpuTileSize_KeepsOneDrawCallAtTheCostOfBefore_ForEachIterationCountOfThePage() {
+            long ceiling = (long)ExportGeometry.DefaultGpuTile * ExportGeometry.DefaultGpuTile * 1000L;
+            foreach (double zoom in new[] { 1.0, 5e-4, 1e-30 }) {
+                var s = View(zoom, -0.75, 0.1);
+                long factor = FractalShaderSetup.UsesDeepZoom(s) ? 4L : 1L;
+                Assert.AreEqual(zoom < 1.0 ? 4L : 1L, factor, "precondition: the views below 1e-3 are deep");
+                for (int n = LeastIterationsOfTheGpuPage; n <= MostIterationsOfTheGpuPage; n++) {
+                    s.iterations = n;
+                    long tile = ExportGeometry.GpuTileSize(s, 16384);
+                    if (tile * tile * n * factor > ceiling) {
+                        Assert.Fail("zoom " + zoom + ", " + n + " iterations: a tile of " + tile + " pixels costs " +
+                                    (tile * tile * n * factor) + ", more than " + ceiling);
+                    }
+                }
+            }
         }
 
         // ---------------------------------------------------------------- 2D CPU

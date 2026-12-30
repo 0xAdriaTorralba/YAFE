@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
+using YAFE.Localization;
 
 namespace YAFE.UI.Toolkit {
 
@@ -23,9 +24,8 @@ namespace YAFE.UI.Toolkit {
             helpScroll.touchScrollBehavior = ScrollView.TouchScrollBehavior.Clamped;
             helpCard = Tk.El("Tk Help Card", "tk-helpcard");
             helpHead = Tk.Pass("Head", "tk-helphead");
-            helpHead.Add(Tk.Text("Help", "tk-ttl"));
-            var close = Tk.IconButton("Tk Help Close", "close", ClosePanel);
-            close.tooltip = "Close (Esc)";
+            helpHead.Add(Tk.Text(Loc.T("Help"), "tk-ttl"));
+            var close = Tk.IconButton("Tk Help Close", "close", "Close (Esc)", ClosePanel);
             helpHead.Add(close);
             helpCard.Add(helpHead);
             panelLayer.Add(helpCard);
@@ -41,6 +41,7 @@ namespace YAFE.UI.Toolkit {
             if (Panel == ShellPanel.Palette && !ClosePaletteEditor(false)) return;   // unsaved changes: the editor warns first
             if (Panel == ShellPanel.Welcome) MarkWelcomeSeen();
             Panel = ShellPanel.Help;   // the large sheet (SheetHeightFor); the detent of the other panels stays
+            toastUntil = 0f;   // a message of the last panel does not cover the title
             Immersive = false;
             CloseMenu();
             helpKey = "";
@@ -49,44 +50,36 @@ namespace YAFE.UI.Toolkit {
         }
 
         // The sections of the page; built again when the page or the input kind changes.
-        // Touch screens: the haptics setting at the end of the help (regular screens have no more menu, [43] M4.1).
-        TkSwitchRow helpHaptics;
-
         void FillHelp() {
-            string key = Page + "|" + Touch + "|" + HapticsInMenu;
-            if (key == helpKey) { if (helpHaptics != null) helpHaptics.Set(ShellHaptics.Enabled); return; }
+            string key = Page + "|" + Touch;
+            if (key == helpKey) return;
             helpKey = key;
             helpScroll.Clear();
-            helpHaptics = null;
             int n = 0;
             foreach (var s in HelpTopics.Sections(Page, Touch)) {
-                var cap = Tk.Text(s.title.ToUpperInvariant(), "tk-help-sec");
+                var cap = Tk.Text(Loc.T(s.title).ToUpperInvariant(), "tk-help-sec");
                 cap.name = "Tk Help Section " + s.title;
                 if (n++ == 0) cap.style.marginTop = 4f;
                 helpScroll.Add(cap);
                 foreach (var r in s.rows) {
                     var row = Tk.Pass("Tk Help Row " + r.keys, "tk-help-row");
-                    row.Add(Tk.Text(r.keys, "tk-help-key"));
-                    row.Add(Tk.Text(r.text, "tk-help-text"));
+                    row.Add(Tk.Text(KeyText(r.keys), "tk-help-key"));
+                    row.Add(Tk.Text(Loc.T(r.text), "tk-help-text"));
                     helpScroll.Add(row);
                 }
-                foreach (var l in s.lines) helpScroll.Add(Tk.Text(l, "tk-help-text"));
+                foreach (var l in s.lines) helpScroll.Add(Tk.Text(Loc.T(l), "tk-help-text"));
                 foreach (var note in s.notes) {
-                    var t = Tk.Text(note, "tk-help-text", "tk-dim");
+                    var t = Tk.Text(Loc.T(note), "tk-help-text", "tk-dim");
                     t.style.marginTop = 6f;
                     helpScroll.Add(t);
                 }
             }
-            if (HapticsInMenu) {
-                var cap = Tk.Text("SETTINGS", "tk-help-sec");
-                cap.name = "Tk Help Section Settings";
-                helpScroll.Add(cap);
-                helpHaptics = new TkSwitchRow("Tk Help Haptics", HapticsItem);
-                helpHaptics.AddToClassList("tk-help-switch");
-                helpHaptics.Set(ShellHaptics.Enabled);
-                helpHaptics.OnChange = SetHaptics;
-                helpScroll.Add(helpHaptics);
-            }
+        }
+
+        // "W A S D" and "F1" are the same in all languages; "Left Shift" and the gestures are not.
+        static string KeyText(string keys) {
+            foreach (char c in keys) if (char.IsLower(c)) return Loc.T(keys);
+            return keys;
         }
 
         // compact: in the sheet body (the sheet head has the title and the close button). Regular: the card.

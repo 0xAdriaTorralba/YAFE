@@ -132,5 +132,48 @@ namespace YAFE.GPU.Tests {
                 Object.DestroyImmediate(m);
             }
         }
+
+        // Local issue 63: the screen stays on while the colours cycle. The cycling adds to the palette offset
+        // (yafe_cycle), so the rule must say "moves" exactly where another offset gives another picture.
+        [Test]
+        public void ColoursMove_SaysWhereTheCyclingChangesThePicture() {
+            GpuTestGuard.RequireGraphicsDevice();
+            foreach (var family in FractalCatalog.Families2D)
+                foreach (string mode in new[] { "Colormap 1 (Sin)", "Colormap 2 (Cos)", "Colormap 3 (Tan)", "Smooth Rainbow", "Smooth Ultra (gradient)", "Orbit Trap (point)" })
+                    foreach (InsideMode inside in new[] { InsideMode.Black, InsideMode.Orbit })
+                        foreach (bool henriksen in new[] { false, true }) {
+                            var s = S(family.DisplayName, mode);
+                            s.inside = inside;
+                            s.henriksen = henriksen;
+                            s.iterations = 60;
+                            string what = family.DisplayName + ", " + mode + ", " + inside + (henriksen ? ", Henriksen" : "");
+                            Assert.IsFalse(FractalShaderSetup.ColoursMove(s), what + ": no cycling");
+                            Color32[] first = Picture(s);
+                            s.paletteOffset = 0.37f;
+                            bool moves = false;
+                            Color32[] second = Picture(s);
+                            for (int k = 0; k < first.Length && !moves; k++)
+                                moves = first[k].r != second[k].r || first[k].g != second[k].g || first[k].b != second[k].b;
+                            s.cycleSpeed = 0.1f;
+                            Assert.AreEqual(moves, FractalShaderSetup.ColoursMove(s), what);
+                        }
+        }
+
+        static Color32[] Picture(Fractal2DSettings s) {
+            Material m = FractalShaderSetup.CreateMaterial(s);
+            var rt = RenderTexture.GetTemporary(32, 32, 0, RenderTextureFormat.ARGB32);
+            var tex = new Texture2D(32, 32, TextureFormat.RGBA32, false);
+            try {
+                Graphics.Blit(null, rt, m);
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, 32, 32), 0, 0);
+                return tex.GetPixels32();
+            } finally {
+                RenderTexture.active = null;
+                RenderTexture.ReleaseTemporary(rt);
+                Object.DestroyImmediate(tex);
+                Object.DestroyImmediate(m);
+            }
+        }
     }
 }

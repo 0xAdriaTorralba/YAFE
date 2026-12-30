@@ -118,8 +118,8 @@ namespace YAFE.Input {
 
         // View fractions (0..1 of the whole square view, origin bottom-left) of a point of the view plane.
         public static void ToView(ViewWindow w, double x, double y, out double u, out double v) {
-            u = w.hx != 0.0 ? (x - w.cx) / (2.0 * w.hx) + 0.5 : 0.5;
-            v = w.hy != 0.0 ? (y - w.cy) / (2.0 * w.hy) + 0.5 : 0.5;
+            u = w.hx != 0.0 ? (x - w.CentreX) / (2.0 * w.hx) + 0.5 : 0.5;
+            v = w.hy != 0.0 ? (y - w.CentreY) / (2.0 * w.hy) + 0.5 : 0.5;
         }
 
         // ---- order of the images: colours and numbers ----

@@ -1,18 +1,53 @@
 using UnityEngine;
+using YAFE.Numerics;
 
 namespace YAFE.Input {
 
     // Visible window of a 2D fractal: centre (cx, cy) and half extents (hx, hy) in the complex plane.
     // A view coordinate u in [0,1] maps to c = centre + half * (2u - 1).
+    //
+    // Deep zoom (docs/deep-zoom/DESIGN.md, section 8): a double cannot hold the centre of a view that is 1e-30 wide.
+    // Such a window has an origin with many digits (ox, oy), and cx, cy are the small offset from it:
+    // centre = origin + (cx, cy). A null origin is 0: then cx, cy are the centre, as in every window of before.
+    // The functions of GestureMath keep the origin of a window, so a pan or a zoom step is exact at any depth.
     public struct ViewWindow {
         public double cx, cy, hx, hy;
+        public DeepNumber ox, oy;
 
         public ViewWindow(double cx, double cy, double hx, double hy) {
             this.cx = cx; this.cy = cy; this.hx = hx; this.hy = hy;
+            ox = null; oy = null;
         }
 
-        public double ToComplexX(double u) { return cx + hx * (2.0 * u - 1.0); }
-        public double ToComplexY(double v) { return cy + hy * (2.0 * v - 1.0); }
+        public ViewWindow(DeepNumber ox, DeepNumber oy, double cx, double cy, double hx, double hy) {
+            this.cx = cx; this.cy = cy; this.hx = hx; this.hy = hy;
+            this.ox = ox; this.oy = oy;
+        }
+
+        public bool HasOrigin { get { return !ReferenceEquals(ox, null) || !ReferenceEquals(oy, null); } }
+
+        // The centre as a double (origin + offset, rounded one time).
+        public double CentreX { get { return Sum(ox, cx); } }
+        public double CentreY { get { return Sum(oy, cy); } }
+
+        // The centre with all its digits. The offset must be a number below DeepRange (GestureMath.Anchor
+        // makes sure of that before it reads these).
+        public DeepNumber DeepCentreX { get { return (ReferenceEquals(ox, null) ? DeepNumber.Zero : ox).Add(cx); } }
+        public DeepNumber DeepCentreY { get { return (ReferenceEquals(oy, null) ? DeepNumber.Zero : oy).Add(cy); } }
+
+        // The point of the plane at a view coordinate, as a double.
+        public double ToComplexX(double u) { return Sum(ox, cx + hx * (2.0 * u - 1.0)); }
+        public double ToComplexY(double v) { return Sum(oy, cy + hy * (2.0 * v - 1.0)); }
+
+        // The numbers with many digits hold values below 2^32. An offset above this limit, or one that is not a
+        // number, is added as a double (the digits of the origin have no use then).
+        public const double DeepRange = 1e9;
+
+        static double Sum(DeepNumber origin, double offset) {
+            if (ReferenceEquals(origin, null)) return offset;
+            if (!(System.Math.Abs(offset) < DeepRange)) return origin.ToDouble() + offset;
+            return origin.Add(offset).ToDouble();
+        }
     }
 
     // Pure gesture math. No scene access, so it is covered by EditMode tests.
@@ -39,11 +74,56 @@ namespace YAFE.Input {
             return Vector2.SignedAngle(v0, v1);
         }
 
+        // ---- origin of a deep window ----
+
+        // A window with a half size below this has an origin (Anchor). Above it a double holds the centre.
+        public const double DeepHalfSize = 0.5e-9;
+
+        // A deep window gets a new origin when its offset from the origin is above this many half sizes: a double
+        // then still holds the offset with 13 digits below the size of the view.
+        public const double MaxOffsetInHalfSizes = 2048.0;
+
+        // a - b for two origins (null is 0), as a double.
+        static double OriginDifference(DeepNumber a, DeepNumber b) {
+            if (ReferenceEquals(a, b)) return 0.0;
+            if (ReferenceEquals(a, null)) return -b.ToDouble();
+            if (ReferenceEquals(b, null)) return a.ToDouble();
+            return a.Subtract(b).ToDouble();
+        }
+
+        // The same window with another origin: the offset changes by the difference of the origins (rounded to a
+        // double, so the result is exact only when the two origins are near in units of the window).
+        public static ViewWindow Rebase(ViewWindow w, DeepNumber ox, DeepNumber oy) {
+            var r = w;
+            r.cx = w.cx + OriginDifference(w.ox, ox);
+            r.cy = w.cy + OriginDifference(w.oy, oy);
+            r.ox = ox;
+            r.oy = oy;
+            return r;
+        }
+
+        // The same window with the origin that its size needs:
+        //  - not deep (half size deepHalf or more): no origin, the centre is a double, as before;
+        //  - deep: an origin, and a new one (the centre of the window) when the offset is too large for a double.
+        // A window that is in order comes back with the same origin objects.
+        public static ViewWindow Anchor(ViewWindow w, double deepHalf = DeepHalfSize, double maxOffset = MaxOffsetInHalfSizes) {
+            double h = System.Math.Abs(w.hx);
+            if (!(h < deepHalf)) {
+                return w.HasOrigin ? new ViewWindow(w.CentreX, w.CentreY, w.hx, w.hy) : w;
+            }
+            double limit = maxOffset * h;
+            if (w.HasOrigin && System.Math.Abs(w.cx) <= limit && System.Math.Abs(w.cy) <= limit) return w;
+            // An offset that is not a number, or one outside the range of the numbers: the window stays as it is.
+            if (!(System.Math.Abs(w.cx) < ViewWindow.DeepRange) || !(System.Math.Abs(w.cy) < ViewWindow.DeepRange)) return w;
+            return new ViewWindow(w.DeepCentreX, w.DeepCentreY, 0.0, 0.0, w.hx, w.hy);
+        }
+
         // Zooms by factor (> 1 = in) keeping the complex point under the pivot (view coords u, v in [0,1]) fixed.
         public static ViewWindow ZoomAbout(ViewWindow w, double factor, double pivotU, double pivotV) {
             if (factor <= 0.0) return w;
-            double px = w.ToComplexX(pivotU), py = w.ToComplexY(pivotV);
-            var r = new ViewWindow();
+            // Offsets from the origin of the window: the result has the same origin.
+            double px = w.cx + w.hx * (2.0 * pivotU - 1.0), py = w.cy + w.hy * (2.0 * pivotV - 1.0);
+            var r = w;
             r.hx = w.hx / factor;
             r.hy = w.hy / factor;
             r.cx = px + (w.cx - px) / factor;
@@ -53,7 +133,10 @@ namespace YAFE.Input {
 
         // Moves the window so the content follows a drag of (du, dv) view fractions.
         public static ViewWindow PanBy(ViewWindow w, double du, double dv) {
-            return new ViewWindow(w.cx - 2.0 * w.hx * du, w.cy - 2.0 * w.hy * dv, w.hx, w.hy);
+            var r = w;
+            r.cx = w.cx - 2.0 * w.hx * du;
+            r.cy = w.cy - 2.0 * w.hy * dv;
+            return r;
         }
 
         // Transform that shows an image rendered for window 'rendered' as if it were window 'target':
@@ -61,8 +144,10 @@ namespace YAFE.Input {
         public static void PreviewTransform(ViewWindow rendered, ViewWindow target, out float scale, out Vector2 offsetFraction) {
             double k = target.hx != 0.0 ? rendered.hx / target.hx : 1.0;
             scale = (float)k;
-            double ox = target.hx != 0.0 ? (rendered.cx - target.cx) / (2.0 * target.hx) : 0.0;
-            double oy = target.hy != 0.0 ? (rendered.cy - target.cy) / (2.0 * target.hy) : 0.0;
+            double dx = rendered.cx - target.cx + OriginDifference(rendered.ox, target.ox);
+            double dy = rendered.cy - target.cy + OriginDifference(rendered.oy, target.oy);
+            double ox = target.hx != 0.0 ? dx / (2.0 * target.hx) : 0.0;
+            double oy = target.hy != 0.0 ? dy / (2.0 * target.hy) : 0.0;
             offsetFraction = new Vector2((float)ox, (float)oy);
         }
 
@@ -104,8 +189,9 @@ namespace YAFE.Input {
         // True when two windows differ by more than a tiny fraction of their size (no redraw needed otherwise).
         public static bool WindowChanged(ViewWindow a, ViewWindow b, double relEps = 1e-9) {
             double s = System.Math.Max(System.Math.Abs(a.hx), 1e-300);
+            double dx = a.cx - b.cx + OriginDifference(a.ox, b.ox), dy = a.cy - b.cy + OriginDifference(a.oy, b.oy);
             return System.Math.Abs(a.hx - b.hx) > s * relEps || System.Math.Abs(a.hy - b.hy) > s * relEps
-                || System.Math.Abs(a.cx - b.cx) > s * relEps || System.Math.Abs(a.cy - b.cy) > s * relEps;
+                || System.Math.Abs(dx) > s * relEps || System.Math.Abs(dy) > s * relEps;
         }
 
         // Keeps the half size in [minHalf, maxHalf] (both axes scaled together) and the centre in [-maxCentre, maxCentre].
@@ -116,9 +202,18 @@ namespace YAFE.Input {
             double f = clamped / h;
             r.hx = w.hx * f;
             r.hy = w.hy * f;
-            r.cx = System.Math.Min(maxCentre, System.Math.Max(-maxCentre, w.cx));
-            r.cy = System.Math.Min(maxCentre, System.Math.Max(-maxCentre, w.cy));
+            r.cx = ClampOffset(w.cx, w.ox, maxCentre);
+            r.cy = ClampOffset(w.cy, w.oy, maxCentre);
             return r;
+        }
+
+        // The offset c from an origin o, with o + c in [-max, max]. Without an origin c is the centre.
+        static double ClampOffset(double c, DeepNumber o, double max) {
+            if (ReferenceEquals(o, null)) return System.Math.Min(max, System.Math.Max(-max, c));
+            double origin = o.ToDouble();
+            // Inside the limits (every deep view is): the offset stays as it is, with all its digits.
+            if (origin + c <= max && origin + c >= -max) return c;
+            return System.Math.Min(max - origin, System.Math.Max(-max - origin, c));
         }
 
         // True when a touch starts a finger of this view this frame. Unity 6000.7 WebGL can report the second finger

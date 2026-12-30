@@ -6,6 +6,7 @@ using System.Text;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
+using YAFE.Localization;
 
 namespace YAFE.UI.Toolkit {
 
@@ -33,9 +34,10 @@ namespace YAFE.UI.Toolkit {
         public ViewMode Mode { get; private set; } = ViewMode.Both;
         public bool SidebarOpen { get; private set; }
         public bool ChromeShown { get; private set; } = true;   // always true since the uGUI overlays are removed (task E)
-        public Vector2 ScreenPt { get; private set; }
+        public Vector2 ScreenPt { get; private set; }          // at the text size in use
+        public Vector2 FullPt { get; private set; }            // at 100 %
         public Rect SafePt { get; private set; }               // top-left origin, points
-        public float Scale { get; private set; } = 1f;         // pixels per point
+        public float Scale { get; private set; } = 1f;         // pixels per point (density x text size)
         public YafePage Page { get { var l = ResponsiveLayout.Instance; return l != null ? l.ActivePage : YafePage.Welcome; } }
         public bool OptionsBuilt { get { return options != null && options.Built; } }
         public int OptionRows { get { return options != null ? options.RowCount : 0; } }
@@ -85,11 +87,14 @@ namespace YAFE.UI.Toolkit {
             BookmarkController.Saved += OnBookmarkSaved;
             ExportListener.Exported += OnExported;
             OptionsPanelRegistry.Changed += OnRegistryChanged;
+            Loc.Changed += OnLanguageChanged;
+            Loc.TellBrowser();
             lastExport = YAFE.Export.ExportPipeline.Last;
             ShellPointer.Probe = OverShell;
         }
 
         void OnDestroy() {
+            YAFE.Platform.ScreenSleep.Keep(false);
             if (ReferenceEquals(BookmarkController.ShellSurface, library)) BookmarkController.ShellSurface = null;
             if (ReferenceEquals(PaletteRuntime.ShellEditor, paletteHook)) PaletteRuntime.ShellEditor = null;
             if (PaletteRuntime.Previewing) PaletteRuntime.PreviewOff();
@@ -103,6 +108,7 @@ namespace YAFE.UI.Toolkit {
             BookmarkController.Saved -= OnBookmarkSaved;
             ExportListener.Exported -= OnExported;
             OptionsPanelRegistry.Changed -= OnRegistryChanged;
+            Loc.Changed -= OnLanguageChanged;
             if (ShellPointer.Probe == (Func<Vector2, bool>)OverShell) ShellPointer.Probe = null;
             if (ReferenceEquals(ResponsiveLayout.Host, this)) ResponsiveLayout.Host = null;
             if (settings != null) Destroy(settings);
@@ -139,9 +145,45 @@ namespace YAFE.UI.Toolkit {
             chromeLayer = root.Q("Tk Chrome");
             panelLayer = root.Q("Tk Panels");
             overlayLayer = root.Q("Tk Overlay");
-            options = new OptionsView((anchor, choices, selected, pick) => OpenMenu(anchor, choices, selected, pick));
+            options = new OptionsView((anchor, choices, selected, pick, display) => OpenMenu(anchor, choices, selected, pick, null, null, display));
             BuildChrome();
+            BuildFocus();
         }
+
+        // ---- language ----
+
+        bool languageChanged;
+
+        // The change can come from a click on a control of the shell: the controls are built again in the next frame.
+        void OnLanguageChanged() { languageChanged = true; }
+
+        // Builds every control again in the new language. The open panel, its tab and the views stay.
+        void Rebuild() {
+            languageChanged = false;
+            CloseMenu();
+            if (dialog != null && dialog.IsOpen) dialog.Cancel();
+            exportHold?.Pause();
+            exportPressed = sheetDragging = paletteDragging = barPressed = false;
+            float sheetHeight = SheetHeight;
+            options.Scroll.RemoveFromHierarchy();
+            options.Clear();
+            foreach (var layer in new[] { chromeLayer, panelLayer, overlayLayer }) layer.Clear();
+            tabs.Clear();
+            paletteHandles.Clear();
+            helpKey = "";
+            paletteShown = -1;
+            librarySignature = -1;
+            toastLogCount = LogsController.Count;   // an old message is in the old language
+            BuildChrome();
+            quietUntil = 0f;
+            // An open sheet stays where it is (Relayout eases a new one in from the bottom edge).
+            keepSheetHeight = sheetHeight;
+            layoutKey = "";
+            nextReadout = nextSync = 0f;
+            Debug.Log("[Toolkit] controls in " + Loc.Code(Loc.Current));
+        }
+
+        float keepSheetHeight;
 
         void OnRegistryChanged(YafePage page) {
             if (options != null && options.Page == page) options.Clear();
@@ -157,8 +199,12 @@ namespace YAFE.UI.Toolkit {
                 ResponsiveLayout.Host = this;
                 layout.MarkDirty();
             }
+            if (languageChanged) Rebuild();
             ChooseStartPage(layout);
+            float scaleBefore = Scale;
+            bool touchBefore = Touch;
             UpdateMetrics(rc);
+            if (root != null && (Touch != touchBefore || !Mathf.Approximately(Scale, scaleBefore))) Tk.ForgetKeptHeights(root);
             EnsureOptions(layout);
             HandleKeys();
 
@@ -178,11 +224,32 @@ namespace YAFE.UI.Toolkit {
                 SyncButtons();
                 UpdateLibrary();
                 if (Panel == ShellPanel.Export) SyncExport();
+                UpdateSleep();
             }
             SyncPalette();
             WatchExport();
             UpdateToast();
+            PlaceIslands();   // the widths of the islands are known one frame after a layout
             UpdateViews(layout, rc);
+            UpdateFocus();
+            UpdateVoice();
+        }
+
+        // Tests: the focus of the app (null = the real one).
+        public static bool? SimulatedFocus { get; set; }
+
+        // The screen stays on while a video is written, and in front while the colours move.
+        void UpdateSleep() {
+            YAFE.Platform.ScreenSleep.Keep(YAFE.Platform.ScreenSleep.Wanted(
+                SimulatedFocus ?? Application.isFocused, ColoursMove(), YAFE.Export.VideoExport.Running));
+        }
+
+        // Colour cycling is the only animation.
+        bool ColoursMove() {
+            if (Page != YafePage.Gpu2D) return false;
+            foreach (var f in ResponsiveLayout.Instance.GetPage(YafePage.Gpu2D).GetComponentsInChildren<FractalGPU>(false))
+                if (YAFE.GPU.FractalShaderSetup.ColoursMove(f.Settings)) return true;
+            return false;
         }
 
         // The app opens on the 2D GPU page (decision 4 of G1). On the first open it shows the Seahorse view and the
@@ -201,21 +268,24 @@ namespace YAFE.UI.Toolkit {
         }
 
         void UpdateMetrics(ResponsiveCanvas rc) {
-            float scale = ResponsiveMath.Density(ResponsiveCanvas.DeviceDpi());
-            if (!Mathf.Approximately(scale, settings.scale)) settings.scale = scale;
-            Scale = scale;
+            float density = ResponsiveMath.Density(ResponsiveCanvas.DeviceDpi());
             Vector2 px = rc.PixelSize;
             if (px.x < 1f || px.y < 1f) px = new Vector2(Screen.width, Screen.height);
+            FullPt = SimulatedScreenPt ?? px / density;
+            float text = ShellTextSize.Effective(FullPt.x, FullPt.y) / 100f;
+            float scale = density * text;
+            if (!Mathf.Approximately(scale, settings.scale)) settings.scale = scale;
+            Scale = scale;
             ScreenPt = px / scale;
             Rect safePx = rc.SafeAreaPixels;
             if (safePx.width < 1f || safePx.height < 1f) safePx = new Rect(0f, 0f, px.x, px.y);
             Rect safe = new Rect(safePx.xMin / scale, (px.y - safePx.yMax) / scale, safePx.width / scale, safePx.height / scale);
             if (SimulatedScreenPt.HasValue) {
                 // Tests: the shell lays out for this size; the root takes it, so right and bottom offsets follow.
-                ScreenPt = SimulatedScreenPt.Value;
+                ScreenPt = FullPt / text;
                 safe = new Rect(0f, 0f, ScreenPt.x, ScreenPt.y);
                 if (SimulatedInsets.HasValue) {
-                    Vector4 i = SimulatedInsets.Value;
+                    Vector4 i = SimulatedInsets.Value / text;
                     safe = Rect.MinMaxRect(i.z, i.x, ScreenPt.x - i.w, ScreenPt.y - i.y);
                 }
                 if (root != null && simulatedApplied != ScreenPt) {
@@ -229,7 +299,7 @@ namespace YAFE.UI.Toolkit {
                 root.style.width = StyleKeyword.Null; root.style.height = StyleKeyword.Null;
             }
             if (ToolkitSwitch.TryGetInsets(out float t, out float b, out float l, out float r)) {
-                safe = Rect.MinMaxRect(l, t, ScreenPt.x - r, ScreenPt.y - b);
+                safe = Rect.MinMaxRect(l / text, t / text, ScreenPt.x - r / text, ScreenPt.y - b / text);
             }
             SafePt = safe;
             Touch = HasTouch(rc);
@@ -352,6 +422,7 @@ namespace YAFE.UI.Toolkit {
         }
 
         void OnViewTapped() {
+            if (VoiceOn) { VoiceTapped(); return; }
             // A tap on the fractal (touch) shows or hides the controls; an open panel closes first.
             if (menuOpen) { CloseMenu(); return; }
             if (!Immersive && Panel != ShellPanel.None && ShellLayout.IsCompact(Class)) { ClosePanel(); return; }
@@ -432,7 +503,11 @@ namespace YAFE.UI.Toolkit {
         // ShellPointer.Probe: a control of the shell under the screen point (pixels, origin at the bottom left).
         bool OverShell(Vector2 px) {
             if (root == null || root.panel == null || !isActiveAndEnabled) return false;
-            Vector2 p = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(px.x, Screen.height - px.y));
+            return ControlAt(RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(px.x, Screen.height - px.y)));
+        }
+
+        // The same for a point of the panel.
+        bool ControlAt(Vector2 p) {
             var picked = root.panel.Pick(p);
             // The root and the full-screen layers let the pointer through to the views.
             return picked != null && picked != root && picked != chromeLayer && picked != panelLayer && picked != overlayLayer
@@ -442,6 +517,7 @@ namespace YAFE.UI.Toolkit {
         // ---- keys (pointer) ----
 
         void HandleKeys() {
+            if (FocusKeys()) return;   // Tab, and the keys of the control or view with the keyboard focus
             if (!UnityEngine.Input.anyKeyDown) return;
             // The bookmark dialog takes its keys through BookmarkController (Escape cancels, Return confirms).
             if (DialogOpen || (dialog != null && dialog.ClosedFrame == Time.frameCount)) return;
@@ -450,6 +526,7 @@ namespace YAFE.UI.Toolkit {
                 if (menuOpen) { CloseMenu(); return; }
                 if (Panel != ShellPanel.None) { ClosePanel(); return; }
                 if (Immersive) { SetImmersive(false); return; }
+                ClearFocus();
                 return;
             }
             if (TextFieldFocused()) return;
@@ -470,7 +547,8 @@ namespace YAFE.UI.Toolkit {
 
         // True while a text field of the shell has the keyboard focus: the keys of the pages
         // (R resets a view, W A S D and +/- move the GPU view, P draws orbits) must not act on the typed text.
-        public static bool Typing { get { return Instance != null && Instance.TextFieldFocused(); } }
+        // The same while a dialog is open, also when its buttons have the focus.
+        public static bool Typing { get { return Instance != null && (Instance.TextFieldFocused() || Instance.DialogOpen); } }
 
         bool TextFieldFocused() {
             var fc = root != null && root.panel != null ? root.panel.focusController : null;
@@ -531,6 +609,7 @@ namespace YAFE.UI.Toolkit {
                 layout.MarkDirty();
             }
             PlaceJuliaChip(mode, stage);
+            cellM = m; cellJ = j; cellStage = stage;   // for the focus ring
         }
 
         // The PiP frame (inside its 1 pt border), when it is on screen.
@@ -547,7 +626,10 @@ namespace YAFE.UI.Toolkit {
         // "immersive 1", "panel options View|Colour|Compute", "panel export", "panel none", "detent medium|large",
         // "mode Both|Mandelbrot|Julia", "swap", "sidebar 1", "page Cpu2D|Gpu2D|Gpu3D", "welcome 1|0",
         // "panel library Saved|Gallery|Palettes", "panel palette", "panel help", "export now", "export size screen|1080p|4k|8k",
-        // "export view Mandelbrot|Julia", "menu more" (opens the more menu), "haptics on|off".
+        // "export view Mandelbrot|Julia", "menu more" (opens the more menu), "haptics on|off",
+        // "panel settings", "language ca|es|en|system", "focus next|prev|press|left|right|up|down|clear",
+        // "video zoom|julia|power <seconds> <height> [png]", "video cancel",
+        // "textsize 100..200|system", "voice 1|0" (acts as if a screen reader is on), "voicedump".
         public void Command(string text) {
             var p = (text ?? "").Trim().Split(' ');
             string a = p.Length > 1 ? p[1] : "";
@@ -559,6 +641,7 @@ namespace YAFE.UI.Toolkit {
                     else if (a == "library") OpenLibrary(p.Length > 2 && Enum.TryParse(p[2], out LibrarySection ls) ? ls : LibrarySection.Saved);
                     else if (a == "palette") OpenPaletteEditor(p.Length > 2 ? string.Join(" ", p, 2, p.Length - 2) : null);
                     else if (a == "help") OpenHelp();
+                    else if (a == "settings") OpenSettings();
                     else ClosePanel();
                     break;
                 case "export":
@@ -566,6 +649,7 @@ namespace YAFE.UI.Toolkit {
                     else if (a == "size" && p.Length > 2) ExportSelection_Select(p[2]);
                     else if (a == "view" && p.Length > 2) { exportJulia = p[2] == "Julia"; exportViewChosen = true; SyncExport(); }
                     break;
+                case "video": VideoCommand(p); break;
                 case "detent": SetDetent(a == "large" ? Detent.Large : a == "closed" ? Detent.Closed : Detent.Medium); break;
                 case "mode": if (Enum.TryParse(a, out ViewMode vm)) SetMode(vm); break;
                 case "swap": SwapViews(); break;
@@ -573,6 +657,11 @@ namespace YAFE.UI.Toolkit {
                 case "page": if (Enum.TryParse(a, out YafePage pg)) SelectPage(pg); break;
                 case "welcome": if (a == "1" || a == "on" || a == "true") OpenWelcome(); else CloseWelcome(false); break;   // 0: closed and seen
                 case "menu": if (a == "more" && moreButton != null && IsShown(moreButton)) OpenMoreMenu(moreButton); else CloseMenu(); break;
+                case "language": Loc.Choice = Loc.FromCode(a); break;   // "language system": no choice
+                case "focus": FocusCommand(a); break;
+                case "textsize": ShellTextSize.Choice = int.TryParse(a, out int percent) ? percent : (int?)null; break;   // "textsize system": no choice
+                case "voice": SimulateVoice(a == "1" || a == "on"); break;
+                case "voicedump": DumpVoice(); break;
                 case "haptics": SetHaptics(a == "1" || a == "on" || a == "true"); break;
                 default: Debug.LogWarning("[Toolkit] unknown command '" + text + "'"); return;
             }
@@ -582,10 +671,10 @@ namespace YAFE.UI.Toolkit {
         [Serializable]
         class StateDump {
             public string sizeClass, panel, tab, detent, mode, page, section, exportSize, exportView, exportFormat, palette, paletteStatus;
-            public string place, colormap;
+            public string place, colormap, language, languageChoice, focus;
             public bool touch, immersive, sidebar, chrome, optionsBuilt, dialog, exportBusy, paletteDirty, previewing;
             public bool hapticsOn, menuOpen;
-            public int rows, relayouts, libraryRows, paletteStops, paletteCount, exportSizes;
+            public int textSize, rows, relayouts, libraryRows, paletteStops, paletteCount, exportSizes;
             public int hapticSelection, hapticLight, hapticSuccess, hapticDropped;
             public float width, height, scale, sheetHeight;
             public float[] safe;
@@ -604,11 +693,12 @@ namespace YAFE.UI.Toolkit {
                 exportFormat = FormatName(), exportBusy = YAFE.Export.ExportPipeline.Busy,
                 palette = paletteSession != null ? paletteSession.Working.name : "", paletteStops = paletteSession != null ? paletteSession.Working.Count : 0,
                 paletteDirty = paletteSession != null && paletteSession.Dirty, paletteStatus = paletteSession != null ? paletteSession.Status : "",
+                language = Loc.Code(Loc.Current), languageChoice = Loc.Choice.HasValue ? Loc.Code(Loc.Choice.Value) : "",
                 place = CurrentPlaceId ?? "", colormap = PaletteRuntime.ColormapOf(Page) ?? "", previewing = PaletteRuntime.Previewing,
                 paletteCount = PaletteCount(Page), exportSizes = ExportSizeRowCount,
                 hapticSelection = ShellHaptics.Count(HapticKind.Selection), hapticLight = ShellHaptics.Count(HapticKind.ImpactLight),
                 hapticSuccess = ShellHaptics.Count(HapticKind.Success), hapticDropped = ShellHaptics.Dropped,
-                hapticsOn = ShellHaptics.Enabled, menuOpen = menuOpen
+                hapticsOn = ShellHaptics.Enabled, menuOpen = menuOpen, focus = FocusName, textSize = Mathf.RoundToInt(100f * FullPt.x / Mathf.Max(1f, ScreenPt.x))
             };
             Debug.Log("[Toolkit] state " + JsonUtility.ToJson(d));
         }
@@ -684,6 +774,33 @@ namespace YAFE.UI.Toolkit {
             public TextRun[] texts;
         }
 
+        // Why a text that is shown does not fit, or null. Checks the width of the line (a text that wraps: of its longest
+        // word, and the height of all its lines), the screen, the ancestors that clip, and the control that has the text.
+        public static string TextProblem(Label l, Rect screen) {
+            Rect r = l.worldBound;
+            var rs = l.resolvedStyle;
+            float width = r.width - rs.paddingLeft - rs.paddingRight, height = r.height - rs.paddingTop - rs.paddingBottom;
+            const VisualElement.MeasureMode Free = VisualElement.MeasureMode.Undefined;
+            if (rs.whiteSpace == WhiteSpace.Normal) {
+                if (!l.text.Contains("<")) {
+                    foreach (string word in l.text.Split(' ', '\n')) {
+                        if (word.Length > 0 && l.MeasureTextSize(word, 0f, Free, 0f, Free).x > width + 0.75f) return "the word '" + word + "' is wider than its label";
+                    }
+                }
+                if (Tk.LinesHeight(l) > height + 1.5f) return "the lines are higher than the label";
+            } else if (l.MeasureTextSize(l.text, 0f, Free, 0f, Free).x > width + 0.75f) return "the text is wider than its label";
+            if (!InScroll(l) && (r.xMin < screen.xMin - 0.5f || r.xMax > screen.xMax + 0.5f)) return "outside the screen";
+            if (CutByAncestor(l, r)) return "cut by a parent";
+            // A label can be wider than its button without a clip: the text runs over the next control.
+            for (var e = l.hierarchy.parent; e != null; e = e.hierarchy.parent) {
+                if (!e.ClassListContains(Tk.Hit)) continue;
+                Rect b = e.worldBound;
+                if (r.xMin < b.xMin - 0.5f || r.xMax > b.xMax + 0.5f || r.yMin < b.yMin - 0.5f || r.yMax > b.yMax + 0.5f) return "outside its control " + e.name;
+                break;
+            }
+            return null;
+        }
+
         // Every control a finger can use (class tk-hit) and every text run that is shown, in points (top-left origin):
         // "[Toolkit] targets {...}". A text run is clipped when its text needs more width than it has, or when the
         // screen edge or a clipping ancestor cuts it. Runs inside the options scroll area are scroll content.
@@ -703,10 +820,7 @@ namespace YAFE.UI.Toolkit {
                 if (scroll && !VisibleInScroll(l)) return;
                 var r = l.worldBound;
                 var need = l.MeasureTextSize(l.text, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined);
-                bool wraps = l.resolvedStyle.whiteSpace == WhiteSpace.Normal;
-                float content = r.width - l.resolvedStyle.paddingLeft - l.resolvedStyle.paddingRight;
-                bool clipped = (!wraps && need.x > content + 0.75f) || (!scroll && (r.xMin < screen.xMin - 0.5f || r.xMax > screen.xMax + 0.5f))
-                    || CutByAncestor(l, r);
+                bool clipped = TextProblem(l, screen) != null;
                 texts.Add(new TextRun { text = l.text, x = r.xMin, y = r.yMin, w = r.width, h = r.height, need = need.x, clipped = clipped, scroll = scroll });
             });
             var d = new TargetDump {

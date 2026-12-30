@@ -6,6 +6,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using YAFE.Compute;
+using YAFE.GPU;
 using YAFE.GPU.TestShared;
 using YAFE.UI;
 
@@ -146,6 +147,184 @@ namespace YAFE.Tests.UI.PlayMode {
             for (int k = 0; k < 30; k++) yield return null;
             Assert.AreEqual("Cpu2D", ActivePage());
             Assert.AreEqual(colormap, Get<string>(Get<object>(Find("MandelbrotCPU"), "fp"), "colorMap"));
+        }
+
+        // Audit YF-1: the tab, the colormap and the iterations of a link are not the settings of the user.
+        [UnityTest]
+        public IEnumerator TheOptionsOfALinkAreNotSavedUntilTheUserChangesThem() {
+            GpuTestGuard.RequireGraphicsDevice();
+            const string iterationsKey = "yafe.gpu2d.iterations", colormapKey = "yafe.gpu2d.colormap.name", tabKey = "yafe.tab";
+            string mine = FractalCatalog.ColorModes2D[1].DisplayName, ofLink = FractalCatalog.ColorModes2D[2].DisplayName;
+            PlayerPrefs.SetInt(tabKey, 3);
+            PlayerPrefs.SetFloat(iterationsKey, 150f);
+            PlayerPrefs.SetString(colormapKey, mine);
+            PlayerPrefs.Save();
+            Action<string> settingsAreMine = when => {
+                Assert.AreEqual(3, PlayerPrefs.GetInt(tabKey), when + ": the tab");
+                Assert.AreEqual(150f, PlayerPrefs.GetFloat(iterationsKey), when + ": the iterations");
+                Assert.AreEqual(mine, PlayerPrefs.GetString(colormapKey), when + ": the colormap");
+            };
+
+            // The link the app opens with.
+            Component controller = null;
+            yield return OpenWithLink("v=1&t=gpu2d&it=10000&cm=" + Uri.EscapeDataString(ofLink), c => controller = c);
+            yield return AppScene.WaitShellRow(AppScene.Gpu2D, "slider:Max Iterations Slider", r => { });
+            Assert.AreEqual("Gpu2D", ActivePage());
+            Assert.AreEqual(10000f, AppScene.SliderValue(AppScene.Gpu2D, "slider:Max Iterations Slider"), "the view of the link has its iterations");
+            Assert.AreEqual(ofLink, AppScene.Choice(AppScene.Gpu2D, "dropdown:Colormap Dropdown"));
+            yield return new WaitForSecondsRealtime(0.8f);   // RememberSettings writes a slider value after 0.5 s
+            settingsAreMine("after the first link");
+
+            // A link in the open app.
+            int before = Get<int>(controller, "AppliedCount");
+            Call(controller, "OnHashChanged", "v=1&t=gpu2d&it=9000&cm=" + Uri.EscapeDataString(FractalCatalog.ColorModes2D[3].DisplayName));
+            float start = Time.realtimeSinceStartup;
+            while (Get<int>(controller, "AppliedCount") == before && Time.realtimeSinceStartup - start < 10f) yield return null;
+            Assert.AreEqual(9000f, AppScene.SliderValue(AppScene.Gpu2D, "slider:Max Iterations Slider"));
+            yield return new WaitForSecondsRealtime(0.8f);
+            settingsAreMine("after the second link");
+
+            // The user changes the iterations: only that is saved.
+            AppScene.MoveSlider(AppScene.Gpu2D, "slider:Max Iterations Slider", 700f);
+            AppScene.Release(AppScene.Gpu2D, "slider:Max Iterations Slider");
+            Assert.AreEqual(700f, PlayerPrefs.GetFloat(iterationsKey));
+            Assert.AreEqual(mine, PlayerPrefs.GetString(colormapKey));
+            AppScene.Choose(AppScene.Gpu2D, "dropdown:Colormap Dropdown", ofLink);
+            Assert.AreEqual(ofLink, PlayerPrefs.GetString(colormapKey), "a colormap that the user chooses is saved");
+            AppScene.SelectPage(AppScene.Cpu2D);
+            for (int k = 0; k < 5; k++) yield return null;
+            Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "a tab that the user opens is saved");
+        }
+
+        // A link that the open app gets, a bookmark that the user opens: waits until it is applied.
+        static IEnumerator Applied(Component controller, Action act, string what) {
+            int before = Get<int>(controller, "AppliedCount");
+            act();
+            float start = Time.realtimeSinceStartup;
+            while (Get<int>(controller, "AppliedCount") == before && Time.realtimeSinceStartup - start < 30f) yield return null;
+            Assert.Greater(Get<int>(controller, "AppliedCount"), before, what + " was not applied");
+        }
+
+        // A bookmark in the list of this scene only: the test does not save the list.
+        static IEnumerator OpenABookmark(Component controller, string hash) {
+            var type = Type.GetType("YAFE.UI.BookmarkController, Assembly-CSharp");
+            Assert.IsNotNull(type, "BookmarkController type not found");
+            var bookmarks = type.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static).GetValue(null);
+            Assert.IsNotNull(bookmarks, "BookmarkController");
+            var bookmark = Get<BookmarkStore>(bookmarks, "Store").Add("A test bookmark", hash, "", 0L);
+            Assert.IsNotNull(bookmark, "the bookmark");
+            yield return Applied(controller, () => Call(bookmarks, "OpenBookmark", bookmark.id), "the bookmark");
+        }
+
+        // Local issue 60. A bookmark is a choice of the user: its iterations and its page become the settings through
+        // the change events. With the iterations and the page of a link on the screen, a bookmark with the same
+        // iterations on the same page gives no change event.
+        [UnityTest]
+        public IEnumerator ABookmarkWithTheIterationsAndThePageOfALinkMakesThemTheSettings() {
+            const string iterationsKey = "yafe.cpu2d.iterations", tabKey = "yafe.tab";
+            PlayerPrefs.SetInt(tabKey, 3);
+            PlayerPrefs.SetFloat(iterationsKey, 150f);
+            PlayerPrefs.Save();
+            Component controller = null;
+            yield return OpenWithLink("v=1&t=cpu2d&it=500", c => controller = c);
+            Assert.AreEqual("Cpu2D", ActivePage());
+            var fp = Get<object>(Find("MandelbrotCPU"), "fp");
+            Assert.AreEqual(500, Get<int>(fp, "maxIters"), "the view of the link has its iterations");
+            yield return new WaitForSecondsRealtime(0.8f);   // RememberSettings writes a slider value after 0.5 s
+            Assert.AreEqual(3, PlayerPrefs.GetInt(tabKey), "the link does not change the saved page");
+            Assert.AreEqual(150f, PlayerPrefs.GetFloat(iterationsKey), "the link does not change the saved iterations");
+
+            yield return OpenABookmark(controller, "v=1&t=cpu2d&it=500");
+            Assert.AreEqual("Cpu2D", ActivePage());
+            Assert.AreEqual(500, Get<int>(fp, "maxIters"), "the page keeps the iterations");
+            yield return new WaitForSecondsRealtime(0.8f);
+            Assert.AreEqual(500f, PlayerPrefs.GetFloat(iterationsKey), "the bookmark makes its iterations the setting of the user");
+            Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "the bookmark makes its page the page of the next start");
+        }
+
+        // The same on the 3D page, which has its own saved iterations.
+        [UnityTest]
+        public IEnumerator ABookmarkOfThe3DPageWithTheIterationsOfALinkMakesThemTheSetting() {
+            GpuTestGuard.RequireGraphicsDevice();
+            const string iterationsKey = "yafe.gpu3d.iterations", tabKey = "yafe.tab";
+            PlayerPrefs.SetInt(tabKey, 1);
+            PlayerPrefs.SetFloat(iterationsKey, 100f);
+            PlayerPrefs.Save();
+            Component controller = null;
+            yield return OpenWithLink("v=1&t=gpu3d&it=300", c => controller = c);
+            Assert.AreEqual("Gpu3D", ActivePage());
+            yield return new WaitForSecondsRealtime(0.8f);
+            StringAssert.Contains("it=300", ViewLinkBridge.GetHash(), "the view of the link has its iterations");
+            Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "the link does not change the saved page");
+            Assert.AreEqual(100f, PlayerPrefs.GetFloat(iterationsKey), "the link does not change the saved iterations");
+
+            yield return OpenABookmark(controller, "v=1&t=gpu3d&it=300");
+            yield return new WaitForSecondsRealtime(0.8f);
+            StringAssert.Contains("it=300", ViewLinkBridge.GetHash(), "the page keeps the iterations");
+            Assert.AreEqual(300f, PlayerPrefs.GetFloat(iterationsKey), "the bookmark makes its iterations the setting of the user");
+            Assert.AreEqual(3, PlayerPrefs.GetInt(tabKey), "the bookmark makes its page the page of the next start");
+        }
+
+        // A shared link stays temporary also when it comes after a bookmark: the settings are those of the bookmark.
+        // The link is for another page and has other iterations, so a link that saves its page or its iterations
+        // changes a value that this test reads.
+        [UnityTest]
+        public IEnumerator ALinkAfterABookmarkDoesNotChangeTheSettings() {
+            GpuTestGuard.RequireGraphicsDevice();
+            const string iterationsKey = "yafe.cpu2d.iterations", linkIterationsKey = "yafe.gpu2d.iterations", tabKey = "yafe.tab";
+            Component controller = null;
+            yield return OpenWithLink("v=1&t=cpu2d&it=500", c => controller = c);
+            yield return OpenABookmark(controller, "v=1&t=cpu2d&it=300");
+            yield return new WaitForSecondsRealtime(0.8f);
+            Assert.AreEqual(300f, PlayerPrefs.GetFloat(iterationsKey), "the iterations of the bookmark");
+            Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "the page of the bookmark");
+            Assert.IsFalse(PlayerPrefs.HasKey(linkIterationsKey), "the page of the link has no saved iterations before the link");
+            yield return Applied(controller, () => Call(controller, "OnHashChanged", "v=1&t=gpu2d&it=700"), "the link");
+            Assert.AreEqual("Gpu2D", ActivePage(), "the link shows its page");
+            yield return new WaitForSecondsRealtime(0.8f);
+            StringAssert.Contains("it=700", ViewLinkBridge.GetHash(), "the view of the link has its iterations");
+            Assert.AreEqual(1, PlayerPrefs.GetInt(tabKey), "the link does not change the saved page");
+            Assert.IsFalse(PlayerPrefs.HasKey(linkIterationsKey), "the link does not save its iterations");
+            Assert.AreEqual(300f, PlayerPrefs.GetFloat(iterationsKey), "the saved iterations of the page of the bookmark stay");
+        }
+
+        // Local issue 59. A link without a colormap keeps the colormap of the page (ViewLinkState: a field that the link
+        // does not have keeps its value), also when an earlier link selected that colormap. A link that the app writes
+        // for a 2D page names the colormap of the page.
+        [UnityTest]
+        public IEnumerator ALinkWithoutAColormapKeepsTheColormapOfThePage() {
+            string mine = Colormaps.Names[0], linked = Colormaps.Names[2];
+            PlayerPrefs.SetString("yafe.cpu2d.colormap.name", mine);
+            PlayerPrefs.Save();
+            Component controller = null;
+            yield return OpenWithLink("v=1&t=cpu2d&cm=" + Uri.EscapeDataString(linked), c => controller = c);
+            var fp = Get<object>(Find("MandelbrotCPU"), "fp");
+            Assert.AreEqual(linked, Get<string>(fp, "colorMap"), "the colormap of the first link");
+            yield return Applied(controller, () => Call(controller, "OnHashChanged", "v=1&t=cpu2d&mx=-0.5&my=0&mz=1.5"), "the link");
+            Assert.AreEqual(1.5, Get<double>(Get<object>(Find("MandelbrotCPU"), "rp"), "xmax"), 1e-12, "the view of the second link");
+            Assert.AreEqual(linked, Get<string>(fp, "colorMap"), "a link without a colormap keeps the colormap of the page");
+            Assert.AreEqual(mine, PlayerPrefs.GetString("yafe.cpu2d.colormap.name"), "the setting of the user does not change");
+            StringAssert.Contains("cm=" + Uri.EscapeDataString(linked), ViewLinkBridge.GetHash(), "the link that the app writes names the colormap");
+        }
+
+        // Audit YF-2: a link must not put text with a format in a message of the app.
+        [UnityTest]
+        public IEnumerator TheNameInALinkHasNoFormatInTheMessage() {
+            Component controller = null;
+            yield return OpenWithLink("v=1&t=cpu2d", c => controller = c);
+            var shell = Find("YAFE.UI.Toolkit.ToolkitShell");
+            shell.GetType().GetField("quietUntil", Any).SetValue(shell, 0f);   // no message in the first seconds of the app
+            int before = Get<int>(controller, "AppliedCount");
+            Call(controller, "OnHashChanged", "v=1&t=cpu2d&cm=" + Uri.EscapeDataString("<size=60><color=red>CALL 555-0100</color></size>"));
+            float start = Time.realtimeSinceStartup;
+            while (Get<int>(controller, "AppliedCount") == before && Time.realtimeSinceStartup - start < 10f) yield return null;
+            var toast = Get<UnityEngine.UIElements.Label>(shell, "toastLabel");
+            start = Time.realtimeSinceStartup;
+            while (!toast.text.Contains("555") && Time.realtimeSinceStartup - start < 3f) yield return null;
+            StringAssert.Contains("CALL 555-0100", toast.text, "the message has the name");
+            StringAssert.DoesNotContain("<", toast.text);
+            StringAssert.DoesNotContain(">", toast.text);
+            Assert.IsFalse(toast.enableRichText, "a message never reads tags");
         }
 
         [UnityTest]

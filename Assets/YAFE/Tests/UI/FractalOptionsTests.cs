@@ -81,6 +81,31 @@ namespace YAFE.Tests.UI {
         }
 
         [Test]
+        public void Pages_HaveTheirIterationRange() {
+            var cpu = new CpuOptions();
+            var gpu = new GpuOptions();
+            Assert.AreEqual(10, cpu.Iterations.Min);
+            Assert.AreEqual(1000, cpu.Iterations.Max, "the CPU page keeps its range");
+            Assert.AreEqual(100, cpu.Iterations.Value);
+            Assert.AreEqual(10, gpu.Iterations.Min);
+            Assert.AreEqual(10000, gpu.Iterations.Max, "a deep view needs more iterations");
+            Assert.AreEqual(100, gpu.Iterations.Value, "the start value does not change");
+            // A link can carry every value of the two pages, and a page limits a larger value of a link.
+            Assert.AreEqual(ViewLink.MinIterations, IterationLimits.Min);
+            Assert.GreaterOrEqual(ViewLink.MaxIterations, IterationLimits.MaxGpu);
+            Assert.IsTrue(cpu.Iterations.Set(5000));
+            Assert.AreEqual(1000, cpu.Iterations.Value);
+            Assert.IsTrue(gpu.Iterations.Set(5000));
+            Assert.AreEqual(5000, gpu.Iterations.Value);
+            // The other ranges are those of before.
+            Assert.AreEqual(3000, cpu.Detail.Min);
+            Assert.AreEqual(10000, cpu.Detail.Max);
+            Assert.AreEqual(10, gpu.Detail.Min);
+            Assert.AreEqual(1000, gpu.Detail.Max);
+            Assert.AreEqual(100, gpu.Detail.Value);
+        }
+
+        [Test]
         public void Number_ANewRangeLimitsTheValueWithoutAChange() {
             var p = new NumberParameter(2, 5, 2);
             int changes = 0;

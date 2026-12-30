@@ -12,8 +12,9 @@ namespace YAFE.Tests.UI {
     public class BookmarkGalleryTests {
 
         const int Cpu = ViewLinkState.PageCpu2D, Gpu = ViewLinkState.PageGpu2D, ThreeD = ViewLinkState.PageGpu3D;
-        // Ranges of the page options (FractalOptions2D.Iterations, FractalOptions3D.Power).
-        const int MinPageIterations = 10, MaxPageIterations = 1000, Min3DDegree = 2, Max3DDegree = 10;
+        // Ranges of the page options (FractalOptions3D.Power, and the iterations that the two 2D pages accept: a place
+        // opens on the CPU page too).
+        const int MinPageIterations = IterationLimits.Min, MaxPageIterations = IterationLimits.MaxCpu, Min3DDegree = 2, Max3DDegree = 10;
 
         static IEnumerable<GalleryPlace> Places2D() { return BookmarkGallery.Places.Where(p => !p.is3D); }
 
@@ -42,8 +43,9 @@ namespace YAFE.Tests.UI {
                 Assert.AreEqual(p.name, BookmarkText.Sanitize(p.name), p.id);
                 Assert.IsFalse(string.IsNullOrEmpty(p.description), p.id);
                 Assert.LessOrEqual(p.description.Length, 90, p.id + ": one short line");
-                // The UI font has the ASCII characters only.
-                foreach (char c in p.name + p.description) Assert.IsTrue(c >= ' ' && c <= '~', p.id + ": '" + c + "'");
+                foreach (char c in p.name) Assert.IsTrue(c >= ' ' && c <= '~', p.id + ": '" + c + "'");
+                // The font has every character: the minus sign of a number is not a hyphen (a line can break after that one).
+                foreach (char c in p.description) Assert.AreEqual(c, BookmarkText.DisplayChar(c), p.id + ": '" + c + "'");
             }
         }
 

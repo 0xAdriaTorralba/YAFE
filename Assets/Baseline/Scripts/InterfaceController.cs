@@ -113,12 +113,12 @@ public class InterfaceController : MonoBehaviour
         ResetJulia();
     }
 
-    private void ResetMandelbrot(){
+    public void ResetMandelbrot(){
         fractalMandelbrot.ResetRenderParameters();
         fractalMandelbrot.StartDraw();
     }
 
-    private void ResetJulia(){
+    public void ResetJulia(){
         fractalJulia.ResetRenderParameters();
         fractalJulia.RedrawCurrent();
     }
@@ -139,7 +139,7 @@ public class InterfaceController : MonoBehaviour
         }
 
         // The page keys do nothing while the user types in a text field of the shell (a bookmark name, a value).
-        if (Input.GetKeyDown(KeyCode.R) && !YAFE.UI.Toolkit.ToolkitShell.Typing){
+        if (Input.GetKeyDown(KeyCode.R) && !YAFE.UI.Toolkit.ToolkitShell.KeysTaken){
             if (clMandelbrot.getIsPointerIn() && fractalMandelbrot.GetFinished()) ResetMandelbrot();
             if (clJulia.getIsPointerIn() && fractalJulia.GetFinished()) ResetJulia();
         }

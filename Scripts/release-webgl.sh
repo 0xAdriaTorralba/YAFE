@@ -12,9 +12,14 @@
 #   5. Commit the build to the gh-pages branch and push it (GitHub Pages serves it).
 #
 # Usage:
-#   Scripts/release-webgl.sh               all steps; needs a clean tree on master
+#   Scripts/release-webgl.sh               all steps; needs a clean tree on master, also without untracked files
+#                                          in Assets, Packages and ProjectSettings
 #   Scripts/release-webgl.sh --no-deploy   steps 1-4 only, any branch, dirty tree allowed
 #   Scripts/release-webgl.sh --skip-tests  skip step 2 (use only for a re-deploy)
+#   Scripts/release-webgl.sh --allow-battery  start also when the Mac is not on AC power
+#
+# caffeinate stops the idle sleep of the Mac while the script runs. A closed lid or a person can still make it sleep:
+# then the end of the output says in which steps it slept, and for how long.
 #
 # Environment:
 #   UNITY      Unity editor binary (default: Unity Hub path for ProjectSettings/ProjectVersion.txt)
@@ -26,11 +31,13 @@ set -euo pipefail
 
 DEPLOY=1
 TESTS=1
+BATTERY=0
 for arg in "$@"; do
   case "$arg" in
     --no-deploy) DEPLOY=0 ;;
     --skip-tests) TESTS=0 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    --allow-battery) BATTERY=1 ;;
+    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -39,14 +46,74 @@ PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT"
 VERSION="$(sed -n 's/^m_EditorVersion: //p' ProjectSettings/ProjectVersion.txt)"
 UNITY="${UNITY:-/Applications/Unity/Hub/Editor/$VERSION/Unity.app/Contents/MacOS/Unity}"
+COMMIT="$(git rev-parse HEAD)"
 SHA="$(git rev-parse --short HEAD)"
 OUT="${YAFE_OUT:-$HOME/yafe-release}/$SHA-$(date +%Y%m%d-%H%M%S)"
 PAGES_URL="${PAGES_URL:-https://www.0xadriatorralba.me/YAFE/}"
 mkdir -p "$OUT"
 
-step() { printf '\n== %s\n' "$*"; }
 die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
+# Seconds that the Mac has slept since it started. The first clock counts the time asleep and the second one does not.
+slept_seconds() {
+  python3 -I -c 'from time import *; print(int(clock_gettime(CLOCK_MONOTONIC_RAW) - clock_gettime(CLOCK_UPTIME_RAW)))'
+}
+
+STEP=""        # the step that runs now
+SLEPT=0        # slept_seconds at its start
+SLEEPS=""      # one line for each step in which the Mac slept
+end_step() {
+  local now seconds
+  now="$(slept_seconds)"
+  seconds=$((now - SLEPT))
+  SLEPT="$now"
+  # One second can be the rounding of the two clocks.
+  if [ -n "$STEP" ] && [ "$seconds" -gt 1 ]; then
+    SLEEPS="$SLEEPS  $STEP: $((seconds / 60)) min $((seconds % 60)) s"$'\n'
+  fi
+}
+step() { end_step; STEP="$*"; printf '\n== %s\n' "$*"; }
+
+PAGES=""       # the gh-pages worktree of step 5
+finish() {
+  set +e       # without "exit" here, the script keeps its exit code, also after Ctrl-C
+  if [ -n "$PAGES" ]; then
+    git worktree remove --force "$PAGES" >/dev/null 2>&1
+    rm -rf "$PAGES"
+  fi
+  if [ -n "$STEP" ]; then end_step; fi
+  if [ -n "$SLEEPS" ]; then
+    printf '\nWARNING: the Mac slept during this release. The time of these steps is not the time of the work:\n%s' "$SLEEPS"
+  fi
+}
+trap finish EXIT
+
+# Unity builds the files that are in these folders, also the ones that git does not track or that .gitignore hides. With
+# such a file the site is not the commit that version.txt names. Unity itself skips names that start with ".", end with
+# "~" or end with ".tmp".
+no_untracked_inputs() {
+  local files
+  files="$(git -c core.quotePath=false ls-files --others -- Assets Packages ProjectSettings)"
+  files="$(grep -vE '(^|/)(\.[^/]*|[^/]*~)(/|$)|\.tmp$' <<<"$files" || true)"
+  [ -z "$files" ] || die "untracked files that Unity would build; commit them or move them away:
+$files"
+}
+
+# Unity can also write to files of the commit, for example when it saves an old asset in its new format.
+no_changes() {
+  local files
+  files="$(git status --porcelain --untracked-files=no)"
+  [ -z "$files" ] || die "$1:
+$files"
+}
+
+# A pull or a commit of a person during the release.
+same_commit() { [ "$(git rev-parse HEAD)" = "$COMMIT" ] || die "the release started on $SHA, and the folder is now on another commit"; }
+
+if [ "$BATTERY" = 0 ]; then
+  POWER="$(pmset -g batt)"
+  [[ "$POWER" == *"'AC Power'"* ]] || die "the Mac is not on AC power (${POWER%%$'\n'*}), so it can sleep during the release; connect it, or use --allow-battery"
+fi
 [ -x "$UNITY" ] || die "Unity $VERSION not found at $UNITY (set UNITY=...)"
 if pgrep -f "Unity.app/Contents/MacOS/Unity.*-[pP]roject[pP]ath[ =]*$PROJECT" >/dev/null 2>&1; then
   die "the project is open in Unity; close the editor first"
@@ -55,11 +122,13 @@ fi
 if [ "$DEPLOY" = 1 ]; then
   BRANCH="$(git rev-parse --abbrev-ref HEAD)"
   [ "$BRANCH" = master ] || die "deploy only from master (current: $BRANCH); use --no-deploy for a test build"
-  [ -z "$(git status --porcelain --untracked-files=no)" ] || die "the working tree has changes; commit them first"
+  no_changes "the working tree has changes; commit them first"
+  no_untracked_inputs
   git fetch -q origin master gh-pages
-  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] || die "master is not the same as origin/master; push or pull first"
+  [ "$COMMIT" = "$(git rev-parse origin/master)" ] || die "master is not the same as origin/master; push or pull first"
 fi
 
+caffeinate -is -w $$ &   # it ends when this script ends, also after a kill
 echo "YAFE release $SHA  Unity $VERSION  output $OUT"
 
 step "1/5 Repository checks"
@@ -95,6 +164,11 @@ step "3/5 Missing-script check"
 echo "no missing scripts"
 
 step "4/5 WebGL build"
+if [ "$DEPLOY" = 1 ]; then   # again: the tests run in this folder and can change or leave a file
+  same_commit
+  no_changes "files changed after the start, so the build would not be the commit $SHA"
+  no_untracked_inputs
+fi
 "$UNITY" -batchmode -quit -projectPath "$PROJECT" -buildTarget WebGL -executeMethod YAFE.Build.YAFEBuild.BuildWebGL \
   -yafeOut "$OUT/build" -logFile "$OUT/webgl.log" || die "WebGL build failed; see $OUT/webgl.log"
 SITE="$OUT/build/webgl"
@@ -107,15 +181,14 @@ if [ "$DEPLOY" = 0 ]; then
   exit 0
 fi
 
+same_commit   # the build can take an hour
 step "5/5 Deploy to gh-pages"
 PAGES="$(mktemp -d "${TMPDIR:-/tmp}/yafe-gh-pages.XXXXXX")"
-cleanup() { git worktree remove --force "$PAGES" >/dev/null 2>&1 || true; rm -rf "$PAGES"; }
-trap cleanup EXIT
 git worktree add -q --detach "$PAGES" origin/gh-pages
 find "$PAGES" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 cp -R "$SITE"/. "$PAGES"/
 touch "$PAGES/.nojekyll"
-printf '%s\n' "$(git rev-parse HEAD)" > "$PAGES/version.txt"
+printf '%s\n' "$COMMIT" > "$PAGES/version.txt"
 # macOS checkouts ignore letter case: without this, a renamed file (WebGL.loader.js -> webgl.loader.js) keeps its
 # old name in the commit and the case-sensitive Pages server answers 404.
 git -C "$PAGES" rm -r -q --cached .
@@ -129,10 +202,9 @@ else
 fi
 
 echo "waiting for GitHub Pages to serve $SHA ($PAGES_URL)"
-FULL="$(git rev-parse HEAD)"
 for _ in $(seq 1 30); do
   served="$(curl -fsS -H 'Cache-Control: no-cache' "${PAGES_URL}version.txt?t=$(date +%s)" 2>/dev/null || true)"
-  if [ "$served" = "$FULL" ]; then
+  if [ "$served" = "$COMMIT" ]; then
     # Every file of the build must be served under its exact name.
     missing=""
     for f in index.html $(cd "$SITE" && ls Build/*); do

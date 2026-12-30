@@ -1,7 +1,9 @@
 {
     "name": "YAFE.GPU",
     "rootNamespace": "YAFE.GPU",
-    "references": [],
+    "references": [
+        "YAFE.Numerics"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

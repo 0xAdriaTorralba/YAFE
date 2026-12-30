@@ -4,6 +4,7 @@ using System.Linq;
 using UnityEngine;
 using YAFE.Export;
 using YAFE.GPU;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
@@ -44,6 +45,7 @@ namespace YAFE.UI {
 
         public const string OrbitShowId = "orbit:show";
         public const string OrbitImagesId = "orbit:images";
+        public const string OrbitModeId = "orbit:mode";
 
         // The rows of a page in task sections (OptionSections: View, Colour, Compute, Export, Share, More), frequent
         // rows first. Headers of the registered extras are left out: the sections are the headers.
@@ -75,9 +77,18 @@ namespace YAFE.UI {
             Func<bool> henriksen = () => FractalCatalog.IsHenriksen(o.Algorithm.Selected);
             Func<bool> notHenriksen = () => !henriksen();
             list.Add(Choice("Rendering Algorithm Dropdown", "Algorithm", o.Algorithm));
-            list.Add(Choice("Colormap Dropdown", "Colormap", o.Colormap));
+            var colormap = Choice("Colormap Dropdown", "Colormap", o.Colormap);
+            colormap.display = Swatches.ShownName;
+            // A pick of the colormap that the page shows already (a link selected it) gives no change event. It is a
+            // choice of the user all the same.
+            YafePage page = cpu ? YafePage.Cpu2D : YafePage.Gpu2D;
+            colormap.set = index => { o.Colormap.Select(index); RememberSettings.RememberColormap(page, o.Colormap.Selected); };
+            list.Add(colormap);
             list.Add(Choice("Family Dropdown", "Family", o.Family));
-            list.Add(Number("Max Iterations Slider", "Max iterations", o.Iterations));
+            var iterations = Number("Max Iterations Slider", "Max iterations", o.Iterations);
+            // The range of the GPU page has three factors of 10: on a linear track, 10 to 1000 are one tenth of it.
+            iterations.logarithmic = o.Iterations.Max > IterationLimits.MaxCpu;
+            list.Add(iterations);
             list.Add(Number("Threshold Slider", "Escape threshold", o.Threshold, notHenriksen));
             list.Add(Number("Detail Slider", "Detail", o.Detail, henriksen));
             // The GPU page has the Henriksen algorithm for degree 2 only.
@@ -86,6 +97,9 @@ namespace YAFE.UI {
             if (o is GpuOptions gpuOptions) list.Add(Switch("Smooth Toggle", "Smooth movement", gpuOptions.SmoothMovement));
             // The orbit of a point of the Julia view (YAFE.UI.OrbitOverlay), on the CPU and the GPU page.
             list.Add(Options.Toggle(OrbitShowId, "Show orbit", () => OrbitTool.Enabled, v => OrbitTool.Enabled = v));
+            list.Add(Options.Dropdown(OrbitModeId, "Show", () => OrbitTool.ModeNames, () => (int)OrbitTool.Mode,
+                                      i => OrbitTool.Mode = i == 1 ? OrbitShowMode.WhileTouching : OrbitShowMode.Always,
+                                      () => OrbitTool.Enabled));
             list.Add(Options.Slider(OrbitImagesId, "Orbit images", YAFE.Input.OrbitMath.MinImages, YAFE.Input.OrbitMath.MaxImages,
                                     true, () => OrbitTool.Images, v => OrbitTool.Images = Mathf.RoundToInt(v),
                                     null, () => OrbitTool.Enabled));
@@ -110,7 +124,9 @@ namespace YAFE.UI {
             list.Add(Number("Degree Slider", "Degree", o.Power, () => type().UsesPower));
             list.Add(Number("IFS Slider", "IFS iterations", o.IfsIterations, () => type().UsesIfsSlider));
             list.Add(Choice("Resolution Dropdown", "Resolution", o.Resolution));
-            list.Add(Choice("Detail Dropdown", "Detail", o.Detail));
+            var detail = Choice("Detail Dropdown", "Detail", o.Detail);
+            detail.display = d => Loc.T(d + "|detail");
+            list.Add(detail);
             list.Add(Switch("Automatic Cam Toggle", "Automatic camera rotation", o.Rotation));
             var export = root.GetComponentInChildren<ExportListener3DScene>(true);
             if (export != null) list.Add(Export("Save Button", "Save image", export.Export, () => !ExportPipeline.Busy));

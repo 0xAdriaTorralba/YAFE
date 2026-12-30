@@ -20,7 +20,9 @@ var YAFEShareLib = {
       if (!job) return;
       function report(result) { SendMessage(job.target, job.method, result); }
       function ask() {
-        try { window.prompt("Copy this link:", job.url); } catch (e) {}
+        // index.html has the text in each language; the app keeps "lang" of the page up to date.
+        var texts = (window.yafeTexts || {})[document.documentElement.lang];
+        try { window.prompt(texts ? texts.copy : "Copy this link:", job.url); } catch (e) {}
         report("prompt");
       }
       function copy() {

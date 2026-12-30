@@ -13,11 +13,21 @@ namespace YAFE.Tests.UI {
 
         const string TestKey = "yafe.palettes.test";
 
+        string directory;
+
         [SetUp]
-        public void SetUp() { PlayerPrefs.DeleteKey(TestKey); }
+        public void SetUp() {
+            PlayerPrefs.DeleteKey(TestKey);
+            PlayerPrefs.DeleteKey(TestKey + PaletteStore.MovedSuffix);
+            directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "yafe-palette-tests-" + Guid.NewGuid().ToString("N"));
+        }
 
         [TearDown]
-        public void TearDown() { PlayerPrefs.DeleteKey(TestKey); }
+        public void TearDown() {
+            PlayerPrefs.DeleteKey(TestKey);
+            PlayerPrefs.DeleteKey(TestKey + PaletteStore.MovedSuffix);
+            if (System.IO.Directory.Exists(directory)) System.IO.Directory.Delete(directory, true);
+        }
 
         static Color32 Rgb(int r, int g, int b) { return new Color32((byte)r, (byte)g, (byte)b, 255); }
 
@@ -535,6 +545,23 @@ namespace YAFE.Tests.UI {
             Assert.IsTrue(Sample("Copy").SameAs(store.Get(0)));
         }
 
+        // The palette of a link is in the colormap lists but not in the store.
+        [Test]
+        public void Store_DoesNotUseTheNameOfATemporaryPalette() {
+            var store = NewStore();
+            store.IsNameInUse = name => string.Equals(name, "From Link", StringComparison.OrdinalIgnoreCase);
+            string problem;
+            Assert.AreEqual(-1, store.Save(Sample("from link"), -1, out problem));
+            StringAssert.Contains("from link", problem);
+            Assert.AreEqual("From Link 2", store.UniqueName("From Link"));
+            store.IsNameInUse = null;
+            Assert.AreEqual(0, store.Save(Sample("From Link"), -1, out problem), problem);
+            // A saved palette with that name is not lost.
+            store.IsNameInUse = name => string.Equals(name, "From Link", StringComparison.OrdinalIgnoreCase);
+            store.Load();
+            Assert.AreEqual("From Link 2", store.NameAt(0));
+        }
+
         [Test]
         public void Store_RefusesPalettesItCannotKeep() {
             var store = NewStore();
@@ -661,6 +688,80 @@ namespace YAFE.Tests.UI {
                                            + "{\"name\":\"twin\",\"stops\":[{\"pos\":0,\"color\":\"#000000\"},{\"pos\":0.5,\"color\":\"#FF0000\"}]}]}");
             var store = NewStore();
             CollectionAssert.AreEqual(new[] { "Fire 2", "Twin", "twin 2" }, store.Names());
+        }
+
+        // ---- the file of the browser build (Scripts/test_storage.js tests two tabs) ----
+
+        PaletteStore NewFileStore() {
+            var store = new PaletteStore(TestKey, directory);
+            store.Load();
+            return store;
+        }
+
+        [Test]
+        public void File_KeepsThePalettesOutOfPlayerPrefs() {
+            var store = NewFileStore();
+            string problem;
+            Assert.AreEqual(0, store.Save(Sample("First"), -1, out problem), problem);
+            Assert.AreEqual(1, store.Save(Sample("Second"), -1, out problem), problem);
+            Assert.IsFalse(PlayerPrefs.HasKey(TestKey), "nothing in the settings file");
+            var again = NewFileStore();
+            CollectionAssert.AreEqual(new[] { "First", "Second" }, again.Names());
+            Assert.IsTrue(Sample("Second").SameAs(again.Get(1)));
+            Assert.IsTrue(again.Delete(0));
+            Assert.IsTrue(again.Delete(0));
+            Assert.AreEqual(0, NewFileStore().Count);
+            UnityEngine.TestTools.LogAssert.NoUnexpectedReceived();   // an empty list is not a list that cannot be read
+        }
+
+        [Test]
+        public void File_ReadsThePalettesOfAnEarlierVersionOneTime() {
+            var old = NewStore();
+            string problem;
+            old.Save(Sample("A"), -1, out problem);
+            old.Save(Sample("B"), -1, out problem);
+            string text = PlayerPrefs.GetString(TestKey);
+
+            var store = NewFileStore();
+            CollectionAssert.AreEqual(new[] { "A", "B" }, store.Names());
+            Assert.IsTrue(Sample("A").SameAs(store.Get(0)));
+            Assert.AreEqual(text, PlayerPrefs.GetString(TestKey), "the earlier version still has its palettes");
+
+            // A palette that is deleted later does not come back from the old copy.
+            store.Delete(0);
+            CollectionAssert.AreEqual(new[] { "B" }, NewFileStore().Names());
+            store.Delete(0);
+            Assert.AreEqual(0, NewFileStore().Count, "also when it was the last one");
+        }
+
+        [Test]
+        public void File_ReadsWhatTheEarlierVersionSavesLater() {
+            var old = NewStore();
+            string problem;
+            old.Save(Sample("A"), -1, out problem);
+            NewFileStore().Save(Sample("New"), -1, out problem);
+            old.Save(Sample("C"), -1, out problem);
+            CollectionAssert.AreEqual(new[] { "A", "New", "C" }, NewFileStore().Names(), "A is there one time");
+            System.IO.File.Delete(System.IO.Path.Combine(directory, PaletteStore.FileName));
+            CollectionAssert.AreEqual(new[] { "A", "C" }, NewFileStore().Names(), "without the file, the old copy is read again");
+        }
+
+        // YAFEStorage.jslib writes the keys of the deleted entries in the list files.
+        [Test]
+        public void File_TheDeletedKeysChangeNothing() {
+            string problem, error;
+            var store = NewFileStore();
+            store.Save(Sample("A"), -1, out problem);
+            string text = store.ExportJson(-1);
+            text = text.Substring(0, text.LastIndexOf('}')) + ",\"deleted\":[\"b\"]}";
+            Assert.IsTrue(BookmarkFile.Write(directory, PaletteStore.FileName, text, out error), error);
+            CollectionAssert.AreEqual(new[] { "A" }, NewFileStore().Names());
+
+            var bookmarks = BookmarkStore.FromJson("{\"version\":1,\"bookmarks\":[{\"id\":\"a\",\"name\":\"n\",\"hash\":\"v=1&t=cpu2d&mx=0\","
+                                                   + "\"created\":1,\"thumb\":\"\"}],\"deleted\":[\"b\"]}", out var report);
+            Assert.AreEqual(1, bookmarks.Count);
+            Assert.IsFalse(report.unreadable);
+            Assert.AreEqual(0, report.repaired + report.dropped);
         }
     }
 }

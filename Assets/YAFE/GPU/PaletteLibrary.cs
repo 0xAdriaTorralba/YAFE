@@ -60,11 +60,13 @@ namespace YAFE.GPU {
             return tex;
         }
 
-        /// Linear interpolation between the gradient keys; t is clamped to [0, 1].
+        /// Linear interpolation between the gradient keys; a custom palette has no keys and gives the nearest colour of its
+        /// table. t is clamped to [0, 1].
         public static Color Evaluate(PaletteDefinition palette, float t) {
+            t = Mathf.Clamp01(t);
+            if (palette.Lut != null) return palette.Lut[Mathf.RoundToInt(t * (palette.Lut.Length - 1))];
             var colors = palette.GradientColors;
             var positions = palette.GradientPositions;
-            t = Mathf.Clamp01(t);
             if (t <= positions[0]) return colors[0];
             for (int k = 1; k < positions.Length; k++) {
                 if (t <= positions[k]) {

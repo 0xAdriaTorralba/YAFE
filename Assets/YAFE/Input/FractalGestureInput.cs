@@ -15,6 +15,8 @@ namespace YAFE.Input {
         bool LiveUpdates { get; }
         bool IsMandelbrot { get; }
         void PickJuliaSeed(double re, double im);
+        // The start view of this fractal (the R key over the view).
+        void Reset();
         // Window drawn on screen now (GPU views trail the target window while smooth movement runs).
         ViewWindow GetDisplayedWindow();
         // Keeps a window inside the zoom and pan limits of the view.
@@ -45,6 +47,7 @@ namespace YAFE.Input {
         public bool LiveUpdates { get { return false; } }
         public bool IsMandelbrot { get { return fractal is MandelbrotCPU; } }
         public void PickJuliaSeed(double re, double im) { controller.SelectJuliaSeed(re, im); }
+        public void Reset() { if (IsMandelbrot) controller.ResetMandelbrot(); else controller.ResetJulia(); }
         public ViewWindow GetDisplayedWindow() { return GetWindow(); }
         // Same limits as InterfaceController.SetViewWindow.
         public ViewWindow ClampWindow(ViewWindow w) { return GestureMath.ClampWindow(w, 4e-13, 2.0, 2.0); }
@@ -68,6 +71,8 @@ namespace YAFE.Input {
 
     // GPU views: CameraMovementController holds zoom and position; the shader subtracts the pan (centre = -position).
     // The shader draws c = (uv - 0.5) * zoom - pan, so the camera zoom is the view WIDTH: half size = zoom / 2.
+    // A deep view has an origin with many digits (centre = origin - position): the window takes it from the camera
+    // and gives it back, so a gesture is exact at any depth.
     public class GpuViewTarget : IFractalViewTarget {
         readonly CameraMovementController camera;
         readonly InterfaceControllerGPU controller;
@@ -77,11 +82,11 @@ namespace YAFE.Input {
         }
         public ViewWindow GetWindow() {
             double h = 0.5 * camera.GetZoom();
-            return new ViewWindow(-camera.GetPositionX(), -camera.GetPositionY(), h, h);
+            return new ViewWindow(camera.OriginX, camera.OriginY, -camera.GetOffsetX(), -camera.GetOffsetY(), h, h);
         }
         public void SetWindow(ViewWindow w, bool final) {
             camera.SetZoom(2.0 * w.hx);
-            camera.SetPosition(-w.cx, -w.cy);
+            camera.SetView(w.ox, w.oy, -w.cx, -w.cy);
             if (!final) camera.SnapToTarget();
         }
         public bool LiveUpdates { get { return true; } }
@@ -91,14 +96,20 @@ namespace YAFE.Input {
         public void PickJuliaSeed(double re, double im) {
             if (controller != null) controller.SelectJuliaSeed(re, YAFE.GPU.FractalShaderSetup.ImaginaryFromView(fractal.Settings, im));
         }
+        public void Reset() {
+            if (controller == null) return;
+            if (IsMandelbrot) controller.RestartFractalMandelbrot(); else controller.RestartFractalJulia();
+        }
         public ViewWindow GetDisplayedWindow() {
             double h = 0.5 * camera.GetDisplayedZoom();
-            return new ViewWindow(-camera.GetDisplayedPositionX(), -camera.GetDisplayedPositionY(), h, h);
+            return new ViewWindow(camera.OriginX, camera.OriginY, -camera.GetDisplayedOffsetX(), -camera.GetDisplayedOffsetY(), h, h);
         }
-        // Same limits as CameraMovementController.Clamp (zoom MinZoom..MaxZoomNow = half size MinZoom/2..MaxZoomNow/2;
-        // centre +-2). Without a crop MaxZoomNow is 4.5, so the half size goes up to 2.25.
+        // Same limits as CameraMovementController.Clamp (zoom MinZoomNow..MaxZoomNow = half size MinZoomNow/2..
+        // MaxZoomNow/2; centre +-2). Without a crop MaxZoomNow is 4.5, so the half size goes up to 2.25.
+        // The window also gets the origin that its size needs, as the camera does: a gesture keeps its window for
+        // many frames, and a long zoom goes from a view that a double holds to a deep one.
         public ViewWindow ClampWindow(ViewWindow w) {
-            return GestureMath.ClampWindow(w, 0.5 * CameraMovementController.MinZoom, 0.5 * camera.MaxZoomNow, 2.0);
+            return GestureMath.Anchor(GestureMath.ClampWindow(w, 0.5 * camera.MinZoomNow, 0.5 * camera.MaxZoomNow, 2.0));
         }
         public bool RenderFinished { get { return true; } }
         public Texture CurrentTexture { get { return null; } }
@@ -389,6 +400,7 @@ namespace YAFE.Input {
                             touchStartPos = t.position;
                             travel = 0f;
                             maxFingers = 1;
+                            OrbitPressAt(t.position);
                         }
                     }
                 }
@@ -574,6 +586,7 @@ namespace YAFE.Input {
                 leftTravel = 0f;
                 leftDownPos = leftLastPos = leftPanFrom = mouse;
                 BeginGesture();
+                OrbitPressAt(mouse);
             }
             if (leftDown) {
                 if (src.GetMouseButton(0)) {
@@ -673,7 +686,18 @@ namespace YAFE.Input {
         }
 
         public bool IsMandelbrotView { get { return target != null && target.IsMandelbrot; } }
+
+        // A finger or the left mouse button is down on this view.
+        public bool IsPressed { get { return fingers.Count > 0 || leftDown; } }
+
+        // Show "While touching": the orbit starts at the press point. A press and hold, then a drag, moves it; a quick
+        // drag pans the view and the orbit stays until the release.
+        void OrbitPressAt(Vector2 screen) {
+            if (target != null && !target.IsMandelbrot && YAFE.UI.OrbitTool.WhileTouching) Orbit.SetStartAtScreen(screen);
+        }
         public bool HasTarget { get { return target != null; } }
+        // The view as the keyboard route of the shell uses it (ToolkitShellKeyboard).
+        public IFractalViewTarget Target { get { return target; } }
 
         // The window that the view shows now: the window of the preview layers while a CPU gesture runs, else the
         // window on screen.

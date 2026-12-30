@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.UIElements;
+using YAFE.Localization;
 
 namespace YAFE.UI.Toolkit {
 
@@ -23,8 +24,8 @@ namespace YAFE.UI.Toolkit {
 
         void BuildWelcome() {
             welcome = Tk.Pass("Tk Welcome", "tk-welcome");
-            welcome.Add(Tk.Text("Welcome to YAFE", "tk-wtitle"));
-            welcome.Add(Tk.Text("Explore the Mandelbrot set, its Julia sets and 3D fractals.", "tk-wsub"));
+            welcome.Add(Tk.Text(Loc.T("Welcome to YAFE"), "tk-wtitle"));
+            welcome.Add(Tk.Text(Loc.T("Explore the Mandelbrot set, its Julia sets and 3D fractals."), "tk-wsub"));
             welcome.Add(WelcomeItem(out welcomeIcon1, out welcomeLine1));
             welcome.Add(WelcomeItem(out welcomeIcon2, out welcomeLine2));
             welcome.Add(WelcomeItem(out welcomeIcon3, out welcomeLine3));
@@ -58,13 +59,13 @@ namespace YAFE.UI.Toolkit {
         void SetWelcomeText(bool touch) {
             welcomeTouch = touch;
             if (touch) {
-                ToolkitIcons.SetIcon(welcomeIcon1, "move"); welcomeLine1.text = "Drag to move. Pinch to zoom.";
-                ToolkitIcons.SetIcon(welcomeIcon2, "hold"); welcomeLine2.text = "Hold on the Mandelbrot set to pick the Julia seed.";
-                ToolkitIcons.SetIcon(welcomeIcon3, "tap"); welcomeLine3.text = "Tap the fractal to hide or show the controls.";
+                ToolkitIcons.SetIcon(welcomeIcon1, "move"); welcomeLine1.text = Loc.T("Drag to move. Pinch to zoom.");
+                ToolkitIcons.SetIcon(welcomeIcon2, "hold"); welcomeLine2.text = Loc.T("Hold on the Mandelbrot set to pick the Julia seed.");
+                ToolkitIcons.SetIcon(welcomeIcon3, "tap"); welcomeLine3.text = Loc.T("Tap the fractal to hide or show the controls.");
             } else {
-                ToolkitIcons.SetIcon(welcomeIcon1, "move"); welcomeLine1.text = "Drag to move. Scroll to zoom.";
-                ToolkitIcons.SetIcon(welcomeIcon2, "tap"); welcomeLine2.text = "Click the Mandelbrot set to pick the Julia seed.";
-                ToolkitIcons.SetIcon(welcomeIcon3, "fullscreen"); welcomeLine3.text = "Press F to hide the controls. Press ? for all keys.";
+                ToolkitIcons.SetIcon(welcomeIcon1, "move"); welcomeLine1.text = Loc.T("Drag to move. Scroll to zoom.");
+                ToolkitIcons.SetIcon(welcomeIcon2, "tap"); welcomeLine2.text = Loc.T("Click the Mandelbrot set to pick the Julia seed.");
+                ToolkitIcons.SetIcon(welcomeIcon3, "fullscreen"); welcomeLine3.text = Loc.T("Press F to hide the controls. Press H for all keys.");
             }
         }
 
@@ -73,7 +74,7 @@ namespace YAFE.UI.Toolkit {
             if (WelcomeSeen || ViewLinkController.StartupLink != null) return false;
             var links = ViewLinkController.Instance;
             if (links == null || !ViewLink.TryDecode(SeahorseLink, out var link)) return false;
-            links.ApplyLink(link, "Seahorse Valley");
+            links.ApplyLink(link, Loc.T("Seahorse Valley"));
             OpenWelcome();
             return true;
         }

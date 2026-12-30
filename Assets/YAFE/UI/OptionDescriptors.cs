@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
@@ -12,7 +13,7 @@ namespace YAFE.UI {
 
     public abstract class OptionDescriptor {
         public string id;
-        public string label;
+        public string label;               // in English, a key of LocTable
         public Func<bool> visible;
         // Presentation hints for the UI Toolkit shell ([43] phase 2b). ShellHints sets
         // them for the built-in rows; a registered extra can set its own.
@@ -64,6 +65,9 @@ namespace YAFE.UI {
         // Optional live range (a family change can change the degree range); null keeps min/max.
         public Func<float> getMin, getMax;
         public bool wholeNumbers = true;
+        // The track has a logarithmic scale: each factor of 10 of the value has the same length (10 to 10000 iterations).
+        // The shown value and the typed value do not change. Only for a range above zero.
+        public bool logarithmic;
         public Func<float> get;
         public Action<float> set;
         public Action commit;      // called when the user releases the slider or submits the value field
@@ -81,6 +85,10 @@ namespace YAFE.UI {
         public Func<IList<string>> options;
         public Func<int> get;
         public Action<int> set;
+        // The shown text of a choice. The choices themselves are in English: links and saved settings use them. Null: the
+        // choice is the key (LocTable).
+        public Func<string, string> display;
+        public string Display(string choice) { return display != null ? display(choice) : Loc.T(choice); }
     }
 
     public sealed class ButtonOption : OptionDescriptor {

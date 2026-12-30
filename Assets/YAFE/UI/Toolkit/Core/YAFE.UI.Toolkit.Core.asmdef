@@ -2,7 +2,8 @@
     "name": "YAFE.UI.Toolkit.Core",
     "rootNamespace": "YAFE.UI.Toolkit",
     "references": [
-        "YAFE.Platform"
+        "YAFE.Platform",
+        "YAFE.Localization"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

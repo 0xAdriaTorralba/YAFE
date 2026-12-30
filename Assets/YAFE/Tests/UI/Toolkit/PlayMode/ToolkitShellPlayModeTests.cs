@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
@@ -34,6 +35,8 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             savedPalettes = PlayerPrefs.HasKey(PaletteStore.PrefKey) ? PlayerPrefs.GetString(PaletteStore.PrefKey) : null;
             PlayerPrefs.DeleteKey(PaletteStore.PrefKey);
             YafePrefs.DeleteAll();
+            ShellTextSize.SimulatedSystem = 1f;
+            ShellTextSize.Choice = null;
             PlayerPrefs.SetInt(WelcomeKey, 1);   // the welcome has its own tests
             ViewLinkBridge.SetStartupHash(null);
             LogAssert.ignoreFailingMessages = true;
@@ -47,6 +50,8 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             SetStatic(ShellType(), "SimulatedScreenPt", null);
             SetStatic(ShellType(), "SimulatedInsets", null);
             SetStatic(AppType("YAFE.UI.ResponsiveCanvas"), "SimulatedTouch", null);
+            ShellTextSize.SimulatedSystem = null;
+            ShellTextSize.Choice = null;
             YafePrefs.DeleteAll();
             ViewLinkBridge.SetStartupHash(null);
             SetStatic(AppType("YAFE.UI.BookmarkController"), "DirectoryOverride", null);
@@ -433,6 +438,53 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             Bounds(shell, "Tk Row palettes:edit");
         }
 
+        // The iterations of the GPU page go from 10 to 10000 on a logarithmic track (docs/deep-zoom/DESIGN.md,
+        // section 13): each factor of 10 has one third of the track.
+        [UnityTest]
+        public IEnumerator IterationsOfTheGpuPage_GoTo10000OnALogarithmicTrack() {
+            Component shell = null;
+            yield return OpenShell(s => shell = s);
+            yield return Resize(shell, 393f, 852f, true);
+            Command(shell, "panel options View");
+            yield return Seconds(0.6f);
+            var iterations = Descriptor(shell, "slider:Max Iterations Slider");
+            var slider = Shown(shell, "Tk Row slider:Max Iterations Slider");
+            Assert.IsNotNull(slider, "the iterations row");
+            var field = Shown(shell, "Tk Row slider:Max Iterations Slider Field") as TextField;
+            Assert.IsNotNull(field, "the value field");
+            var track = Shown(shell, "Tk Row slider:Max Iterations Slider Track");
+            Assert.IsNotNull(track, "the track");
+            var knob = track.Q("Knob");
+            Assert.IsNotNull(knob, "the knob");
+            Func<float> knobPercent = () => knob.style.left.value.value;
+
+            Assert.AreEqual(100f, SliderValue(iterations), "the start value");
+            Assert.AreEqual(100f / 3f, knobPercent(), 0.05f, "100 is at one third of the track");
+
+            field.value = "5000";
+            yield return Frames(3);
+            Assert.AreEqual(5000f, SliderValue(iterations), "a typed value above 1000 is applied");
+            Assert.AreEqual(100f * Mathf.Log10(500f) / 3f, knobPercent(), 0.05f, "5000 on the track");
+            field.value = "20000";
+            yield return Frames(3);
+            Assert.AreEqual(10000f, SliderValue(iterations), "the largest value");
+            Assert.AreEqual(100f, knobPercent(), 0.05f);
+
+            // A press in the middle of the track: 10 x 1000^0.5 = 316 (the linear scale gives 5005).
+            float width = track.resolvedStyle.width;
+            Assert.Greater(width, 100f, "the track has a width");
+            var setFromX = slider.GetType().GetMethod("SetFromX", Any);
+            Assert.IsNotNull(setFromX, "TkSlider.SetFromX");
+            setFromX.Invoke(slider, new object[] { width * 0.5f });
+            yield return Frames(3);
+            Assert.AreEqual(316f, SliderValue(iterations), "the middle of the track");
+            Assert.AreEqual(50f, knobPercent(), 0.1f);
+            setFromX.Invoke(slider, new object[] { -50f });
+            Assert.AreEqual(10f, SliderValue(iterations), "the start of the track");
+            setFromX.Invoke(slider, new object[] { width + 50f });
+            Assert.AreEqual(10000f, SliderValue(iterations), "the end of the track");
+        }
+
         [UnityTest]
         public IEnumerator TypeGridOfThe3DPage() {
             ViewLinkBridge.SetStartupHash("v=1&t=gpu3d");
@@ -533,6 +585,94 @@ namespace YAFE.Tests.UI.Toolkit.PlayMode {
             yield return Frames(10);
             Assert.AreEqual("None", Get(shell, "Panel").ToString(), "a shared link opens without the welcome");
             Assert.AreEqual(0, PlayerPrefs.GetInt(WelcomeKey, 0), "the welcome stays for a later open");
+        }
+
+        // ---- a page change during a CPU render (local issue 43) ----
+
+        static object CpuParameter(Component fractal, string group, string name) {
+            object p = fractal.GetType().GetField(group).GetValue(fractal);
+            return p.GetType().GetField(name).GetValue(p);
+        }
+
+        static void SetCpuParameter(Component fractal, string group, string name, object value) {
+            object p = fractal.GetType().GetField(group).GetValue(fractal);
+            p.GetType().GetField(name).SetValue(p, value);
+        }
+
+        static bool CpuFinished(Component fractal) { return (bool)CpuParameter(fractal, "rp", "finished"); }
+
+        // The CPU page closes during its renders and opens again. A view continues its render in OnEnable, before the other
+        // scripts of the page wake: the message line gets the texts of that render, the toast shows them, and the render ends.
+        [UnityTest]
+        public IEnumerator PageChangeDuringACpuRender_TheContinuedRenderLogsAndEnds([Values("threads", "single thread", "Buddhabrot")] string kind) {
+            bool orbit = kind == "Buddhabrot";
+            string name = orbit ? kind : "Mandelbrot";
+            var logged = new List<string>();
+            var errors = new List<string>();
+            Action<string, string> onLogged = (text, colour) => logged.Add(text);
+            Application.LogCallback onConsole = (text, stack, type) => {
+                if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert) return;
+                string all = text + "\n" + stack;
+                if (all.Contains("LogsController") || all.Contains("FractalCPU") || all.Contains("Coroutine")) errors.Add(all);
+            };
+            var log = AppType("LogsController");
+            log.GetEvent("Logged").AddEventHandler(null, onLogged);
+            Application.logMessageReceived += onConsole;
+            try {
+                Component shell = null;
+                yield return OpenShell(s => shell = s);
+                Command(shell, "page Cpu2D");
+                yield return WaitForPage(shell, "Cpu2D");
+                var mandelbrot = GameObject.FindGameObjectWithTag("Mandelbrot").GetComponent("MandelbrotCPU");
+                var julia = GameObject.FindGameObjectWithTag("Julia").GetComponent("JuliaCPU");
+                // The shell shows no message in its first 4 seconds; the page draws its views 0.1 s after it opens.
+                yield return Seconds(4.2f);
+                yield return WaitFor(() => CpuFinished(mandelbrot) && CpuFinished(julia), 60f, "the first renders end");
+                foreach (var f in new[] { mandelbrot, julia }) {
+                    SetCpuParameter(f, "rp", "parallel", kind != "single thread");
+                    SetCpuParameter(f, "fp", "maxIters", 2000);   // long enough to be cut off
+                }
+                if (orbit) {
+                    SetCpuParameter(mandelbrot, "fp", "algorithm", kind);
+                    mandelbrot.GetType().GetField("buddhabrotMaxSeconds").SetValue(mandelbrot, 1f);
+                }
+
+                // First without the draw of the opened page (InterfaceController): only the continued render can end.
+                foreach (bool pageDraws in new[] { false, true }) {
+                    string round = pageDraws ? "page draws: " : "continued render: ";
+                    mandelbrot.GetType().GetMethod("StartDraw", Type.EmptyTypes).Invoke(mandelbrot, null);
+                    julia.GetType().GetMethod("RedrawCurrent").Invoke(julia, null);
+                    int serial = (int)Get(mandelbrot, "RenderSerial");
+                    Assert.IsFalse(CpuFinished(mandelbrot), round + "the render ended before the page change: the test checks nothing");
+                    Command(shell, "page Gpu2D");
+                    Assert.IsFalse(mandelbrot.gameObject.activeInHierarchy, round + "the CPU page is closed");
+                    yield return Frames(3);
+                    Assert.IsFalse(CpuFinished(mandelbrot), round + "the render is cut off");
+
+                    logged.Clear();
+                    Command(shell, "page Cpu2D");
+                    Assert.AreEqual(serial + 1, (int)Get(mandelbrot, "RenderSerial"), round + "the render continues when the page opens");
+                    CollectionAssert.Contains(logged, "Drawing " + name, round + "the start is in the message line");
+                    if (pageDraws) yield return Seconds(0.3f);
+                    else ((MonoBehaviour)UnityEngine.Object.FindAnyObjectByType(AppType("InterfaceController"))).StopAllCoroutines();
+                    yield return WaitFor(() => CpuFinished(mandelbrot) && CpuFinished(julia), 60f, round + "the renders end");
+                    if (!pageDraws) Assert.AreEqual(serial + 1, (int)Get(mandelbrot, "RenderSerial"), round + "no other render started");
+                    Assert.AreEqual((int)Get(mandelbrot, "RenderSerial"), (int)Get(mandelbrot, "ImageSerial"), round + "the texture has the image of the last render");
+                    Assert.AreEqual(1, (int)Get(mandelbrot, "ImageBlock"), round + "the image is the final one");
+                    Assert.IsTrue(logged.Exists(m => m.StartsWith(name + " drawn in ") || m.StartsWith(name + ": time limit after ")),
+                                  round + "the end is in the message line: " + string.Join(" | ", logged));
+                    yield return Frames(3);
+                    Assert.AreEqual(logged[logged.Count - 1], ToastText(shell), round + "the toast shows the last message");
+                }
+
+                // The next render ends too.
+                mandelbrot.GetType().GetMethod("StartDraw", Type.EmptyTypes).Invoke(mandelbrot, null);
+                yield return WaitFor(() => CpuFinished(mandelbrot), 60f, "the next render ends");
+                Assert.IsEmpty(errors, string.Join("\n---\n", errors));
+            } finally {
+                log.GetEvent("Logged").RemoveEventHandler(null, onLogged);
+                Application.logMessageReceived -= onConsole;
+            }
         }
     }
 }

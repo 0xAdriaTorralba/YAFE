@@ -528,20 +528,19 @@ namespace YAFE.Tests.UI {
         }
 
         [Test]
-        public void TextForTheUiFontIsAscii() {
+        public void TextForTheUiFontKeepsLatinLetters() {
             Assert.AreEqual("Seahorse Valley 1-2 (a) 'b'", BookmarkText.ForDisplay("Seahorse Valley 1-2 (a) 'b'"));
-            Assert.AreEqual("Conjunt de Julia . dendrita", BookmarkText.ForDisplay("Conjunt de Julia \u00B7 dendrita"));
-            Assert.AreEqual("Espiral a l'area", BookmarkText.ForDisplay("Espiral a l\u2019\u00E0rea"));
-            Assert.AreEqual("Nino canon", BookmarkText.ForDisplay("Ni\u00F1o ca\u00F1\u00F3n"));
-            Assert.AreEqual("Lodz \"x\" - y", BookmarkText.ForDisplay("\u0141\u00F3d\u017A \u201Cx\u201D \u2013 y"));
+            Assert.AreEqual("Dendrita · l\u2019\u00E0rea «Ni\u00F1o»", BookmarkText.ForDisplay("Dendrita · l\u2019\u00E0rea «Ni\u00F1o»"));
+            Assert.AreEqual("\u0141\u00F3d\u017A \u201Cx\u201D \u2013 y", BookmarkText.ForDisplay("\u0141\u00F3d\u017A \u201Cx\u201D \u2013 y"));
             Assert.AreEqual("a ? b", BookmarkText.ForDisplay("a \uD83D\uDE00 b"), "one mark for a character of two code units");
             Assert.AreEqual("??", BookmarkText.ForDisplay("\u4E2D\u2603"));
-            Assert.AreEqual("more\u2026", BookmarkText.ForDisplay("more\u2026"), "the ellipsis is in the font");
             Assert.AreEqual("", BookmarkText.ForDisplay(null));
             Assert.AreEqual("", BookmarkText.ForDisplay(""));
+            // Every character that comes out is in the font.
+            var font = UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.Font>("Assets/Fonts/Ubuntu-Regular.ttf");
             for (int c = 0; c <= 0xFFFF; c++) {
                 char d = BookmarkText.DisplayChar((char)c);
-                Assert.IsTrue((d >= ' ' && d <= '~') || d == '\u2026', "character " + c + " gives " + (int)d);
+                Assert.IsTrue(font.HasCharacter(d), "character " + c + " gives " + (int)d);
             }
             // Text without other characters is the same object: no copy.
             string plain = "Mandelbrot -0.75 + 0.1i";

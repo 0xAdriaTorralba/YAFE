@@ -15,8 +15,9 @@ namespace YAFE.UI.Toolkit {
     public enum Detent { Closed, Medium, Large }
 
     // Which panel is open. Library is the Saved sheet of compact screens (regular screens show the library in the
-    // sidebar); Palette is the palette editor (sheet or inspector); Help is the help sheet (compact) or card (regular).
-    public enum ShellPanel { None, Options, Export, Welcome, Library, Palette, Help }
+    // sidebar); Palette is the palette editor (sheet or inspector); Help and Settings are
+    // a sheet (compact) or a card (regular).
+    public enum ShellPanel { None, Options, Export, Welcome, Library, Palette, Help, Settings }
 
     // Type scale and control sizes in points: touch 13 / 15 / 17 / 22, pointer 13 / 14 / 15 / 20.
     public struct TypeScale {
@@ -130,6 +131,14 @@ namespace YAFE.UI.Toolkit {
             if (!(crop.width > 1e-5f) || !(crop.height > 1e-5f)) return visible;
             float w = visible.width / crop.width, h = visible.height / crop.height;
             return new Rect(visible.xMin - crop.xMin * w, visible.yMin - crop.yMin * h, w, h);
+        }
+
+        // True when the view of 'cell' must be drawn in front of the view of 'other': the two cells overlap and
+        // 'cell' is the smaller one (the view under the PiP frame, over the view that covers the stage). False for
+        // cells side by side and for an empty cell.
+        public static bool InFront(Rect cell, Rect other) {
+            if (cell.width < 1f || cell.height < 1f || other.width < 1f || other.height < 1f) return false;
+            return cell.Overlaps(other) && cell.width * cell.height < other.width * other.height;
         }
 
         // The largest square inside a cell, centred.

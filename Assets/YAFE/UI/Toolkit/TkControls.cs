@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.UIElements;
+using YAFE.Localization;
 
 namespace YAFE.UI.Toolkit {
 
     // Small controls of the shell, built from plain VisualElements and the shell USS (no default theme look).
+    // The labels that a control takes are English keys (LocTable): the control shows their text in the language in use.
+    // Tk.Text, SetLabel and SetValue take the final text.
     // Every control a finger or a pointer can use has the class "tk-hit": the checks measure those (>= 44 pt on touch).
     public static class Tk {
 
@@ -28,7 +32,37 @@ namespace YAFE.UI.Toolkit {
         public static Label Text(string text, params string[] classes) {
             var l = new Label(text) { pickingMode = PickingMode.Ignore };
             foreach (var c in classes) l.AddToClassList(c);
+            l.RegisterCallback<GeometryChangedEvent>(_ => KeepEveryLine(l));
+            l.RegisterCallback<ChangeEvent<string>>(_ => KeepEveryLine(l));
             return l;
+        }
+
+        // The layout finds the height of a text that wraps, and then puts the edges of the label on whole pixels. The
+        // label can lose a part of a pixel of its width there, and a line that filled it breaks: the text has one line
+        // more than the label, and that line is lost. Such a label gets the height that its lines need.
+        static void KeepEveryLine(Label l) {
+            if (l.panel == null || !(l.contentRect.width >= 1f) || l.resolvedStyle.whiteSpace != WhiteSpace.Normal) return;
+            float need = LinesHeight(l), extra = l.layout.height - l.contentRect.height;
+            if (need > l.contentRect.height + 1f) l.style.minHeight = need + extra;
+            else if (HasKeptHeight(l) && l.style.minHeight.value.value > need + extra + 1f) l.style.minHeight = StyleKeyword.Null;
+        }
+
+        static bool HasKeptHeight(Label l) {
+            return l.style.minHeight.keyword == StyleKeyword.Undefined && l.style.minHeight.value.value > 0f;
+        }
+
+        // A kept height can be the only thing that holds a label at its size, and then a smaller font does not change the
+        // label and KeepEveryLine does not run. For a change of the font sizes or of the scale: the labels get their own
+        // height again, and KeepEveryLine runs where that is not enough.
+        public static void ForgetKeptHeights(VisualElement root) {
+            root.Query<Label>().ForEach(l => { if (HasKeptHeight(l)) l.style.minHeight = StyleKeyword.Null; });
+        }
+
+        // The height of all the lines of a text that wraps, at the width of its label. The measure takes whole pixels and
+        // drops the rest: the 0.02 pixels are there so that a rounding error in the width does not lose a pixel.
+        public static float LinesHeight(Label l) {
+            float width = l.contentRect.width + 0.02f / Mathf.Max(l.scaledPixelsPerPoint, 0.01f);
+            return l.MeasureTextSize(l.text, width, VisualElement.MeasureMode.Exactly, 0f, VisualElement.MeasureMode.Undefined).y;
         }
 
         // Click on release inside, as a button does. 'down' runs on the pointer press (browser actions that need a
@@ -37,21 +71,38 @@ namespace YAFE.UI.Toolkit {
             e.AddToClassList(Hit);
             e.pickingMode = PickingMode.Position;
             e.AddManipulator(new Clickable(() => click?.Invoke()));
+            SetPress(e, () => { down?.Invoke(); click?.Invoke(); });
             if (down != null) e.RegisterCallback<PointerDownEvent>(_ => down(), TrickleDown.TrickleDown);
         }
 
-        public static VisualElement IconButton(string name, string icon, Action click, string iconSize = "tk-s20", Action down = null) {
+        // What Enter does on a control with the keyboard focus (the press and the click in one step). OnClick sets it; a
+        // control with its own pointer code sets it itself.
+        static readonly ConditionalWeakTable<VisualElement, Action> presses = new ConditionalWeakTable<VisualElement, Action>();
+
+        public static void SetPress(VisualElement e, Action press) {
+            presses.Remove(e);
+            presses.Add(e, press);
+        }
+
+        public static bool Press(VisualElement e) {
+            if (e == null || !presses.TryGetValue(e, out Action a)) return false;
+            a();
+            return true;
+        }
+
+        // label: what the button does, in English (a key of LocTable). It is the name of the button (tooltip).
+        public static VisualElement IconButton(string name, string icon, string label, Action click, string iconSize = "tk-s20", Action down = null) {
             var b = El(name, "tk-ib");
             b.Add(ToolkitIcons.Icon(icon, iconSize));
             OnClick(b, click, down);
-            b.tooltip = name.StartsWith("Tk ", StringComparison.Ordinal) ? name.Substring(3) : name;
+            b.tooltip = Loc.T(label);
             return b;
         }
 
         public static VisualElement Button(string name, string label, Action click, bool primary = false, Action down = null) {
             var b = El(name, "tk-btn");
             if (primary) b.AddToClassList("tk-primary");
-            b.Add(Text(label));
+            b.Add(Text(Loc.T(label)));
             OnClick(b, click, down);
             return b;
         }
@@ -88,7 +139,7 @@ namespace YAFE.UI.Toolkit {
 
         // Upper case for subheads (UI Toolkit has no text-transform).
         public static Label Cap(string name, string text) {
-            var l = Text(text.ToUpperInvariant(), "tk-cap");
+            var l = Text(Loc.T(text).ToUpperInvariant(), "tk-cap");
             l.name = name;
             return l;
         }
@@ -100,14 +151,15 @@ namespace YAFE.UI.Toolkit {
         public int Selected { get; private set; } = -1;
         public event Action<int> Changed;
 
-        public TkSegmented(string name, IList<string> labels, string[] icons = null, string segmentPrefix = null) {
+        // display(i): the shown text of segment i; null uses its label as the key.
+        public TkSegmented(string name, IList<string> labels, string[] icons = null, string segmentPrefix = null, Func<int, string> display = null) {
             this.name = name;
             AddToClassList("tk-seg");
             for (int i = 0; i < labels.Count; i++) {
                 int index = i;
                 var s = Tk.El((segmentPrefix ?? name) + " " + labels[i], "tk-segment");
                 if (icons != null && i < icons.Length && icons[i] != null) s.Add(ToolkitIcons.Icon(icons[i], "tk-s18"));
-                s.Add(Tk.Text(labels[i]));
+                s.Add(Tk.Text(display != null ? display(i) : Loc.T(labels[i])));
                 Tk.OnClick(s, () => Pick(index));
                 Add(s);
                 segments.Add(s);
@@ -139,7 +191,7 @@ namespace YAFE.UI.Toolkit {
         readonly VisualElement track, fill, knob;
         readonly TkValueField field, pfield;
         float min, max, value;
-        bool whole;
+        bool whole, logarithmic;
         string format;
         public bool Dragging { get; private set; }
         public Action<float> OnChange;
@@ -151,7 +203,7 @@ namespace YAFE.UI.Toolkit {
             AddToClassList("tk-row");
             AddToClassList("tk-slider");
             var top = Tk.Pass("Top", "tk-top");
-            top.Add(Tk.Text(label, "tk-lab"));
+            top.Add(Tk.Text(Loc.T(label), "tk-lab"));
             var f = Tk.Pass("Field", "tk-field");
             field = new TkValueField(name + " Field");
             field.Submit = Submit;
@@ -180,16 +232,19 @@ namespace YAFE.UI.Toolkit {
             track.RegisterCallback<GeometryChangedEvent>(_ => Draw());
         }
 
-        public void SetRange(float min, float max, bool whole, string format) {
+        // logarithmic: the scale of the track (SliderScale); the value, the field and the limits do not change.
+        public void SetRange(float min, float max, bool whole, string format, bool logarithmic = false) {
             this.min = min; this.max = max; this.whole = whole; this.format = format ?? "0";
+            this.logarithmic = logarithmic;
         }
 
         public float Value { get { return value; } }
         public float Max { get { return max; } }
+        public string Shown { get { return Tk.Num(value, format); } }
         public bool Editing { get { return field.Editing || pfield.Editing; } }
 
         public void SetValue(float v) {
-            if (Dragging || Editing) return;
+            if (Dragging || Editing || nudged) return;
             value = v;
             Draw();
         }
@@ -213,8 +268,39 @@ namespace YAFE.UI.Toolkit {
             OnCommit?.Invoke();
         }
 
+        // The arrow keys: 1 % of the track, or 10 % (big); at least 1 for whole numbers and one digit of the shown value.
+        // The value changes at once; CommitNudge ends the change as the end of a drag does.
+        public void Nudge(int dir, bool big) {
+            float t = SliderScale.Position(value, min, max, logarithmic) + dir * (big ? 0.1f : 0.01f);
+            float v = SliderScale.Value(t, min, max, logarithmic);
+            if (whole) {
+                v = Mathf.Round(v);
+                if (Mathf.Approximately(v, value)) v = value + dir;
+            }
+            NudgeTo(v);
+        }
+
+        public void NudgeToEnd(int dir) { NudgeTo(dir > 0 ? max : min); }
+
+        void NudgeTo(float v) {
+            v = Mathf.Clamp(v, Mathf.Min(min, max), Mathf.Max(min, max));
+            if (Mathf.Approximately(v, value)) return;
+            value = v;
+            Draw();
+            nudged = true;
+            OnChange?.Invoke(v);
+        }
+
+        bool nudged;
+
+        public void CommitNudge() {
+            if (!nudged) return;
+            nudged = false;
+            OnCommit?.Invoke();
+        }
+
         void Draw() {
-            float t = max > min ? Mathf.Clamp01((value - min) / (max - min)) : 0f;
+            float t = SliderScale.Position(value, min, max, logarithmic);
             // The knob stays inside the rail: its left edge moves from 0 to (track - knob).
             fill.style.width = Length.Percent(t * 100f);
             knob.style.left = Length.Percent(t * 100f);
@@ -228,7 +314,7 @@ namespace YAFE.UI.Toolkit {
             float w = track.resolvedStyle.width, k = knob.resolvedStyle.width;
             if (float.IsNaN(k)) k = 0f;
             if (w - k <= 0f) return;
-            float v = Mathf.Lerp(min, max, Mathf.Clamp01((localX - k * 0.5f) / (w - k)));
+            float v = SliderScale.Value((localX - k * 0.5f) / (w - k), min, max, logarithmic);
             if (whole) v = Mathf.Round(v);
             if (Mathf.Approximately(v, value)) return;
             value = v;
@@ -237,6 +323,8 @@ namespace YAFE.UI.Toolkit {
         }
 
         void Down(PointerDownEvent e) {
+            // On a phone a screen reader sends a tap in the middle of a control that is activated: here it would be a new value.
+            if (ToolkitShell.VoiceOn && Application.isMobilePlatform) return;
             if (e.button != 0) return;
             Dragging = true;
             track.CapturePointer(e.pointerId);
@@ -273,7 +361,7 @@ namespace YAFE.UI.Toolkit {
         public TkSwitchRow(string name, string label) {
             this.name = name;
             AddToClassList("tk-row");
-            Add(Tk.Text(label, "tk-lab"));
+            Add(Tk.Text(Loc.T(label), "tk-lab"));
             sw = Tk.Pass("Switch", "tk-switch");
             sw.Add(Tk.Pass("Knob", "tk-knob"));
             Add(sw);
@@ -296,7 +384,7 @@ namespace YAFE.UI.Toolkit {
         public TkMenuRow(string name, string label, Action open) {
             this.name = name;
             AddToClassList("tk-row");
-            Add(Tk.Text(label, "tk-lab"));
+            Add(Tk.Text(Loc.T(label), "tk-lab"));
             var v = Tk.Pass("Value", "tk-val");
             value = Tk.Text("");
             v.Add(value);
@@ -304,6 +392,8 @@ namespace YAFE.UI.Toolkit {
             Add(v);
             Tk.OnClick(this, open);
         }
+
+        public string Shown { get { return value.text; } }
 
         public void SetValue(string text) {
             if (value.text != text) value.text = text;
@@ -338,27 +428,38 @@ namespace YAFE.UI.Toolkit {
     // Stepper row: label, the value and minus / plus buttons (44 pt high on touch).
     public class TkStepper : VisualElement {
         readonly Label value;
+        readonly VisualElement minus, plus;
         public Action<int> OnStep;
 
         public TkStepper(string name, string label) {
             this.name = name;
             AddToClassList("tk-row");
-            Add(Tk.Text(label, "tk-lab"));
+            Add(Tk.Text(Loc.T(label), "tk-lab"));
             value = Tk.Text("", "tk-step-val");
             Add(value);
             var box = Tk.Pass("Stepper", "tk-stepper");
-            var minus = Tk.El(name + " Minus", "tk-step");
+            minus = Tk.El(name + " Minus", "tk-step");
             minus.Add(ToolkitIcons.Icon("minus", "tk-s20"));
-            Tk.OnClick(minus, () => { ShellHaptics.Selection(); OnStep?.Invoke(-1); });
-            var plus = Tk.El(name + " Plus", "tk-step", "tk-step-plus");
+            minus.tooltip = Loc.T(label) + " −";
+            Tk.OnClick(minus, () => { if (minus.ClassListContains("tk-disabled")) return; ShellHaptics.Selection(); OnStep?.Invoke(-1); });
+            plus = Tk.El(name + " Plus", "tk-step", "tk-step-plus");
             plus.Add(ToolkitIcons.Icon("plus", "tk-s20"));
-            Tk.OnClick(plus, () => { ShellHaptics.Selection(); OnStep?.Invoke(1); });
+            plus.tooltip = Loc.T(label) + " +";
+            Tk.OnClick(plus, () => { if (plus.ClassListContains("tk-disabled")) return; ShellHaptics.Selection(); OnStep?.Invoke(1); });
             box.Add(minus);
             box.Add(plus);
             Add(box);
         }
 
+        public string Shown { get { return value.text; } }
+
         public void SetValue(string text) { if (value.text != text) value.text = text; }
+
+        // The ends of the range: a button that can do nothing is dim.
+        public void SetLimits(bool down, bool up) {
+            minus.EnableInClassList("tk-disabled", !down);
+            plus.EnableInClassList("tk-disabled", !up);
+        }
     }
 
     // Choices as pictures: a horizontal strip of swatches (colour modes) or a grid of three per line (3D types).
@@ -399,9 +500,10 @@ namespace YAFE.UI.Toolkit {
         }
 
         // Rebuilds the cells when the choices change. rank: the display rank of a choice (lower first, equal ranks
-        // keep the list order); null keeps the list order. OnPick and Select use the choice index.
-        public void SetChoices(IList<string> choices, Func<int, string, Texture> picture, Func<string, string> shortName, Func<string, int> rank = null) {
-            string sig = choices == null ? "" : string.Join("\n", choices);
+        // keep the list order); null keeps the list order. OnPick and Select use the choice index. pictures: another
+        // number when the picture of a choice changed.
+        public void SetChoices(IList<string> choices, Func<int, string, Texture> picture, Func<string, string> shortName, Func<string, int> rank = null, Func<string, string> display = null, int pictures = 0) {
+            string sig = choices == null ? "" : pictures + "\n" + string.Join("\n", choices);
             if (sig == signature) return;
             signature = sig;
             items.Clear();
@@ -425,7 +527,7 @@ namespace YAFE.UI.Toolkit {
                 if (tex != null) pic.style.backgroundImage = new StyleBackground(tex as Texture2D);
                 else pic.AddToClassList("tk-pic-empty");
                 cell.Add(pic);
-                var l = Tk.Text(text, "tk-pic-label");
+                var l = Tk.Text(display != null ? display(choices[i]) : Loc.T(text), "tk-pic-label");
                 cell.Add(l);
                 Tk.OnClick(cell, () => { ShellHaptics.Selection(); OnPick?.Invoke(index); });
                 items.Add(cell);
@@ -483,18 +585,20 @@ namespace YAFE.UI.Toolkit {
             this.name = name;
             AddToClassList("tk-row");
             AddToClassList("tk-segrow");
-            Add(Tk.Text(label, "tk-lab"));
+            Add(Tk.Text(Loc.T(label), "tk-lab"));
         }
 
-        public void SetChoices(IList<string> choices) {
+        // display: the shown text of a choice; null uses the choice as the key.
+        public void SetChoices(IList<string> choices, Func<string, string> display = null) {
             string sig = choices == null ? "" : string.Join("\n", choices);
             if (sig == signature) return;
             signature = sig;
             if (seg != null) seg.RemoveFromHierarchy();
             if (choices == null) return;
-            var labels = new List<string>();
-            foreach (var c in choices) { int sp = c.IndexOf(' '); labels.Add(sp > 0 ? c.Substring(0, sp) : c); }
-            seg = new TkSegmented(name + " Choices", labels, null, name);
+            // The element names have the first word of the choice; the label is the whole text.
+            var names = new List<string>();
+            foreach (var c in choices) { int sp = c.IndexOf(' '); names.Add(sp > 0 ? c.Substring(0, sp) : c); }
+            seg = new TkSegmented(name + " Choices", names, null, name, i => display != null ? display(choices[i]) : Loc.T(choices[i]));
             seg.AddToClassList("tk-seg-grow");
             seg.Changed += i => OnPick?.Invoke(i);
             Add(seg);
@@ -509,7 +613,7 @@ namespace YAFE.UI.Toolkit {
             this.name = name;
             AddToClassList("tk-row");
             AddToClassList("tk-nav");
-            Add(Tk.Text(label, "tk-lab"));
+            Add(Tk.Text(Loc.T(label), "tk-lab"));
             Add(ToolkitIcons.Icon("chevr", "tk-s18"));
             Tk.OnClick(this, click);
         }

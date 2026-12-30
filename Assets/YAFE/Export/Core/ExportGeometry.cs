@@ -129,6 +129,7 @@ namespace YAFE.Export {
         // ---------------------------------------------------------------- 2D GPU
 
         /// Whole-image view of a width x height export of the on-screen view s (extents zoom x zoom * aspect).
+        /// The centre is in the view coordinates of s (-pan): an offset from the origin of s when s has one.
         public static PlaneView GpuExportView(Fractal2DSettings s, int width, int height) {
             double ex, ey;
             Contain(s.zoom, s.zoom * s.aspect, width, height, out ex, out ey);
@@ -182,20 +183,35 @@ namespace YAFE.Export {
 
         /// Writes the view uniforms of one tile; the other uniforms come from FractalShaderSetup.Apply with the
         /// export settings. _Zoom carries both extents, so _Aspect is 1.
-        public static void ApplyGpuTileView(Material m, PlaneView tile) {
+        /// s: the export settings. When they use the perturbation path, the tile gets its offset from the
+        /// reference point of s (one reference orbit for all tiles).
+        /// image: the view of the whole image (GpuExportView), which is the same for all its tiles.
+        /// pixelsX, pixelsY: the size of the render target of the tile.
+        public static void ApplyGpuTileView(Material m, PlaneView tile, PlaneView image, Fractal2DSettings s, int pixelsX, int pixelsY) {
             m.SetVector("_Zoom", new Vector4((float)tile.ExtentX, (float)tile.ExtentY, 0f, 0f));
             m.SetFloat("_Aspect", 1f);
-            m.SetVector("_Pan", new Vector4((float)(-tile.CenterX), (float)(-tile.CenterY), 0f, 0f));
-            m.SetVector("_CenterDS", DoubleSingle.SplitPair(tile.CenterX, tile.CenterY));
+            // The tile centre is in the view coordinates of s (as -pan is): the origin of s is added for the
+            // float and double-single paths. The perturbation path takes the origin with all its digits.
+            double centreX = s != null ? s.PlaneX(tile.CenterX) : tile.CenterX;
+            double centreY = s != null ? s.PlaneY(tile.CenterY) : tile.CenterY;
+            m.SetVector("_Pan", new Vector4((float)(-centreX), (float)(-centreY), 0f, 0f));
+            m.SetVector("_CenterDS", DoubleSingle.SplitPair(centreX, centreY));
+            if (s != null && FractalShaderSetup.UsesPerturbation(s)) {
+                FractalShaderSetup.ApplyPerturbation(m, s, tile.CenterX, tile.CenterY, tile.ExtentX, tile.ExtentY,
+                                                     image.ExtentX, image.ExtentY, pixelsX, pixelsY);
+            }
         }
 
         /// GPU tile size: smaller tiles for costly views, so no single draw call runs long (a long draw call can
-        /// reset the GPU driver or lose the WebGL context).
+        /// reset the GPU driver or lose the WebGL context). Each step keeps pixels x cost of one draw call at or
+        /// below that of a full tile with 1000 iterations (1024 x 1024 x 1000), up to the largest cost of the GPU
+        /// page: 10 000 iterations of a deep view.
         public static int GpuTileSize(Fractal2DSettings s, int maxTextureSize) {
             long cost = Math.Max(1, s.iterations) * (FractalShaderSetup.UsesDeepZoom(s) ? 4L : 1L);
             int t = DefaultGpuTile;
             if (cost > 1000) t = 512;
             if (cost > 4000) t = 256;
+            if (cost > 16000) t = 128;
             if (maxTextureSize > 0) t = Math.Min(t, maxTextureSize);
             return Math.Max(16, t);
         }

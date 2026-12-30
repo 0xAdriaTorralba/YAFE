@@ -2,11 +2,15 @@
     "name": "YAFE.UI.PlayModeTests",
     "rootNamespace": "YAFE.Tests.UI.PlayMode",
     "references": [
+        "YAFE.Localization",
         "UnityEngine.TestRunner",
         "UnityEngine.UI",
         "YAFE.Compute",
+        "YAFE.GPU",
         "YAFE.GPU.TestShared",
-        "YAFE.UI.Core"
+        "YAFE.UI.Core",
+        "YAFE.Input.Core",
+        "YAFE.Numerics"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

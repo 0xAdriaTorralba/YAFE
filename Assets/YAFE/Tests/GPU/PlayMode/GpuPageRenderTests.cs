@@ -332,7 +332,11 @@ namespace YAFE.GPU.PlayModeTests {
                           aux.GetComponentInChildren<MeshRenderer>(true).sharedMaterial.name;
             File.WriteAllText(Path.Combine(dir, "playmode_export.txt"), info);
             Debug.Log("[GpuPageRenderTests] " + info);
-            Assert.AreEqual(image.material, aux.GetComponentInChildren<MeshRenderer>(true).sharedMaterial,
+            // The RawImage shows the picture of the view cache; the export quad draws with the fractal material.
+            Component gpu = mandel.GetComponent("MandelbrotGPU");
+            var fractalMaterial = (Material)gpu.GetType().GetProperty("FractalMaterial").GetValue(gpu);
+            Assert.IsNotNull(fractalMaterial, "the runtime material of the view");
+            Assert.AreEqual(fractalMaterial, aux.GetComponentInChildren<MeshRenderer>(true).sharedMaterial,
                 "the export quad must use the runtime material");
             Assert.Greater(DistinctColours(export, re), 20, "export image has no structure: " + info);
             Assert.Less(diff, 0.05f, info);

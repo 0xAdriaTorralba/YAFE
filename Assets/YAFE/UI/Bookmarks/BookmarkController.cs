@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
+using YAFE.Localization;
 
 namespace YAFE.UI {
 
@@ -194,7 +195,7 @@ namespace YAFE.UI {
         }
 
         void ShowMessage(string title, string text) {
-            ShowDialog(new BookmarkDialogRequest { title = title, message = text, confirmLabel = "OK", cancelLabel = null });
+            ShowDialog(new BookmarkDialogRequest { title = title, message = text, confirmLabel = Loc.T("OK"), cancelLabel = null });
         }
 
         void BeginModal() {
@@ -248,11 +249,11 @@ namespace YAFE.UI {
             var layout = ResponsiveLayout.Instance;
             var state = ViewLinkController.Read();
             if (state == null || layout == null) {
-                Notify("Open a fractal page to save a bookmark.", false, true);
+                Notify(Loc.T("Open a fractal page to save a bookmark."), false, true);
                 return;
             }
             if (Store.IsFull) {
-                ShowMessage("Bookmarks", "The list is full (" + BookmarkStore.MaxCount + " bookmarks). Delete a bookmark to save a new one.");
+                ShowMessage(Loc.T("Bookmarks"), Loc.T("The list is full ({0} bookmarks). Delete a bookmark to save a new one.", BookmarkStore.MaxCount));
                 return;
             }
             returnToList = ListOpen;
@@ -265,11 +266,11 @@ namespace YAFE.UI {
             saveJulia = state.Is2D && (shell != null && shell.ShowsOneView ? state.juliaView : lastTouchedJulia);
             saveDefault = DefaultNameFor(saveJulia);
             var request = new BookmarkDialogRequest {
-                title = "Save bookmark",
+                title = Loc.T("Save bookmark"),
                 input = true,
                 text = saveDefault,
-                confirmLabel = "Save",
-                cancelLabel = "Cancel",
+                confirmLabel = Loc.T("Save"),
+                cancelLabel = Loc.T("Cancel"),
                 showPicture = true,
                 choices = state.Is2D ? new[] { "Mandelbrot", "Julia" } : null,
                 choice = saveJulia ? 1 : 0,
@@ -343,7 +344,7 @@ namespace YAFE.UI {
 
             var b = Store.Add(text, hash, thumb, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             if (b == null) {
-                ShowMessage("Bookmarks", "This view could not be saved.");
+                ShowMessage(Loc.T("Bookmarks"), Loc.T("This view could not be saved."));
                 return;
             }
             Debug.Log("[Bookmarks] added " + b.id + " " + b.hash + (thumb.Length > 0 ? " with a picture" : " (picture to come)"));
@@ -356,9 +357,11 @@ namespace YAFE.UI {
                 pendingUntil = Time.unscaledTime + PictureWaitSeconds;
                 nextPendingCheck = 0f;
             }
-            bool stored = Persist();
-            if (stored) Notify("Saved bookmark '" + BookmarkText.ForDisplay(b.name) + "'.", true, !returnToList);
-            if (stored) Saved?.Invoke(b.id);
+            bool toast = !returnToList;
+            Persist(() => {
+                Notify(Loc.T("Saved bookmark '{0}'.", BookmarkText.ForDisplay(b.name)), true, toast);
+                Saved?.Invoke(b.id);
+            });
             if (returnToList && Alive(Overlay)) {
                 Overlay.ShowList(BookmarkTab.Mine, Store);
             }
@@ -412,7 +415,7 @@ namespace YAFE.UI {
             if (state == null || link == null) return;
             CloseOverlay();
             Debug.Log("[Bookmarks] open " + b.id + " " + b.hash);
-            link.ApplyLink(state, "Opened bookmark '" + BookmarkText.ForLog(BookmarkText.ForDisplay(b.name)) + "'.");
+            link.ApplyLink(state, Loc.T("Opened bookmark '{0}'.", BookmarkText.ForLog(BookmarkText.ForDisplay(b.name))));
         }
 
         public void OpenGalleryPlace(string id) {
@@ -425,21 +428,32 @@ namespace YAFE.UI {
             if (state == null) return;
             CloseOverlay();
             Debug.Log("[Bookmarks] open place " + place.id + " on " + (YafePage)page + " " + ViewLink.Encode(state));
-            link.ApplyLink(state, "Opened '" + place.name + "' from the gallery.");
+            link.ApplyLink(state, Loc.T("Opened '{0}' from the gallery.", Loc.T(place.name)));
         }
 
         public void RenameBookmark(string id) {
             var b = Store.Find(id);
             if (b == null) return;
+            string old = BookmarkText.ForDisplay(b.name);
             ShowDialog(new BookmarkDialogRequest {
-                title = "Rename bookmark",
+                title = Loc.T("Rename bookmark"),
                 input = true,
-                text = BookmarkText.ForDisplay(b.name),
-                confirmLabel = "Rename",
-                cancelLabel = "Cancel",
+                text = old,
+                confirmLabel = Loc.T("Rename"),
+                cancelLabel = Loc.T("Cancel"),
                 onConfirm = text => {
                     if (!Store.Rename(id, text)) return; // an empty name: the old name stays
-                    if (Persist()) Notify("Renamed the bookmark to '" + BookmarkText.ForDisplay(Store.Find(id).name) + "'.", true, false);
+                    string name = BookmarkText.ForDisplay(Store.Find(id).name);
+                    Persist(() => {
+                        if (!BookmarkBridge.DeletedInAnotherTab(BookmarkFile.FileName, id)) {
+                            Notify(Loc.T("Renamed the bookmark to '{0}'.", name), true, false);
+                            return;
+                        }
+                        Store.Delete(id);   // the stored list does not have it, so there is nothing to write
+                        if (pendingId == id) pendingId = null;
+                        Notify(Loc.T("The bookmark '{0}' was deleted in another tab.", old), false, true);
+                        if (Alive(Overlay)) Overlay.Refresh(Store);
+                    });
                     if (Alive(Overlay)) Overlay.Refresh(Store);
                 }
             });
@@ -450,15 +464,16 @@ namespace YAFE.UI {
             if (b == null) return;
             string name = BookmarkText.ForDisplay(b.name);
             ShowDialog(new BookmarkDialogRequest {
-                title = "Delete bookmark?",
-                message = "'" + name + "' will be removed from the list. You cannot undo this.",
-                confirmLabel = "Delete",
-                cancelLabel = "Cancel",
+                title = Loc.T("Delete bookmark?"),
+                message = Loc.T("'{0}' will be removed from the list. You cannot undo this.", name),
+                confirmLabel = Loc.T("Delete"),
+                cancelLabel = Loc.T("Cancel"),
                 destructive = true,
                 onConfirm = _ => {
                     if (!Store.Delete(id)) return;
+                    BookmarkBridge.NoteDeleted(BookmarkFile.FileName, id);
                     if (pendingId == id) pendingId = null;
-                    if (Persist()) Notify("Deleted bookmark '" + name + "'.", true, false);
+                    Persist(() => Notify(Loc.T("Deleted bookmark '{0}'.", name), true, false));
                     if (Alive(Overlay)) Overlay.Refresh(Store);
                 }
             });
@@ -466,24 +481,36 @@ namespace YAFE.UI {
 
         // ---- storage ----
 
-        bool Persist() {
-            if (BookmarkFile.Save(Directory, Store, out string error)) {
-                SavedCount++;
-                Debug.Log("[Bookmarks] wrote the list file with " + Store.Count + " bookmarks");
-                if (!BookmarkBridge.Flush(ObjectName, nameof(OnStorageFlushed))) LastStorageResult = "file";
-                return true;
+        // One entry for each write that has no answer yet: what follows when the list is stored (null = nothing).
+        readonly Queue<Action> waiting = new Queue<Action>();
+
+        // Writes the list. 'stored' runs when the list is stored: at once on a device, after the answer of the browser in
+        // the browser build. A message that says "saved" goes there. With an error, the message of the error comes instead.
+        void Persist(Action stored = null) {
+            if (!BookmarkFile.Save(Directory, Store, out string error)) {
+                LastStorageResult = "error: " + error;
+                Debug.LogWarning("[Bookmarks] the list file was not written: " + error);
+                Notify(Loc.T("The bookmark list could not be stored on this device."), false, true);
+                return;
             }
-            LastStorageResult = "error: " + error;
-            Debug.LogWarning("[Bookmarks] the list file was not written: " + error);
-            Notify("The bookmark list could not be stored on this device.", false, true);
-            return false;
+            SavedCount++;
+            Debug.Log("[Bookmarks] wrote the list file with " + Store.Count + " bookmarks");
+            LastStorageResult = "";
+            if (BookmarkBridge.Flush(ObjectName, nameof(OnStorageFlushed))) {
+                waiting.Enqueue(stored);
+            } else {
+                LastStorageResult = "file";
+                stored?.Invoke();
+            }
         }
 
-        // Answer of the browser: "ok" or "error: ...".
+        // Answer of the browser: "ok" or "error: ...". The answers come in the order of the writes, never inside Flush.
         public void OnStorageFlushed(string result) {
             LastStorageResult = result ?? "";
             Debug.Log("[Bookmarks] browser storage: " + LastStorageResult);
-            if (LastStorageResult != "ok") Notify("The browser did not store the bookmark list.", false, true);
+            var stored = waiting.Count > 0 ? waiting.Dequeue() : null;
+            if (LastStorageResult == "ok") stored?.Invoke();
+            else Notify(Loc.T("The browser did not store the bookmark list."), false, true);
         }
 
         // ---- messages ----
@@ -563,8 +590,11 @@ namespace YAFE.UI {
                 if (before == null || before.page != now.page) lastTouchedJulia = false;
                 return;
             }
-            bool m = !Same(before.mx, now.mx) || !Same(before.my, now.my) || !Same(before.mz, now.mz);
-            bool j = !Same(before.jx, now.jx) || !Same(before.jy, now.jy) || !Same(before.jz, now.jz);
+            // A deep view changes in digits that the doubles do not have.
+            bool m = !Same(before.mx, now.mx) || !Same(before.my, now.my) || !Same(before.mz, now.mz)
+                     || !Equals(before.mxDeep, now.mxDeep) || !Equals(before.myDeep, now.myDeep);
+            bool j = !Same(before.jx, now.jx) || !Same(before.jy, now.jy) || !Same(before.jz, now.jz)
+                     || !Equals(before.jxDeep, now.jxDeep) || !Equals(before.jyDeep, now.jyDeep);
             if (j && !m) lastTouchedJulia = true;
             else if (m && !j) lastTouchedJulia = false;
         }
